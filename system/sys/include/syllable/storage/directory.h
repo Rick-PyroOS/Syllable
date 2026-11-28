@@ -75,6 +75,9 @@ public:
     status_t GetPath( String* pcPath ) const;
     status_t SetPath( const String& cPath, int nOpenMode = O_RDONLY );
     status_t SetPath( const Path& cPath, int nOpenMode = O_RDONLY );
+
+    static bool     Exists( const String& cPath );
+    static status_t Create( const String& cPath, int nAccessMode = S_IRWXU, bool bRecursive = true );
     
 private:
 	class Private;
