@@ -500,8 +500,8 @@ bool Directory::Exists( const String& cPath )
 /** Create a directory if it doesn't exist.
  * \par Description:
  *	Creates the directory \p cPath. A directory that already exists is
- *	not an error, so this can be called each time before a directory is
- *	used. With \p bRecursive (the default) every missing parent is
+ *	not an error (Create() returns 1 for it), so this can be called each
+ *	time before a directory is used. With \p bRecursive (the default) every missing parent is
  *	created too, like "mkdir -p"; without it the parent must exist.
  *	Like the constructors' paths, "~" is not expanded: give the full path
  *	(for example from getenv( "HOME" ) or the user's passwd entry).
@@ -517,8 +517,10 @@ bool Directory::Exists( const String& cPath )
  * \param bRecursive
  *	Create missing parent directories too.
  * \return
- *	0 if \p cPath is a directory when the call returns (created or not),
- *	-1 with errno set on failure.
+ *	0 if the directory was created, 1 if it was already there, or -1 with
+ *	errno set on failure. Check for < 0 to catch errors only; check for
+ *	1 to tell whether the directory is new (to write defaults into it,
+ *	say). errno is not changed on success.
  * \par Error codes:
  *	\li EEXIST  \p cPath exists but is not a directory.
  *	\li ENOTDIR A part of \p cPath exists but is not a directory.
@@ -536,7 +538,7 @@ status_t Directory::Create( const String& cPath, int nAccessMode, bool bRecursiv
 	}
 	if( Exists( cPath ) )
 	{
-		return ( 0 );
+		return ( 1 );
 	}
 
 	std::string cFull( cPath.c_str() );
@@ -568,6 +570,11 @@ status_t Directory::Create( const String& cPath, int nAccessMode, bool bRecursiv
 			{
 				errno = bLast ? EEXIST : ENOTDIR;
 				return ( -1 );
+			}
+			if( bLast )
+			{
+				/* Made by someone else since the check above */
+				return ( 1 );
 			}
 		}
 	}

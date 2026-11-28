@@ -41,17 +41,21 @@ TEST_F( DirectoryHelpers, CreateMakesOneDirectory )
 	EXPECT_EQ( (mode_t)S_IRWXU, sStat.st_mode & 0777 );
 }
 
-TEST_F( DirectoryHelpers, CreateIsFineWhenItIsThere )
+TEST_F( DirectoryHelpers, CreateReturnsOneWhenItIsThere )
 {
 	ASSERT_EQ( 0, Directory::Create( Path( "here" ) ) );
-	EXPECT_EQ( 0, Directory::Create( Path( "here" ) ) );
-	EXPECT_EQ( 0, Directory::Create( Path( "here" ), S_IRWXU, false ) );
-	EXPECT_EQ( 0, Directory::Create( Path( "here/" ) ) );
+	errno = 0;
+	EXPECT_EQ( 1, Directory::Create( Path( "here" ) ) );
+	EXPECT_EQ( 1, Directory::Create( Path( "here" ), S_IRWXU, false ) );
+	EXPECT_EQ( 1, Directory::Create( Path( "here/" ) ) );
+	EXPECT_EQ( 1, Directory::Create( "/" ) );
+	EXPECT_EQ( 0, errno );
 }
 
 TEST_F( DirectoryHelpers, CreateMakesParents )
 {
 	EXPECT_EQ( 0, Directory::Create( Path( "a/b//c/" ) ) );
+	EXPECT_EQ( 1, Directory::Create( Path( "a/b" ) ) );
 	EXPECT_TRUE( Directory::Exists( Path( "a" ) ) );
 	EXPECT_TRUE( Directory::Exists( Path( "a/b" ) ) );
 	EXPECT_TRUE( Directory::Exists( Path( "a/b/c" ) ) );
