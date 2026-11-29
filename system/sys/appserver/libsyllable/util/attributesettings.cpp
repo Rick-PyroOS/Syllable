@@ -76,6 +76,9 @@ public:
 	status_t		RemoveSetting( const String& cName );
 	status_t		ChangeSetting( const String& cName, AttrBundle_s& sBundle );
 	AttrData_s&		GetSetting( const String& cName );
+
+	
+
 	AttrBundle_s* 	ListSettings();
 	size_t			CountSettings() const;
 	
@@ -182,6 +185,9 @@ AttrData_s* AttrContainer::GetAttrib( const String& cName )
 			it++;
 	}
 	
+	if (it == m_tSet.end()){
+		return NULL;
+	}
 	return (&(*it)->uValue);
 }
 
@@ -345,6 +351,11 @@ status_t AttributeSettings::Private::ChangeSetting( const String& cName, AttrBun
 	return EOK;
 }
 
+AttrBundle_s* 	AttributeSettings::Private::ListSettings()
+{
+	return m_pcSettings->GetFirstObj();
+}
+
 AttrData_s& AttributeSettings::Private::GetSetting( const String& cName )
 {
 	CALLED();
@@ -455,7 +466,7 @@ status_t AttributeSettings::Private::LoadSettings()
 
 AttrBundle_s* AttributeSettings::ListSettings(){
 	CALLED();
-	return m_pcSettings->ListSettings();
+	return m->ListSettings();
 }
 
 status_t AttributeSettings::Private::StoreSettings()
@@ -652,10 +663,5 @@ status_t AttributeSettings::EraseSettings()
 	return (m->EraseSettings());
 }
 
-void AttributeSettings::ListSettings(){
-	CALLED();
-
-	return m->ListSettings();
-}
 
 
