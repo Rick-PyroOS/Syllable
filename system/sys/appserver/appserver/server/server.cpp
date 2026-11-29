@@ -43,6 +43,8 @@
 #include <appserver/protocol.h>
 #include <atheos/filesystem.h>
 #include <util/shortcutkey.h>
+#include <servers/inputserver/inputsettings.h>
+#include <servers/inputserver/protocol.h>
 
 #include "ddriver.h"
 #include "server.h"
@@ -292,6 +294,11 @@ void AppServer::R_ClientDied( thread_id hClient )
  *****************************************************************************/
 void AppServer::SendKeyCode( int nKeyCode, int nQual )
 {
+	SendKeyCode( nKeyCode, nQual, NULL, NULL, false );
+}
+
+void AppServer::SendKeyCode( int nKeyCode, int nQual, const char* pzConvString, const char* pzRawString, bool bDeadKey )
+{
 	ResetEventTime();
 	
 	os::ShortcutKey key(nKeyCode,nQual);
@@ -438,6 +445,13 @@ void AppServer::SendKeyCode( int nKeyCode, int nQual )
 
 	if( !( ( nQual & QUAL_ALT ) && ( nQual & QUAL_CTRL ) && ( 0x1e == nKeyCode || 0x9e == nKeyCode ) ) )
 	{			// BACKSPACE
+		if( pzConvString != NULL && pzRawString != NULL )
+		{
+			/* Translated by the input server */
+			SrvWindow::SendKbdEvent( nKeyCode, nQual | ( bDeadKey ? QUAL_DEADKEY : 0 ), pzConvString, pzRawString );
+			return;
+		}
+
 		char zConvString[16];
 		char zRawString[16];
 		static int nDeadKeyState = 0;	// This variable keeps track of the last dead key hit (if any), otherwise NULL
@@ -788,6 +802,32 @@ void AppServer::DispatchMessage( Message * pcReq )
 
 			break;
 		}
+	case DR_SET_INPUTSERVER_SETTINGS:
+		{
+			// Keyboard & mouse settings pushed by the input server
+			os::InputServerSettings cSettings;
+
+			if( pcReq->FindObject( INPUTSERVER_SETTINGS_NAME, cSettings ) != 0 )
+			{
+				dbprintf( "Error: DR_SET_INPUTSERVER_SETTINGS without valid settings\n" );
+				break;
+			}
+
+			AppserverConfig* pcConfig = AppserverConfig::GetInstance();
+			pcConfig->SetKeyDelay( cSettings.GetKeyDelay() );
+			pcConfig->SetKeyRepeat( cSettings.GetKeyRepeat() );
+			pcConfig->SetDoubleClickTime( cSettings.GetDoubleClickDelay() );
+			pcConfig->SetMouseSpeed( cSettings.GetMouseSpeed() );
+			pcConfig->SetMouseAcceleration( cSettings.GetMouseAcceleration() );
+			pcConfig->SetMouseSwapButtons( cSettings.GetMouseSwapButtons() );
+
+			const char *pzKeymapPath;
+			if( pcReq->FindString( INPUTSERVER_KEYMAP_NAME, &pzKeymapPath ) == 0 )
+			{
+				pcConfig->SetKeymapPath( pzKeymapPath );
+			}
+			break;
+		}
 		
 	case DR_REGISTER_KEY_EVNT:
 		{
@@ -913,6 +953,7 @@ void AppServer::Run( void )
 			case DR_MINIMIZE_ALL:
 			case DR_GET_MOUSE_CFG:
 			case DR_SET_MOUSE_CFG:
+			case DR_SET_INPUTSERVER_SETTINGS:
 			case DR_REGISTER_KEY_EVNT:				
 			case DR_UNREGISTER_KEY_EVNT:
 			case DR_REGISTERED_KEY_EVNTS:			
@@ -926,6 +967,24 @@ void AppServer::Run( void )
 					catch( ... )
 					{
 						dbprintf( "Error: Catched exception while handling request %d\n", nCode );
+					}
+					break;
+				}
+			case M_KEY_DOWN:
+			case M_KEY_UP:
+			case M_MOUSE_DOWN:
+			case M_MOUSE_UP:
+			case M_MOUSE_MOVED:
+			case M_WHEEL_MOVED:
+				{
+					/* Input events from the input server */
+					try
+					{
+						InputNode::EnqueueInputServerEvent( new Message( pBuffer ) );
+					}
+					catch( ... )
+					{
+						dbprintf( "Error: Catched exception while handling input event %d\n", nCode );
 					}
 					break;
 				}

@@ -10,3 +10,5 @@ syllable_program(appserver
   DEFINES __NO_SCREENSHOT_SUPPORT__=1
   LIBS syllable::freetype libsyllable m
   INSTALL system STRIP)
+
+target_include_directories(appserver PRIVATE ${SYLLABLE_SOURCE_DIR}/system/sys/include)

@@ -26,6 +26,7 @@
 #include <atheos/time.h>
 #include <atheos/kernel.h>
 #include <atheos/image.h>
+#include <servers/inputserver/bootparams.h>
 
 #include "inputnode.h"
 #include "server.h"
@@ -129,19 +130,35 @@ uint32 InputNode::GetMouseButtons()
 
 void InputNode::EnqueueEvent( Message * pcEvent )
 {
+	_EnqueueEvent( pcEvent, false );
+}
+
+void InputNode::EnqueueInputServerEvent( Message * pcEvent )
+{
+	_EnqueueEvent( pcEvent, true );
+}
+
+void InputNode::_EnqueueEvent( Message * pcEvent, bool bFromInputServer )
+{
 	int32 nButton = 0;
+	bigtime_t nTimestamp;
 
 	s_cEventQueue.Lock();
 
-	pcEvent->AddInt32( "_qualifiers", GetQualifiers() );
-	pcEvent->AddInt64( "_timestamp", get_system_time() );
+	/* Key events from the input server carry its qualifiers */
+	int32 nQualifiers;
+	if( pcEvent->FindInt32( "_qualifiers", &nQualifiers ) != 0 )
+		pcEvent->AddInt32( "_qualifiers", GetQualifiers() );
+	/* The input server stamps its events when it sends them */
+	if( pcEvent->FindInt64( "_timestamp", &nTimestamp ) != 0 )
+		pcEvent->AddInt64( "_timestamp", get_system_time() );
 
 	switch ( pcEvent->GetCode() )
 	{
 	case M_MOUSE_DOWN:
 		if( pcEvent->FindInt32( "_button", &nButton ) == 0 )
 		{
-			if( AppserverConfig::GetInstance()->GetMouseSwapButtons() && (nButton == 1 || nButton == 2) )
+			if( !bFromInputServer && AppserverConfig::GetInstance()->GetMouseSwapButtons() && (nButton == 1 || nButton == 2) )
 			{
 				/* Swap buttons 1 & 2 */
 				nButton = 3 - nButton;
@@ -154,7 +171,7 @@ void InputNode::EnqueueEvent( Message * pcEvent )
 	case M_MOUSE_UP:
 		if( pcEvent->FindInt32( "_button", &nButton ) == 0 )
 		{
-			if( AppserverConfig::GetInstance()->GetMouseSwapButtons() && (nButton == 1 || nButton == 2) )
+			if( !bFromInputServer && AppserverConfig::GetInstance()->GetMouseSwapButtons() && (nButton == 1 || nButton == 2) )
 			{
 				/* Swap buttons 1 & 2 */
 				nButton = 3 - nButton;
@@ -187,7 +204,11 @@ void InputNode::EnqueueEvent( Message * pcEvent )
 			}
 			else if( pcEvent->FindPoint( "delta_move", &cDeltaMove ) == 0 )
 			{
-				_CalculateMouseMovement( cDeltaMove );
+				/* The input server has already applied speed and acceleration */
+				if( !bFromInputServer )
+				{
+					_CalculateMouseMovement( cDeltaMove );
+				}
 				s_cMousePos += cDeltaMove;
 			}
 			else
@@ -255,8 +276,27 @@ void InputNode::EventLoop()
 		
 		if( pcEvent != NULL )
 		{
-			if( pcEvent->GetCode() == M_KEY_DOWN || pcEvent->GetCode() == M_KEY_UP )
+			const char *pzConvString;
+			const char *pzRawString;
+
+			if( ( pcEvent->GetCode() == M_KEY_DOWN || pcEvent->GetCode() == M_KEY_UP ) &&
+				pcEvent->FindString( "_string", &pzConvString ) == 0 &&
+				pcEvent->FindString( "_raw_string", &pzRawString ) == 0 )
 			{
+				/* From the input server: already translated, repeats included */
+				int32 nQual = 0;
+				bool bDeadKey = false;
+
+				pcEvent->FindInt32( "_raw_key", &nKeyCode );
+				pcEvent->FindInt32( "_qualifiers", &nQual );
+				pcEvent->FindBool( "_deadkey", &bDeadKey );
+
+				SetQualifierState( nQual );
+				AppServer::GetInstance()->SendKeyCode( nKeyCode, nQual, pzConvString, pzRawString, bDeadKey );
+			}
+			else if( pcEvent->GetCode() == M_KEY_DOWN || pcEvent->GetCode() == M_KEY_UP )
+			{
+				/* From the appserver's own input drivers */
 				pcEvent->FindInt32( "_key", &nKeyCode );
 				HandleKeyboard( true, nKeyCode );
 			} else {
@@ -297,8 +337,19 @@ void InitInputSystem()
 {
 	char zInputDrvPath[1024] = "/system/drivers/appserver/input/";
 	int nPathLen = strlen( zInputDrvPath );
-	DIR *pDir = opendir( zInputDrvPath );
+	bool bUseInputDrivers = appserver_input_drivers_enabled();
+	DIR *pDir = NULL;
 	bool bMouseFound = false;
+
+	if( bUseInputDrivers )
+	{
+		dbprintf( "Appserver input drivers enabled (%s=true)\n", APPSERVER_INPUT_DRIVERS_ARG );
+		pDir = opendir( zInputDrvPath );
+	}
+	else
+	{
+		dbprintf( "Appserver input drivers disabled, using the input server (boot with %s=true to enable)\n", APPSERVER_INPUT_DRIVERS_ARG );
+	}
 
 	if( pDir != NULL )
 	{
@@ -373,12 +424,12 @@ void InitInputSystem()
 			}
 		}
 	}
-	else
+	else if( bUseInputDrivers )
 	{
 		dbprintf( "Error: failed to open input driver directory\n" );
 	}
 
-	if( bMouseFound == false )
+	if( bUseInputDrivers && bMouseFound == false )
 	{
 		dbprintf( "No mouse input node found!\n" );
 	}

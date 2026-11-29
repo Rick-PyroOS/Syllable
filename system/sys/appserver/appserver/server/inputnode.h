@@ -44,12 +44,17 @@ public:
     static void   SetMousePos( const os::Point& cPos );
     static os::Point GetMousePos();
     static uint32 GetMouseButtons();
+
+    // Events from the input server, which has already applied mouse
+    // speed, acceleration and button swapping.
+    static void   EnqueueInputServerEvent( os::Message* pcEvent );
   
     virtual bool Start() = 0;
     virtual int  GetType() = 0;
 protected:
     static void EnqueueEvent( os::Message* pcEvent );
 private:
+    static void _EnqueueEvent( os::Message* pcEvent, bool bFromInputServer );
 	static void _CalculateMouseMovement( os::Point& cDeltaMove );
     friend void InitInputSystem();
     static int32 EventLoopEntry( void* pData );
