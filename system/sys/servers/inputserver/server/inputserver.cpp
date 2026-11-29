@@ -1,17 +1,25 @@
 #include <stdlib.h>
 #include <stdio.h>
+#include <errno.h>
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/debug.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <signal.h>
 #include <stdexcept>
-
+#include <math.h>
+#include <string.h>
+#include <appserver/keymap.h>
+#include <appserver/protocol.h>
 #include <atheos/msgport.h>
 #include <atheos/kernel.h>
+#include <atheos/time.h>
 #include <atheos/semaphore.h>
 #include <atheos/threads.h>
 #include <atheos/types.h>
 #include <atheos/image.h>
+#include <util/settings.h>
 
 #include <gui/guidefines.h>
 
@@ -20,11 +28,21 @@
 #include <util/locker.h>
 #include <util/string.h>
 
-#include <servers/inputserver/protocol.h>
 
+#include <servers/inputserver/protocol.h>
+#include <servers/inputserver/inputsettings.h>
+#include <servers/inputserver/bootparams.h>
 #include "inputserver.h"
+#include "inputserverpaths.h"
+#include "posix/fcntl.h"
+#include "settings.h"
 #include "inputnode.h"
 #include "offlinewindow.h"
+#include "servers/inputserver/keyboard.h"
+#include <storage/directory.h>
+#include <storage/path.h>
+#include <util/application.h>
+#include <util/message.h>
 
 using namespace os;
 
@@ -34,20 +52,26 @@ bool InputServer::s_bRestart = false;
 bool InputServer::s_bQuit = false;
 bool InputServer::s_bInputMethodAware = false;
 
-AttributeSettings* InputServer::s_pcSettings = NULL;
-AttrBundle_s* InputServer::s_psSettingsBundle = NULL;
+os::Settings *InputServer::s_pcSettings = NULL;
 keymap* InputServer::s_psKeymap = NULL;
-keymap* InputServer::s_psDefaultKeymap = NULL;
 String* InputServer::s_pcKeymapPath = NULL;
+InputServerSettings InputServer::s_cInputSettings;
+
+
 
 MessageQueue InputServer::s_cEventQueue;
 MessageQueue InputServer::s_cMethodEventQueue;
 
+/* Counts the events queued for the pipeline: the enqueue functions release
+ * it and Pipe() sleeps on it, so the pipeline thread only runs when there is
+ * something to do (it used to spin on the queue lock and hold a CPU). */
+static sem_id s_hEventSem = -1;
+
 
 InputServer::InputServer()
-			: Application( "input_server", APP_SERVER )
+	: Application( "input_server", os::Application::APP_SERVER )
 {
-	CALLED();
+	//CALLED();
 	
 	// Initialize port to useless value
 	m_hAppServerPort = -1;
@@ -73,44 +97,60 @@ InputServer::InputServer()
 	// Monitored addons map
 	if(!m_tAddonNodes.IsEmpty())
 		m_tAddonNodes.MakeEmpty();
+
+	// libinputserver's add-on classes reach us through this
+	InputServerHost::SetHost( this );
 }
 
 InputServer::~InputServer()
 {
-	CALLED();
-	
+	//CALLED();
+
+	SaveConfig();
 	UnloadAllDevices();
 	UnloadAllMethods();
 	UnloadAllFilters();
+
+	if( InputServerHost::GetHost() == this )
+		InputServerHost::SetHost( NULL );
 }
 
 bool InputServer::OkToQuit()
 {
-	CALLED();
+	//CALLED();
 	return false;
 }
 
 
 thread_id InputServer::Start( void )
 {
-	CALLED();
+	//CALLED();
 	
 	// setup our port & get port for appserver
 	m_hInputServerPort = GetMsgPort();
-	
-#ifdef __ENABLE_DEBUG__
+
+	// Before the devices load, so their first events wake the pipeline
+	if( s_hEventSem < 0 )
+		s_hEventSem = create_semaphore( "inputserver_events", 0, 0 );
+
+#ifdef __INPUTSERVER_TEST_APP__
 	while(m_hAppServerPort < 0) {
-		dbprintf("%s: Debug mode, looking for 'is_test_app' port\n", __PRETTY_FUNCTION__);
+		//dbprintf( "%s: Test mode, looking for 'is_test_app' port\n", __PRETTY_FUNCTION__ );
 		m_hAppServerPort = find_port("l:is_test_app");
+		if( m_hAppServerPort < 0 )
+			snooze( 100000 );
 	}
 #else
+	// The input server is started at boot alongside the appserver; wait for it
 	while(m_hAppServerPort < 0) {
 		m_hAppServerPort = get_app_server_port();
+		if( m_hAppServerPort < 0 )
+			snooze( 100000 );
 	}
 #endif
 	
 	make_port_public(m_hInputServerPort);
-	dbprintf("%s: Inputserver running at port %i\n", __PRETTY_FUNCTION__, m_hInputServerPort);
+	//dbprintf("%s: Inputserver running at port %i\n", __PRETTY_FUNCTION__, m_hInputServerPort);
 	
 	// setup messenger
 	m_pcMessenger = new Messenger(m_hAppServerPort);
@@ -121,25 +161,40 @@ thread_id InputServer::Start( void )
 	StartMonitoringAddon("devices");
 	
 	// Load configuration file, devices, filters & methods
-	LoadConfigFile();
+	LoadConfig();
 	LoadAllFilters();
 	LoadAllMethods();
 	LoadAllDevices();
-	
+	SendSettingsToAppserver();
+
 	// Start Pipe thread here
 	m_hPipeline = spawn_thread( "__pipeline__", (void*)InputServer::Pipeline, URGENT_DISPLAY_PRIORITY, 0, this );
 	
 	resume_thread(m_hPipeline);
-	
+
+	// Key repeat thread
+	m_hKeyRepeat = spawn_thread( "__key_repeat__", ( void * )InputServer::KeyRepeat, URGENT_DISPLAY_PRIORITY, 0, this );
+	resume_thread( m_hKeyRepeat );
+
 	return Application::Run();
+}
+
+status_t InputServer::SendSettingsToAppserver()
+{
+	os::Message *pcMessage = new os::Message( DR_SET_INPUTSERVER_SETTINGS );
+	pcMessage->AddObject( INPUTSERVER_SETTINGS_NAME, s_cInputSettings );
+	if( s_pcKeymapPath != NULL )
+		pcMessage->AddString( INPUTSERVER_KEYMAP_NAME, *s_pcKeymapPath );
+	status_t nStatus = m_pcMessenger->SendMessage( pcMessage );
+	return nStatus;
 }
 
 void InputServer::HandleMessage( Message* pcMessage )
 {
-	CALLED();
+	//CALLED();
 	
 	if(!pcMessage) {
-		dbprintf("%s: Inputserver does not understand this NULL message!\n", __PRETTY_FUNCTION__);
+		//dbprintf("%s: Inputserver does not understand this NULL message!\n", __PRETTY_FUNCTION__);
 		return;
 	}
 	
@@ -164,29 +219,33 @@ void InputServer::HandleMessage( Message* pcMessage )
 
 status_t InputServer::EnqueueDeviceMessage( Message* pcMessage )
 {
-	CALLED();
+	//CALLED();
 	
 	s_cEventQueue.Lock();
 	s_cEventQueue.AddMessage(pcMessage);
 	s_cEventQueue.Unlock();
+	if( s_hEventSem >= 0 )
+		unlock_semaphore( s_hEventSem );
 	
 	return EOK;
 }
 
 status_t InputServer::EnqueueMethodMessage( Message* pcMessage )
 {
-	CALLED();
+	//CALLED();
 	
 	s_cMethodEventQueue.Lock();
 	s_cMethodEventQueue.AddMessage(pcMessage);
 	s_cMethodEventQueue.Unlock();
+	if( s_hEventSem >= 0 )
+		unlock_semaphore( s_hEventSem );
 	
 	return EOK;
 }
 
 status_t InputServer::RegisterDevices( InputServerDevice* pcDevice )
 {
-	CALLED();
+	//CALLED();
 	
 	bool bFound = false;
 	
@@ -195,13 +254,13 @@ status_t InputServer::RegisterDevices( InputServerDevice* pcDevice )
 	
 	// Check to see if device is already registered
 	if(m_tDevices.HasObj(pcDevice)) {
-		dbprintf("%s: Input device is already registered\n", __PRETTY_FUNCTION__);
+		//dbprintf("%s: Input device is already registered\n", __PRETTY_FUNCTION__);
 		bFound = true;
 	}
 	
 	// If device is not found, then add it to device set
 	if(!bFound) {
-		dbprintf("%s: Registering input device\n", __PRETTY_FUNCTION__);
+		//dbprintf("%s: Registering input device\n", __PRETTY_FUNCTION__);
 		m_tDevices.Insert(pcDevice);
 	}
 		
@@ -210,7 +269,7 @@ status_t InputServer::RegisterDevices( InputServerDevice* pcDevice )
 
 status_t InputServer::UnregisterDevices( InputServerDevice* pcDevice )
 {
-	CALLED();
+	//CALLED();
 	
 	bool bFound = true;
 	
@@ -219,13 +278,13 @@ status_t InputServer::UnregisterDevices( InputServerDevice* pcDevice )
 	
 	// Check to see if device is registered
 	if(!m_tDevices.HasObj(pcDevice)) {
-		dbprintf("%s: Input device is not registered\n", __PRETTY_FUNCTION__);		
+		//dbprintf("%s: Input device is not registered\n", __PRETTY_FUNCTION__);		
 		bFound = false;
 	}
 	
 	// If device is not found, then add it to device set
 	if(bFound) {
-		dbprintf("%s: Unregistering Input device\n", __PRETTY_FUNCTION__);
+		//dbprintf("%s: Unregistering Input device\n", __PRETTY_FUNCTION__);
 		m_tDevices.Remove(pcDevice);
 	}
 		
@@ -234,7 +293,7 @@ status_t InputServer::UnregisterDevices( InputServerDevice* pcDevice )
 
 status_t InputServer::StartStopDevices( const char *zName, InputDeviceType_t eType, bool bStart )
 {
-	CALLED();
+	//CALLED();
 	
 	InputServerDevice *pcISD = m_tDevices.GetFirstObj();
 	
@@ -255,7 +314,7 @@ status_t InputServer::StartStopDevices( const char *zName, InputDeviceType_t eTy
 
 status_t InputServer::StartStopDevices( InputServerDevice& cDevice, bool bStart )
 {
-	CALLED();
+	//CALLED();
 	
 	if(&cDevice != NULL) {
 		if(bStart)
@@ -271,7 +330,7 @@ status_t InputServer::StartStopDevices( InputServerDevice& cDevice, bool bStart 
 
 status_t InputServer::ControlDevices( const char *zName, InputDeviceType_t eType, uint32 nCode, Message* pcMessage, void *pCookie )
 {
-	CALLED();
+	//CALLED();
 	
 	InputServerDevice *pcISD = m_tDevices.GetFirstObj();
 	
@@ -288,15 +347,19 @@ status_t InputServer::ControlDevices( const char *zName, InputDeviceType_t eType
 
 status_t InputServer::StartMonitoringDevice( const char *zDevDir, InputDeviceRef *pcDevice )
 {
-	CALLED();
+	//CALLED();
 	
 	NodeMonitor *pcMonitor;
-	
-	String cPath = "/dev/input/";
-	
+
+	String cPath = INPUT_DEVICE_DIR;
+
+	//dbprintf( "StartMonitoringDevice Path: %s\n", cPath.c_str() );
+	// //dbprintf( "StartMonitoringDevice: Exists:  %d\n", os::Directory::Exists( cPath ) );
+
+
 	// Build path
 	if((cPath += zDevDir) == NULL) {
-		dbprintf("%s: String::operator+=() error\n", __PRETTY_FUNCTION__);
+		//dbprintf("%s: String::operator+=() error\n", __PRETTY_FUNCTION__);
 		return -ENOMEM;
 	}
 	
@@ -321,14 +384,14 @@ status_t InputServer::StartMonitoringDevice( const char *zDevDir, InputDeviceRef
 
 status_t InputServer::StopMonitoringDevice( const char *zDevDir, InputDeviceRef *pcDevice )
 {
-	CALLED();
+	//CALLED();
 	
 	NodeMonitor *pcMonitor;
-	String cPath = "/dev/input";
-	
+	String cPath = INPUT_DEVICE_DIR;
+
 	// Build path
 	if((cPath += zDevDir) == NULL) {
-		dbprintf("%s: String::operator+=() error\n", __PRETTY_FUNCTION__);
+		//dbprintf("%s: String::operator+=() error\n", __PRETTY_FUNCTION__);
 		return -ENOMEM;
 	}
 	
@@ -356,16 +419,23 @@ status_t InputServer::StopMonitoringDevice( const char *zDevDir, InputDeviceRef 
 
 status_t InputServer::StartMonitoringAddon( const char *zDevDir )
 {
-	CALLED();
-	
+	//CALLED();
 	NodeMonitor *pcMonitor;
 	InputNode *pcNode;
+
+	String cPath = os::String().Format("%s%s",INPUTSERVER_ADDON_DIR,zDevDir);
 	
-	String cPath = "/system/drivers/servers/inputserver/";
+	//dbprintf( "StartMonitoringAddon: %s\n", cPath.c_str() );
+
+	// A missing add-on folder (no methods installed, say) is not an error:
+	// skip it rather than let os::Directory throw and abort the server.
+	if( !os::Directory::Exists( cPath ) ) {
+		//dbprintf( "StartMonitoringAddon: %s does not exist, not monitored\n", cPath.c_str() );
+		return -ENOENT;
+	}
+
+
 	
-	// Build path
-	cPath += zDevDir;
-		
 	// Is it already being monitored?
 	if(!m_tAddonNodes.IsEmpty()) {
 		pcNode = m_tAddonNodes.GetFirstObj();
@@ -379,7 +449,16 @@ status_t InputServer::StartMonitoringAddon( const char *zDevDir )
 	}
 	
 	// Create inputnode
-	InputNode *pcInputNode = new InputNode(cPath, NWATCH_DIR | NWATCH_FULL_DST_PATH, this);
+	InputNode *pcInputNode;
+	try {
+		pcInputNode = new InputNode(cPath, NWATCH_DIR | NWATCH_FULL_DST_PATH, this);
+	} catch( std::exception &e ) {
+		//dbprintf( "StartMonitoringAddon: cannot monitor %s: %s\n", cPath.c_str(), e.what() );
+		return -EIO;
+	} catch( ... ) {
+		//dbprintf( "StartMonitoringAddon: cannot monitor %s\n", cPath.c_str() );
+		return -EIO;
+	}
 	
 	// Add to monitored list
 	m_tAddonNodes.Insert(pcInputNode);
@@ -389,12 +468,12 @@ status_t InputServer::StartMonitoringAddon( const char *zDevDir )
 
 status_t InputServer::StopMonitoringAddon( const char *zDevDir )
 {
-	CALLED();
+	//CALLED();
 	
 	NodeMonitor *pcMonitor;
 	InputNode *pcNode;
-	String cPath = "/system/drivers/servers/inputserver/";
-	
+	String cPath = INPUTSERVER_ADDON_DIR;
+
 	// Build path
 	cPath += zDevDir;
 	
@@ -422,9 +501,31 @@ status_t InputServer::StopMonitoringAddon( const char *zDevDir )
 	return EOK;
 }
 
+status_t InputServer::KeyRepeat( void *pData )
+{
+	//CALLED();
+
+	InputServer *pcThis = ( InputServer * )pData;
+
+	// Repeats are already translated, so they skip PrepareEvent()
+	while( !s_bRestart && !s_bQuit )
+	{
+		Message *pcEvent = PollKeyRepeat();
+		if( pcEvent != NULL )
+		{
+			pcEvent->AddInt64( INPUTSERVER_EVENT_TIMESTAMP, get_system_time() );
+			pcThis->m_pcMessenger->SendMessage( pcEvent );
+			delete pcEvent;
+		}
+		snooze( 10000 );
+	}
+
+	return EOK;
+}
+
 status_t InputServer::Pipeline( void *pData )
 {
-	CALLED();
+	//CALLED();
 	
 	InputServer *pcThis = (InputServer*)pData;
 	
@@ -435,10 +536,18 @@ status_t InputServer::Pipeline( void *pData )
 
 void InputServer::Pipe( void )
 {
-	CALLED();
+	//CALLED();
 	
 	while(!s_bRestart && !s_bQuit) {
-		if(s_cEventQueue.Lock()) {			
+		/* Sleep until an event is queued.  The timeout only lets the loop
+		 * notice s_bRestart / s_bQuit; one pass drains the whole queue, so
+		 * the passes left over in the count just find it empty. */
+		if( s_hEventSem < 0 )
+			snooze( 10000 );	// no semaphore: fall back to polling, gently
+		else if( lock_semaphore_x( s_hEventSem, 1, 0, 500000 ) < 0 )
+			continue;
+
+		if(s_cEventQueue.Lock()) {
 			if(!s_cEventQueue.IsEmpty() || !s_cMethodEventQueue.IsEmpty()) {
 				CleanupEvents(&s_cEventQueue);
 				MethodizeEvents(&s_cEventQueue);
@@ -450,22 +559,21 @@ void InputServer::Pipe( void )
 		}
 	}
 	
-	dbprintf("%s: Message pipeline terminating....Is something wrong?\n", __PRETTY_FUNCTION__);
+	//dbprintf("%s: Message pipeline terminating....Is something wrong?\n", __PRETTY_FUNCTION__);
 }
 
 bool InputServer::CleanupEvents( MessageQueue* pcEvents )
 {
-	CALLED();
+	//CALLED();
 	
 	return true;
 }
 
 bool InputServer::MethodizeEvents( MessageQueue* pcEvents )
 {
-	CALLED();
+	//CALLED();
 	
 	Message* pcMsg;
-	Message cMsgTemp;
 	Message cTranslated;
 	MessageList tNewEvents;
 	int32 nCount;
@@ -484,15 +592,12 @@ bool InputServer::MethodizeEvents( MessageQueue* pcEvents )
 		FilterEvent(m_pcActiveMethod, pcEvents, nIndex, nCount);
 	}
 	
-	while(!s_cMethodEventQueue.Lock()) {
-	}
+	s_cMethodEventQueue.Lock();
 	
-	// Move method events into main event queue - they aren't methodized
-	if(!s_cMethodEventQueue.IsEmpty()) {
-		pcMsg = s_cMethodEventQueue.NextMessage();
+	// Move method events into main event queue - they aren't methodized.
+	// NextMessage() unlinks without deleting, so the message just moves.
+	while((pcMsg = s_cMethodEventQueue.NextMessage()) != NULL)
 		pcEvents->AddMessage(pcMsg);
-		s_cMethodEventQueue.RemoveMessage(pcMsg);
-	}
 	
 	s_cMethodEventQueue.Unlock();
 	
@@ -506,7 +611,7 @@ bool InputServer::MethodizeEvents( MessageQueue* pcEvents )
 			if(pcMsg->GetCode() != M_INPUT_METHOD_EVENT)
 				continue;
 			
-			dbprintf("%s: Input method event received\n", __PRETTY_FUNCTION__);
+			//dbprintf("%s: Input method event received\n", __PRETTY_FUNCTION__);
 			
 			bRemoveEvent = true;
 			
@@ -515,7 +620,7 @@ bool InputServer::MethodizeEvents( MessageQueue* pcEvents )
 					bInlineOnly = false;
 				
 				if(bInlineOnly) {
-					if(nOpCode = INPUT_METHOD_CHANGED && pcMsg->FindBool("os:confirmed", &bConfirmed) == EOK &&
+					if(nOpCode == INPUT_METHOD_CHANGED && pcMsg->FindBool("os:confirmed", &bConfirmed) == EOK &&
 					   bConfirmed && pcMsg->FindMessage("os:translated", &cTranslated) == EOK) {
 					
 						// Translate for non-aware view
@@ -523,7 +628,7 @@ bool InputServer::MethodizeEvents( MessageQueue* pcEvents )
 						bRemoveEvent = false;
 					}
 				} else {
-					if(!m_pcOfflineWindow & nOpCode == INPUT_METHOD_STARTED)
+					if(!m_pcOfflineWindow && nOpCode == INPUT_METHOD_STARTED)
 						m_pcOfflineWindow = new OfflineWindow();
 					
 					if(m_pcOfflineWindow) {
@@ -531,8 +636,8 @@ bool InputServer::MethodizeEvents( MessageQueue* pcEvents )
 						
 						if(!tNewEvents.empty()) {
 							while(!tNewEvents.empty()) {
-								cMsgTemp = tNewEvents.front();
-								pcEvents->AddMessage(&cMsgTemp);
+								// The queue owns (and later deletes) what it holds
+								pcEvents->AddMessage(new Message(tNewEvents.front()));
 								tNewEvents.pop_front();
 							}
 							
@@ -561,7 +666,7 @@ bool InputServer::MethodizeEvents( MessageQueue* pcEvents )
 
 bool InputServer::FilterEvents( MessageQueue* pcEvents )
 {
-	CALLED();
+	//CALLED();
 	
 	int32 nCount = m_tFilters.GetTabCount();
 	int32 nEventCount = pcEvents->GetMessageCount();
@@ -582,17 +687,19 @@ bool InputServer::FilterEvents( MessageQueue* pcEvents )
 
 bool InputServer::DispatchEvents( MessageQueue* pcEvents )
 {
-	CALLED();
+	//CALLED();
 	
 	Message *pcEvent;
 	
-	dbprintf("%s: Before loop\n", __PRETTY_FUNCTION__);
+	//dbprintf("%s: Before loop\n", __PRETTY_FUNCTION__);
 	while((pcEvent = pcEvents->NextMessage()) != NULL) {
-		dbprintf("%s: Send message out\n", __PRETTY_FUNCTION__);
-		// Send message out
+		//dbprintf("%s: Send message out\n", __PRETTY_FUNCTION__);
+		// Send message out; SendMessage() flattens a copy, so the queued
+		// event is ours to free
 		DispatchEvent(pcEvent);
+		delete pcEvent;
 	}
-	dbprintf("%s: After loop\n", __PRETTY_FUNCTION__);
+	//dbprintf("%s: After loop\n", __PRETTY_FUNCTION__);
 	
 	return true;
 }
@@ -600,7 +707,7 @@ bool InputServer::DispatchEvents( MessageQueue* pcEvents )
 void InputServer::FilterEvent( InputServerFilter* pcFilter, MessageQueue* pcEvents,
 							   int32& nIndex, int32& nCount )
 {
-	CALLED();
+	//CALLED();
 	
 	Message *pcEvent = pcEvents->FindMessage(nIndex);
 	
@@ -608,52 +715,102 @@ void InputServer::FilterEvent( InputServerFilter* pcFilter, MessageQueue* pcEven
 	MessageFilterResult eResult = pcFilter->Filter(pcEvent, tNewEvents);
 	
 	if((eResult == MF_DISCARD_MESSAGE) || (tNewEvents.size() > 0)) {
-		// Get rid of the current event, it's not needed
+		// Get rid of the current event, it's not needed.
+		// RemoveMessage() deletes it, so no delete here.
 		pcEvents->RemoveMessage(pcEvent);
-		
-		delete pcEvent;
-		
+		nCount--;
+
 		if(eResult == MF_DISPATCH_MESSAGE) {
-			MessageQueue cAddedEvents;
-			
-			cAddedEvents.Lock();
-			
-			while(!tNewEvents.empty()) {
-				cAddedEvents.AddMessage(&tNewEvents.back());
-				tNewEvents.pop_back();
-			}
-			
-			// Add new events, but don't send them through Methodize() again
-			
-			int nTemp1;
-			int nTemp2 = 0;
-			int nTemp3;
-			
-			nTemp1 = nTemp3 = cAddedEvents.GetMessageCount();
-			while(nTemp1) {
-				pcEvents->AddMessage(cAddedEvents.FindMessage(nTemp2));
-				nTemp1--;
-			}
-			nIndex += nTemp3;
-			nCount = pcEvents->GetMessageCount();
-			
-			cAddedEvents.Unlock();
-		} else
-			nCount --;
+			// Append the filter's events. They go after nCount, so this
+			// filter doesn't see them again; nIndex now names the event that
+			// followed the removed one.
+			for(MessageList::iterator i = tNewEvents.begin(); i != tNewEvents.end(); ++i)
+				pcEvents->AddMessage(new Message(*i));
+		}
 	} else
 		nIndex++;
 }
 
 status_t InputServer::DispatchEvent( Message* pcEvent )
 {
-	CALLED();
-	
+	//CALLED();
+
+	PrepareEvent( pcEvent );
+
 	return(m_pcMessenger->SendMessage(pcEvent));
+}
+
+/* Apply the input settings to an event before it goes to the appserver.
+ * The appserver takes "delta_move" and "_button" as they arrive; the raw
+ * values from the device are kept alongside for anyone who wants them. */
+void InputServer::PrepareEvent( Message *pcEvent )
+{
+	//CALLED();
+
+	switch( pcEvent->GetCode() )
+	{
+		case M_MOUSE_DOWN:
+		case M_MOUSE_UP:
+		{
+			int32 nButton;
+			if( pcEvent->FindInt32( "_button", &nButton ) == EOK )
+			{
+				pcEvent->AddInt32( INPUTSERVER_EVENT_RAW_BUTTON, nButton );
+				if( s_cInputSettings.GetMouseSwapButtons() && ( nButton == 1 || nButton == 2 ) )
+				{
+					// Swap buttons 1 & 2
+					nButton = 3 - nButton;
+					pcEvent->RemoveName( "_button" );
+					pcEvent->AddInt32( "_button", nButton );
+				}
+			}
+		}
+		break;
+		case M_MOUSE_MOVED:
+		{
+			Point cDelta;
+			// Absolute pointers ("abs_pos") go straight through
+			if( pcEvent->FindPoint( "abs_pos", &cDelta ) == EOK )
+				break;
+			if( pcEvent->FindPoint( "delta_move", &cDelta ) != EOK )
+				break;
+
+			float nSpeed = s_cInputSettings.GetMouseSpeed();
+			float nAccel = s_cInputSettings.GetMouseAcceleration();
+
+			pcEvent->AddPoint( INPUTSERVER_EVENT_RAW_DELTA, cDelta );
+			pcEvent->AddFloat( INPUTSERVER_EVENT_SPEED, nSpeed );
+			pcEvent->AddFloat( INPUTSERVER_EVENT_ACCEL, nAccel );
+
+			// Same formula as the appserver's InputNode::_CalculateMouseMovement()
+			cDelta.x = cDelta.x * nSpeed;
+			cDelta.y = cDelta.y * nSpeed;
+
+			double vFactor = 1 + sqrt( cDelta.x * cDelta.x + cDelta.y * cDelta.y ) * nAccel;
+
+			cDelta.x = ( cDelta.x > 0 ) ? floor( cDelta.x * vFactor ) : ceil( cDelta.x * vFactor );
+			cDelta.y = ( cDelta.y > 0 ) ? floor( cDelta.y * vFactor ) : ceil( cDelta.y * vFactor );
+
+			pcEvent->RemoveName( "delta_move" );
+			pcEvent->AddPoint( "delta_move", cDelta );
+		}
+		break;
+		case M_KEY_DOWN:
+		case M_KEY_UP:
+			// Qualifiers, locks, keymap and dead keys; also starts/stops key repeat
+			TranslateKeyEvent( pcEvent );
+			break;
+		default:
+			break;
+	}
+
+	pcEvent->RemoveName( INPUTSERVER_EVENT_TIMESTAMP );
+	pcEvent->AddInt64( INPUTSERVER_EVENT_TIMESTAMP, get_system_time() );
 }
 
 status_t InputServer::HandleServerMessage( Message* pcMessage )
 {
-	CALLED();
+	//CALLED();
 	
 	switch(pcMessage->GetCode()) {
 		// server messages
@@ -662,14 +819,16 @@ status_t InputServer::HandleServerMessage( Message* pcMessage )
 		case M_SERVER_RESTART: {
 			s_bRestart = true;
 			wait_for_thread(m_hPipeline);
+			wait_for_thread( m_hKeyRepeat );
 		} break;
 		case M_SERVER_QUIT: {
 			s_bQuit = true;
 			wait_for_thread(m_hPipeline);
+			wait_for_thread( m_hKeyRepeat );
 		} break;
 		// default for messages we don't handle
 		default: {
-			dbprintf("%s: Inputserver does not understand this 'server' message!\n", __PRETTY_FUNCTION__);
+			//dbprintf("%s: Inputserver does not understand this 'server' message!\n", __PRETTY_FUNCTION__);
 			return -EINVAL;
 		}
 	}
@@ -679,7 +838,7 @@ status_t InputServer::HandleServerMessage( Message* pcMessage )
 
 status_t InputServer::HandleNodeMessage( Message* pcMessage )
 {
-	CALLED();
+	//CALLED();
 	
 	InputServerDevice *pcOwner;
 	FSNode cFNode1;
@@ -696,7 +855,7 @@ status_t InputServer::HandleNodeMessage( Message* pcMessage )
 			pcMessage->FindInt32("event", &nEvent);
 			switch(nEvent) {
 				case NWEVENT_CREATED: {
-					dbprintf("%s: NWEVENT_CREATED\n", __PRETTY_FUNCTION__);
+					//dbprintf("%s: NWEVENT_CREATED\n", __PRETTY_FUNCTION__);
 					
 					int64 nDirNode = -1;
 					String cName;
@@ -731,7 +890,7 @@ status_t InputServer::HandleNodeMessage( Message* pcMessage )
 					}
 	
 					if(pcNode1 == m_tDevNodes.End() && pcNode2 == m_tAddonNodes.End()) {
-						dbprintf("%s: File is neither an addon nor an input node\n", __PRETTY_FUNCTION__);
+						//dbprintf("%s: File is neither an addon nor an input node\n", __PRETTY_FUNCTION__);
 						return -EINVAL;
 					}
 					
@@ -740,24 +899,25 @@ status_t InputServer::HandleNodeMessage( Message* pcMessage )
 					
 					// If directory is for addons, determine which type of addon & load it
 					if(strstr(cPath.c_str(), "devices") != NULL) {
-						dbprintf("%s: Addon is an InputServerDevice\n", __PRETTY_FUNCTION__);
+						//dbprintf("%s: Addon is an InputServerDevice\n", __PRETTY_FUNCTION__);
 						
 						LoadDevice(cPath);
 					}
 					if(strstr(cPath.c_str(), "filters") != NULL) {
-						dbprintf("%s: Addon is an InputServerFilter\n", __PRETTY_FUNCTION__);
+						//dbprintf("%s: Addon is an InputServerFilter\n", __PRETTY_FUNCTION__);
 						
 						LoadFilter(cPath);
 					}
 					if(strstr(cPath.c_str(), "methods") != NULL) {
-						dbprintf("%s: Addon is an InputServerMethod\n", __PRETTY_FUNCTION__);
+						//dbprintf("%s: Addon is an InputServerMethod\n", __PRETTY_FUNCTION__);
 						
 						LoadMethod(cPath);
 					}
 					
 					// If directory is from /dev tree, notify correct InputServerDevice
-					if(strstr(cPath.c_str(), "/dev/input/") != NULL) {
-						dbprintf("%s: Device path is: %s\n", __PRETTY_FUNCTION__, cPath.c_str());
+					if( strstr( cPath.c_str(), INPUT_DEVICE_DIR ) != NULL )
+					{
+						//dbprintf("%s: Device path is: %s\n", __PRETTY_FUNCTION__, cPath.c_str());
 						
 						// Find inputnode that contains cPath
 						pcNode1 = m_tDevNodes.GetFirstObj();
@@ -770,7 +930,7 @@ status_t InputServer::HandleNodeMessage( Message* pcMessage )
 						}
 						
 						if(pcNode1 == m_tDevNodes.End()) {
-							dbprintf("%s: Input node '%s' not monitored\n", __PRETTY_FUNCTION__, cPath.c_str());
+							//dbprintf("%s: Input node '%s' not monitored\n", __PRETTY_FUNCTION__, cPath.c_str());
 							return -EINVAL;
 						}
 						
@@ -779,10 +939,10 @@ status_t InputServer::HandleNodeMessage( Message* pcMessage )
 						
 						// Send message to inputserver device via ControlDevices()
 						ControlDevices(pcDevRef->GetName(), pcDevRef->GetType(), M_NODE_MONITOR, pcMessage, pcDevRef->GetCookie());
-					}					
+					}
 				} break;
 				case NWEVENT_MOVED: {
-					dbprintf("%s: NWEVENT_MOVED\n", __PRETTY_FUNCTION__);
+					//dbprintf("%s: NWEVENT_MOVED\n", __PRETTY_FUNCTION__);
 					
 					bool bMovedInto = true;
 					int32 nDevice = -1;
@@ -796,8 +956,8 @@ status_t InputServer::HandleNodeMessage( Message* pcMessage )
 					pcMessage->FindString("old_path", &cOldPath);
 					pcMessage->FindString("new_path", &cNewPath);
 					
-					dbprintf("%s: cOldPath = %s\n", __PRETTY_FUNCTION__, cOldPath.c_str());
-					dbprintf("%s: cNewPath = %s\n", __PRETTY_FUNCTION__, cNewPath.c_str());
+					//dbprintf("%s: cOldPath = %s\n", __PRETTY_FUNCTION__, cOldPath.c_str());
+					//dbprintf("%s: cNewPath = %s\n", __PRETTY_FUNCTION__, cNewPath.c_str());
 					
 					// Since nothing is moved to/from /dev/*, only addons reach this path
 					
@@ -858,30 +1018,30 @@ status_t InputServer::HandleNodeMessage( Message* pcMessage )
 						}
 										
 						if(pcISD == m_tDevices.End() && pcISF == m_tFilters.End() && pcISM == m_tMethods.End()) {
-							dbprintf("%s: File '%s' is not an InputServer addon\n", __PRETTY_FUNCTION__, cName.c_str());
+							//dbprintf("%s: File '%s' is not an InputServer addon\n", __PRETTY_FUNCTION__, cName.c_str());
 							return -EINVAL;
 						}
 					}
 					
 					// If directory is for addons, determine which type of addon & load it
 					if(strstr(cPath.c_str(), "devices") != NULL) {
-						dbprintf("%s: Addon is an InputServerDevice\n", __PRETTY_FUNCTION__);
+						//dbprintf("%s: Addon is an InputServerDevice\n", __PRETTY_FUNCTION__);
 						
 						bMovedInto ? LoadDevice(cPath) : UnloadDevice(cPath);
 					}
 					if(strstr(cPath.c_str(), "filters") != NULL) {
-						dbprintf("%s: Addon is an InputServerFilter\n", __PRETTY_FUNCTION__);
+						//dbprintf("%s: Addon is an InputServerFilter\n", __PRETTY_FUNCTION__);
 						
 						bMovedInto ? LoadFilter(cPath) : UnloadFilter(cPath);
 					}
 					if(strstr(cPath.c_str(), "methods") != NULL) {
-						dbprintf("%s: Addon is an InputServerMethod\n", __PRETTY_FUNCTION__);
+						//dbprintf("%s: Addon is an InputServerMethod\n", __PRETTY_FUNCTION__);
 						
 						bMovedInto ? LoadMethod(cPath) : UnloadMethod(cPath);
 					}			
 				} break;
 				case NWEVENT_DELETED: {
-					dbprintf("%s: NWEVENT_DELETED\n", __PRETTY_FUNCTION__);
+					//dbprintf("%s: NWEVENT_DELETED\n", __PRETTY_FUNCTION__);
 					
 					int64 nDirNode = -1;
 					String cName;
@@ -916,7 +1076,7 @@ status_t InputServer::HandleNodeMessage( Message* pcMessage )
 					}
 	
 					if(pcNode1 == m_tDevNodes.End() && pcNode2 == m_tAddonNodes.End()) {
-						dbprintf("%s: File is neither an addon nor an input node\n", __PRETTY_FUNCTION__);
+						//dbprintf("%s: File is neither an addon nor an input node\n", __PRETTY_FUNCTION__);
 						return -EINVAL;
 					}
 					
@@ -925,24 +1085,25 @@ status_t InputServer::HandleNodeMessage( Message* pcMessage )
 					
 					// If directory is an addon directory, determine type & load it
 					if(strstr(cPath.c_str(), "devices") != NULL) {
-						dbprintf("%s: Addon is an InputServerDevice\n", __PRETTY_FUNCTION__);
+						//dbprintf("%s: Addon is an InputServerDevice\n", __PRETTY_FUNCTION__);
 						
 						UnloadDevice(cPath);
 					}
 					if(strstr(cPath.c_str(), "filters") != NULL) {
-						dbprintf("%s: Addon is an InputServerFilter\n", __PRETTY_FUNCTION__);
+						//dbprintf("%s: Addon is an InputServerFilter\n", __PRETTY_FUNCTION__);
 						
 						UnloadFilter(cPath);
 					}
 					if(strstr(cPath.c_str(), "methods") != NULL) {
-						dbprintf("%s: Addon is an InputServerMethod\n", __PRETTY_FUNCTION__);
+						//dbprintf("%s: Addon is an InputServerMethod\n", __PRETTY_FUNCTION__);
 						
 						UnloadMethod(cPath);
 					}
 					
 					// If directory is from /dev tree, notify correct InputServerDevice
-					if(strstr(cPath.c_str(), "/dev/input/") != NULL) {
-						dbprintf("%s: Device path is: %s\n", __PRETTY_FUNCTION__, cPath.c_str());
+					if( strstr( cPath.c_str(), INPUT_DEVICE_DIR ) != NULL )
+					{
+						//dbprintf("%s: Device path is: %s\n", __PRETTY_FUNCTION__, cPath.c_str());
 						
 						// Find inputnode that contains cPath
 						pcNode1 = m_tDevNodes.GetFirstObj();
@@ -955,7 +1116,7 @@ status_t InputServer::HandleNodeMessage( Message* pcMessage )
 						}
 						
 						if(pcNode1 == m_tDevNodes.End()) {
-							dbprintf("%s: Input node '%s' not monitored\n", __PRETTY_FUNCTION__, cPath.c_str());
+							//dbprintf("%s: Input node '%s' not monitored\n", __PRETTY_FUNCTION__, cPath.c_str());
 							return -EINVAL;
 						}
 						
@@ -971,7 +1132,7 @@ status_t InputServer::HandleNodeMessage( Message* pcMessage )
 		} break;
 		// default for messages we don't handle
 		default: {
-			dbprintf("%s: Inputserver does not understand this 'nodemonitor' message!\n", __PRETTY_FUNCTION__);
+			//dbprintf("%s: Inputserver does not understand this 'nodemonitor' message!\n", __PRETTY_FUNCTION__);
 			return -EINVAL;
 		}
 	}
@@ -981,16 +1142,51 @@ status_t InputServer::HandleNodeMessage( Message* pcMessage )
 
 status_t InputServer::HandleISMessage( Message* pcMessage )
 {
-	CALLED();
+	//CALLED();
 	
 	switch(pcMessage->GetCode()) {
 		// server messages
 		/*case M_SERVER_PING:
 		case M_SERVER_RESTART:
 		case M_SERVER_QUIT:*/
+		case IS_GET_SETTINGS:
+		{
+			Message cReply;
+			cReply.AddObject( INPUTSERVER_SETTINGS_NAME, s_cInputSettings );
+			if( s_pcKeymapPath != NULL )
+				cReply.AddString( INPUTSERVER_KEYMAP_NAME, *s_pcKeymapPath );
+			pcMessage->SendReply( &cReply );
+		}
+		break;
+		case IS_SET_SETTINGS:
+		{
+			bool bChanged = false;
+
+			InputServerSettings cSettings;
+			if( pcMessage->FindObject( INPUTSERVER_SETTINGS_NAME, cSettings ) == EOK )
+			{
+				s_cInputSettings = cSettings;
+				SetKeyRepeatTiming( s_cInputSettings.GetKeyDelay(), s_cInputSettings.GetKeyRepeat() );
+				bChanged = true;
+			}
+
+			String cKeymapPath;
+			if( pcMessage->FindString( INPUTSERVER_KEYMAP_NAME, &cKeymapPath ) == EOK )
+			{
+				if( LoadKeymap( cKeymapPath ) == EOK )
+					bChanged = true;
+			}
+
+			if( bChanged )
+			{
+				SaveConfig();
+				SendSettingsToAppserver();
+			}
+		}
+		break;
 		// default for messages we don't handle
 		default: {
-			dbprintf("%s: Inputserver does not understand this 'inputserver' message!\n", __PRETTY_FUNCTION__);
+			//dbprintf("%s: Inputserver does not understand this 'inputserver' message!\n", __PRETTY_FUNCTION__);
 			return -EINVAL;
 		}
 	}
@@ -1000,7 +1196,7 @@ status_t InputServer::HandleISMessage( Message* pcMessage )
 
 status_t InputServer::HandleDeviceMessage( Message* pcMessage )
 {
-	CALLED();
+	//CALLED();
 	
 	bool bFound = false;
 	
@@ -1027,7 +1223,7 @@ status_t InputServer::HandleDeviceMessage( Message* pcMessage )
 					}
 					
 					if(pcISD == m_tDevices.End() && !bFound) {
-						dbprintf("%s: No device addons loaded\n", __PRETTY_FUNCTION__);
+						//dbprintf("%s: No device addons loaded\n", __PRETTY_FUNCTION__);
 						return -EINVAL;
 					}
 				} break;
@@ -1049,7 +1245,7 @@ status_t InputServer::HandleDeviceMessage( Message* pcMessage )
 					}
 					
 					if(pcISD == m_tDevices.End() && !bFound) {
-						dbprintf("%s: No device addons loaded\n", __PRETTY_FUNCTION__);
+						//dbprintf("%s: No device addons loaded\n", __PRETTY_FUNCTION__);
 						return -EINVAL;
 					}
 				} break;
@@ -1057,7 +1253,7 @@ status_t InputServer::HandleDeviceMessage( Message* pcMessage )
 		} break;
 		// default for messages we don't handle
 		default: {
-			dbprintf("%s: Inputserver does not understand this 'device' message!\n", __PRETTY_FUNCTION__);
+			//dbprintf("%s: Inputserver does not understand this 'device' message!\n", __PRETTY_FUNCTION__);
 			return -EINVAL;
 		}
 	}
@@ -1065,28 +1261,179 @@ status_t InputServer::HandleDeviceMessage( Message* pcMessage )
 	return EOK;
 }
 
+/* Put the default list of enabled filters from settings.h in a settings object */
+static void SetDefaultFilters( os::Settings* pcSettings )
+{
+	pcSettings->RemoveName( SETTINGS_ENABLED_FILTERS );
+	for( int i = 0; DEFAULT_ENABLED_FILTERS[i] != NULL; i++ )
+		pcSettings->AddString( SETTINGS_ENABLED_FILTERS, DEFAULT_ENABLED_FILTERS[i] );
+}
+
+/* Put the defaults from settings.h in a settings object */
+static void SetDefaultConfig( os::Settings* pcSettings )
+{
+	pcSettings->SetString( "keymap", DEFAULT_KEYMAP );
+	pcSettings->SetInt64( "key_delay", DEFAULT_KEY_DELAY );
+	pcSettings->SetInt64( "key_repeat", DEFAULT_KEY_REPEAT );
+	pcSettings->SetInt64( "doubleclick_delay", DEFAULT_DOUBLECLICK_DELAY );
+	pcSettings->SetFloat( "mouse_speed", DEFAULT_MOUSE_SPEED );
+	pcSettings->SetFloat( "mouse_acceleration", DEFAULT_MOUSE_ACCELERATION );
+	pcSettings->SetBool( "mouse_swap_buttons", DEFAULT_MOUSE_SWAP_BUTTONS );
+	SetDefaultFilters( pcSettings );
+}
+
 status_t InputServer::LoadConfig( void )
 {
-	CALLED();
-	
-	s_pcSettings = new AttributeSettings(String(SERVER_PATH));
-	s_psSettingsBundle = s_pcSettings->ListSettings();
-	
+	//CALLED();
+
+	// /system/config/inputserver/ may not be there yet (a fresh install)
+	if( os::Directory::Create( INPUTSERVER_CONFIG_DIR, S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH ) < 0 )
+	{
+		dbprintf( "%s: Could not create %s: %s\n", __PRETTY_FUNCTION__, INPUTSERVER_CONFIG_DIR, strerror( errno ) );
+	}
+
+	// O_CREAT, so a missing file is created (empty) rather than os::File throwing
+	try
+	{
+		s_pcSettings = new os::Settings( new os::File( INPUTSERVER_SETTINGS_FILE, O_RDWR | O_CREAT ) );
+	}
+	catch( ... )
+	{
+		//dbprintf( "%s: Could not open %s: %s; using the defaults\n", __PRETTY_FUNCTION__, INPUTSERVER_SETTINGS_FILE, strerror( errno ) );
+		s_pcSettings = new os::Settings( ( os::SeekableIO* )NULL );
+	}
+	//dbprintf( "Settings file is: %s\n", INPUTSERVER_SETTINGS_FILE );
+
+	// A new (empty) or unreadable file: write the defaults to it
+	if( s_pcSettings->Load() != 0 )
+	{
+		s_pcSettings->MakeEmpty();
+		SetDefaultConfig( s_pcSettings );
+		if( s_pcSettings->Save() != 0 )
+			dbprintf( "%s: Could not write the default settings to %s\n", __PRETTY_FUNCTION__, INPUTSERVER_SETTINGS_FILE );
+	}
+	else if( s_pcSettings->GetNameInfo( SETTINGS_ENABLED_FILTERS ) < 0 )
+	{
+		// A settings file from before the filter list: add the default list
+		SetDefaultFilters( s_pcSettings );
+		if( s_pcSettings->Save() != 0 )
+			dbprintf( "%s: Could not add %s to %s\n", __PRETTY_FUNCTION__, SETTINGS_ENABLED_FILTERS, INPUTSERVER_SETTINGS_FILE );
+	}
+
+	os::String cKeymap;
+
+	s_pcSettings->FindString( "keymap", &cKeymap );
+	if( cKeymap == "" )
+		cKeymap = DEFAULT_KEYMAP;
+
+	// Keymap (settings store only the keymap name, as the appserver does)
+	String cKeymapPath( KEYMAP_DIR );
+	cKeymapPath += "/";
+	cKeymapPath += cKeymap;
+	LoadKeymap( cKeymapPath );
+
+	s_cInputSettings.SetKeyDelay( s_pcSettings->GetInt64( "key_delay", DEFAULT_KEY_DELAY ) );
+	s_cInputSettings.SetKeyRepeat( s_pcSettings->GetInt64( "key_repeat", DEFAULT_KEY_REPEAT ) );
+	s_cInputSettings.SetDoubleClickDelay( s_pcSettings->GetInt64( "doubleclick_delay", DEFAULT_DOUBLECLICK_DELAY ) );
+	s_cInputSettings.SetDoubleClickTime( ( int32 )s_cInputSettings.GetDoubleClickDelay() );
+	s_cInputSettings.SetMouseSpeed( s_pcSettings->GetFloat( "mouse_speed", DEFAULT_MOUSE_SPEED ) );
+	s_cInputSettings.SetMouseAcceleration( s_pcSettings->GetFloat( "mouse_acceleration", DEFAULT_MOUSE_ACCELERATION ) );
+	s_cInputSettings.SetMouseSwapButtons( s_pcSettings->GetBool( "mouse_swap_buttons", DEFAULT_MOUSE_SWAP_BUTTONS ) );
+
+	SetKeyRepeatTiming( s_cInputSettings.GetKeyDelay(), s_cInputSettings.GetKeyRepeat() );
+
 	return EOK;
 }
 status_t InputServer::SaveConfig( void )
 {
-	CALLED();
-	
+	//CALLED();
+
+	if( s_pcSettings == NULL )
+		return -EINVAL;
+
+	// Store only the keymap name, as the appserver does
+	if( s_pcKeymapPath != NULL )
+	{
+		const char *pzKeymap = strrchr( s_pcKeymapPath->c_str(), '/' );
+		pzKeymap = ( pzKeymap == NULL ) ? s_pcKeymapPath->c_str() : pzKeymap + 1;
+		s_pcSettings->SetString( "keymap", pzKeymap );
+	}
+
+	s_pcSettings->SetInt64( "key_delay", s_cInputSettings.GetKeyDelay() );
+	s_pcSettings->SetInt64( "key_repeat", s_cInputSettings.GetKeyRepeat() );
+	s_pcSettings->SetInt64( "doubleclick_delay", s_cInputSettings.GetDoubleClickDelay() );
+	s_pcSettings->SetFloat( "mouse_speed", s_cInputSettings.GetMouseSpeed() );
+	s_pcSettings->SetFloat( "mouse_acceleration", s_cInputSettings.GetMouseAcceleration() );
+	s_pcSettings->SetBool( "mouse_swap_buttons", s_cInputSettings.GetMouseSwapButtons() );
+
+	return s_pcSettings->Save();
+}
+
+status_t InputServer::LoadKeymap( const String &cPath )
+{
+	//CALLED();
+
+	keymap *psNewKeymap = NULL;
+	FILE *hKeymapFile = fopen( cPath.c_str(), "r" );
+	if( hKeymapFile != NULL )
+	{
+		psNewKeymap = load_keymap( hKeymapFile );
+		fclose( hKeymapFile );
+	}
+
+	if( psNewKeymap == NULL )
+	{
+		//dbprintf( "%s: failed to load keymap %s\n", __PRETTY_FUNCTION__, cPath.c_str() );
+		// Keep the current keymap; fall back to a copy of the built-in one if there is none
+		if( s_psKeymap == NULL )
+		{
+			keymap *psDefault = ( keymap * )malloc( sizeof( g_sDefaultKeyMap ) );
+			if( psDefault != NULL )
+			{
+				memcpy( psDefault, &g_sDefaultKeyMap, sizeof( g_sDefaultKeyMap ) );
+				g_cKeymapGate.Lock();
+				g_psKeymap = s_psKeymap = psDefault;
+				g_cKeymapGate.Unlock();
+				SetInitialLocks( psDefault->m_nLockSetting );
+			}
+			else
+				dbprintf( "%s: no memory for the default keymap!\n", __PRETTY_FUNCTION__ );
+		}
+		if( s_pcKeymapPath == NULL )
+			s_pcKeymapPath = new String( cPath );
+		return -ENOENT;
+	}
+
+	// The keyboard code (keyboard.cpp) translates with g_psKeymap; both point at
+	// the same malloc()ed keymap. Swap under the keymap gate.
+	g_cKeymapGate.Lock();
+	keymap *psOldKeymap = s_psKeymap;
+	g_psKeymap = s_psKeymap = psNewKeymap;
+	g_cKeymapGate.Unlock();
+	if( psOldKeymap != NULL )
+		free( psOldKeymap );
+	else
+	{
+		// First keymap: start with its InitialLocks, which the keyboard device
+		// also puts on the LEDs. A later keymap change keeps the current locks,
+		// so they stay in step with the LEDs.
+		SetInitialLocks( psNewKeymap->m_nLockSetting );
+	}
+
+	if( s_pcKeymapPath == NULL )
+		s_pcKeymapPath = new String( cPath );
+	else
+		*s_pcKeymapPath = cPath;
+
 	return EOK;
 }
-	
+
 status_t InputServer::LoadAllDevices( void )
 {
-	CALLED();
+	//CALLED();
 	
 	InputServerDevice *pcISD;
-	String cISDDirPath = "/system/drivers/servers/inputserver/devices";
+	String cISDDirPath = INPUTSERVER_DEVICES_DIR;
 	String cDevice;
 	status_t nError = EOK;
 	int nLib = -1;
@@ -1114,7 +1461,7 @@ status_t InputServer::LoadAllDevices( void )
 			nLib = load_library(cDevice.c_str(), 0);
 			
 			if(nLib < 0) {
-				dbprintf("%s: Filed to load ISD '%s'\n", __PRETTY_FUNCTION__, cDevice.c_str());
+				//dbprintf("%s: Filed to load ISD '%s'\n", __PRETTY_FUNCTION__, cDevice.c_str());
 				nError = -ESYSCFAILED;
 				continue;
 			}
@@ -1125,7 +1472,7 @@ status_t InputServer::LoadAllDevices( void )
 			int nError = get_symbol_address(nLib, "init_isd_addon", -1, (void **)&pInitFunc);
 			
 			if(nError < 0) {
-				dbprintf("%s: ISD '%s' does not export entry point init_isd_addon()\n", __PRETTY_FUNCTION__, cDevice.c_str());
+				//dbprintf("%s: ISD '%s' does not export entry point init_isd_addon()\n", __PRETTY_FUNCTION__, cDevice.c_str());
 				unload_library( nLib );
 				nError = -EINITFAILED;
 				continue;
@@ -1142,13 +1489,13 @@ status_t InputServer::LoadAllDevices( void )
 						pcISD->SetPath(cDevice);
 						pcISD->SetLibHandle(nLib);
 					} else {
-						dbprintf("%s: ISD '%s' failed InitCheck()\n", __PRETTY_FUNCTION__, cDevice.c_str());
+						//dbprintf("%s: ISD '%s' failed InitCheck()\n", __PRETTY_FUNCTION__, cDevice.c_str());
 						delete pcISD;
 						
 						unload_library(nLib);
 					}
 				} else {
-					dbprintf("%s: ISD '%s' does not contain an ISD object\n", __PRETTY_FUNCTION__, cDevice.c_str());
+					//dbprintf("%s: ISD '%s' does not contain an ISD object\n", __PRETTY_FUNCTION__, cDevice.c_str());
 					unload_library(nLib);
 				}
 			} catch(...) {
@@ -1161,7 +1508,7 @@ status_t InputServer::LoadAllDevices( void )
 
 status_t InputServer::UnloadAllDevices( void )
 {
-	CALLED();
+	//CALLED();
 	
 	InputServerDevice *pcISD = m_tDevices.GetFirstObj();
 	int32 nLib;
@@ -1181,7 +1528,7 @@ status_t InputServer::UnloadAllDevices( void )
 	
 status_t InputServer::LoadDevice( String &cDevice )
 {
-	CALLED();
+	//CALLED();
 	
 	InputServerDevice *pcISD;
 	int nLib = -1;
@@ -1190,7 +1537,7 @@ status_t InputServer::LoadDevice( String &cDevice )
 	nLib = load_library(cDevice.c_str(), 0);
 	
 	if(nLib < 0) {
-		dbprintf("%s: Filed to load ISD '%s'\n", __PRETTY_FUNCTION__, cDevice.c_str());
+		//dbprintf("%s: Filed to load ISD '%s'\n", __PRETTY_FUNCTION__, cDevice.c_str());
 		return -ESYSCFAILED;
 	}
 		
@@ -1200,7 +1547,7 @@ status_t InputServer::LoadDevice( String &cDevice )
 	int nError = get_symbol_address(nLib, "init_isd_addon", -1, (void **)&pInitFunc);
 	
 	if(nError < 0) {
-		dbprintf("%s: ISD '%s' does not export entry point init_isd_addon()\n", __PRETTY_FUNCTION__, cDevice.c_str());
+		//dbprintf("%s: ISD '%s' does not export entry point init_isd_addon()\n", __PRETTY_FUNCTION__, cDevice.c_str());
 		unload_library( nLib );
 		return -EINITFAILED;
 	}
@@ -1216,13 +1563,13 @@ status_t InputServer::LoadDevice( String &cDevice )
 				pcISD->SetPath(cDevice);
 				pcISD->SetLibHandle(nLib);
 			} else {
-				dbprintf("%s: ISD '%s' failed InitCheck()\n", __PRETTY_FUNCTION__, cDevice.c_str());
+				//dbprintf("%s: ISD '%s' failed InitCheck()\n", __PRETTY_FUNCTION__, cDevice.c_str());
 				delete pcISD;
 				
 				unload_library(nLib);
 			}
 		} else {
-			dbprintf("%s: ISD '%s' does not contain an ISD object\n", __PRETTY_FUNCTION__, cDevice.c_str());
+			//dbprintf("%s: ISD '%s' does not contain an ISD object\n", __PRETTY_FUNCTION__, cDevice.c_str());
 			unload_library(nLib);
 		}
 	} catch(...) {
@@ -1233,7 +1580,7 @@ status_t InputServer::LoadDevice( String &cDevice )
 
 status_t InputServer::UnloadDevice( String &cDevice )
 {
-	CALLED();
+	//CALLED();
 	
 	InputServerDevice *pcISD = m_tDevices.GetFirstObj();
 	int32 nLib;
@@ -1259,10 +1606,10 @@ status_t InputServer::UnloadDevice( String &cDevice )
 
 status_t InputServer::LoadAllMethods( void )
 {
-	CALLED();
+	//CALLED();
 	
 	InputServerMethod *pcISM;
-	String cISMDirPath = "/system/drivers/servers/inputserver/methods";
+	String cISMDirPath = INPUTSERVER_METHODS_DIR;
 	String cMethod;
 	status_t nError = EOK;
 	int nLib = -1;
@@ -1290,7 +1637,7 @@ status_t InputServer::LoadAllMethods( void )
 			nLib = load_library(cMethod.c_str(), 0);
 			
 			if(nLib < 0) {
-				dbprintf("%s: Filed to load ISM '%s'\n", __PRETTY_FUNCTION__, cMethod.c_str());
+				//dbprintf("%s: Filed to load ISM '%s'\n", __PRETTY_FUNCTION__, cMethod.c_str());
 				nError = -ESYSCFAILED;
 				continue;
 			}
@@ -1301,7 +1648,7 @@ status_t InputServer::LoadAllMethods( void )
 			int nError = get_symbol_address(nLib, "init_ism_addon", -1, (void **)&pInitFunc);
 			
 			if(nError < 0) {
-				dbprintf("%s: ISM '%s' does not export entry point init_ism_addon()\n", __PRETTY_FUNCTION__, cMethod.c_str());
+				//dbprintf("%s: ISM '%s' does not export entry point init_ism_addon()\n", __PRETTY_FUNCTION__, cMethod.c_str());
 				unload_library( nLib );
 				nError = -EINITFAILED;
 				continue;
@@ -1318,13 +1665,13 @@ status_t InputServer::LoadAllMethods( void )
 						pcISM->SetLibHandle(nLib);
 						m_tMethods.Insert(pcISM);
 					} else {
-						dbprintf("%s: ISM '%s' failed to Activate()\n", __PRETTY_FUNCTION__, cMethod.c_str());
+						//dbprintf("%s: ISM '%s' failed to Activate()\n", __PRETTY_FUNCTION__, cMethod.c_str());
 						delete pcISM;
 						
 						unload_library(nLib);
 					}
 				} else {
-					dbprintf("%s: ISM '%s' does not contain an ISM object\n", __PRETTY_FUNCTION__, cMethod.c_str());
+					//dbprintf("%s: ISM '%s' does not contain an ISM object\n", __PRETTY_FUNCTION__, cMethod.c_str());
 					unload_library(nLib);
 				}
 			} catch(...) {
@@ -1337,7 +1684,7 @@ status_t InputServer::LoadAllMethods( void )
 
 status_t InputServer::UnloadAllMethods( void )
 {
-	CALLED();
+	//CALLED();
 	
 	InputServerMethod *pcISM = m_tMethods.GetFirstObj();
 	int32 nLib;
@@ -1357,7 +1704,7 @@ status_t InputServer::UnloadAllMethods( void )
 	
 status_t InputServer::LoadMethod( String &cMethod )
 {
-	CALLED();
+	//CALLED();
 	
 	InputServerMethod *pcISM;
 	int nLib = -1;
@@ -1366,7 +1713,7 @@ status_t InputServer::LoadMethod( String &cMethod )
 	nLib = load_library(cMethod.c_str(), 0);
 	
 	if(nLib < 0) {
-		dbprintf("%s: Filed to load ISM '%s'\n", __PRETTY_FUNCTION__, cMethod.c_str());
+		//dbprintf("%s: Filed to load ISM '%s'\n", __PRETTY_FUNCTION__, cMethod.c_str());
 		return -ESYSCFAILED;
 	}
 		
@@ -1376,7 +1723,7 @@ status_t InputServer::LoadMethod( String &cMethod )
 	int nError = get_symbol_address(nLib, "init_ism_addon", -1, (void **)&pInitFunc);
 	
 	if(nError < 0) {
-		dbprintf("%s: ISM '%s' does not export entry point init_ism_addon()\n", __PRETTY_FUNCTION__, cMethod.c_str());
+		//dbprintf("%s: ISM '%s' does not export entry point init_ism_addon()\n", __PRETTY_FUNCTION__, cMethod.c_str());
 		unload_library(nLib);
 		return -EINITFAILED;
 	}
@@ -1392,13 +1739,13 @@ status_t InputServer::LoadMethod( String &cMethod )
 				pcISM->SetLibHandle(nLib);
 				m_tMethods.Insert(pcISM);
 			} else {
-				dbprintf("%s: ISM '%s' failed to Activate()\n", __PRETTY_FUNCTION__, cMethod.c_str());
+				//dbprintf("%s: ISM '%s' failed to Activate()\n", __PRETTY_FUNCTION__, cMethod.c_str());
 				delete pcISM;
 				
 				unload_library(nLib);
 			}
 		} else {
-			dbprintf("%s: ISM '%s' does not contain an ISM object\n", __PRETTY_FUNCTION__, cMethod.c_str());
+			//dbprintf("%s: ISM '%s' does not contain an ISM object\n", __PRETTY_FUNCTION__, cMethod.c_str());
 			unload_library(nLib);
 		}
 	} catch(...) {
@@ -1409,7 +1756,7 @@ status_t InputServer::LoadMethod( String &cMethod )
 
 status_t InputServer::UnloadMethod( String &cMethod )
 {
-	CALLED();
+	//CALLED();
 	
 	InputServerMethod *pcISM = m_tMethods.GetFirstObj();
 	int32 nLib;
@@ -1435,18 +1782,14 @@ status_t InputServer::UnloadMethod( String &cMethod )
 
 status_t InputServer::LoadAllFilters( void )
 {
-	CALLED();
+	//CALLED();
 	
-	InputServerFilter *pcISF;
-	String cISFDirPath = "/system/drivers/servers/inputserver/filters";
-	String cFilter;
+	String cISFDirPath = INPUTSERVER_FILTERS_DIR;
 	status_t nError = EOK;
-	int nLib = -1;
 	
-	DIR *pcISFDir = NULL;
-	
-	/* Iterate through the ISF nodes in /system/drivers/servers/inputserver/filters */
-	pcISFDir = opendir(cISFDirPath.c_str());	
+	/* Iterate through the ISF nodes in /system/drivers/servers/inputserver/filters;
+	 * LoadFilter() skips the ones that are not enabled in the settings */
+	DIR *pcISFDir = opendir(cISFDirPath.c_str());
 	
 	if(pcISFDir != NULL) {
 		struct dirent *psEntry;
@@ -1457,62 +1800,47 @@ status_t InputServer::LoadAllFilters( void )
 			}
 			
 			/* Build complete path */
-			String cISFPath = cISFDirPath;
+			String cFilter = cISFDirPath;
+			cFilter += '/';
+			cFilter += psEntry->d_name;
 			
-			cISFPath += '/';
-			cFilter = cISFPath + psEntry->d_name;
-			
-			/* Open the isf */
-			nLib = load_library(cFilter.c_str(), 0);
-			
-			if(nLib < 0) {
-				dbprintf("%s: Filed to load ISF '%s'\n", __PRETTY_FUNCTION__, cFilter.c_str());
-				nError = -ESYSCFAILED;
-				continue;
-			}
-				
-			instantiate_input_filter *pInitFunc;
-			
-			/* Get isf init symbol */
-			int nError = get_symbol_address(nLib, "init_isf_addon", -1, (void **)&pInitFunc);
-			
-			if(nError < 0) {
-				dbprintf("%s: ISF '%s' does not export entry point init_isf_addon()\n", __PRETTY_FUNCTION__, cFilter.c_str());
-				unload_library( nLib );
-				nError = -EINITFAILED;
-				continue;
-			}
-			
-			/* Try to initialize the filter */
-			try {
-				pcISF = pInitFunc();
-				
-				if(pcISF != NULL) {
-					// Add filter to filter set
-					if(pcISF->InitCheck() >= 0) {
-						pcISF->SetPath(cFilter);
-						pcISF->SetLibHandle(nLib);
-						m_tFilters.Insert(pcISF);
-					} else {
-						dbprintf("%s: ISF '%s' failed InitCheck()\n", __PRETTY_FUNCTION__, cFilter.c_str());
-						delete pcISF;
-						
-						unload_library(nLib);
-					}
-				} else {
-					dbprintf("%s: ISF '%s' does not contain an ISF object\n", __PRETTY_FUNCTION__, cFilter.c_str());
-					unload_library(nLib);
-				}
-			} catch(...) {
-			}
+			status_t nResult = LoadFilter(cFilter);
+			if(nResult < 0)
+				nError = nResult;
 		}
+		
+		closedir(pcISFDir);
 	}
 	
 	return nError;
 }
+
+/* Is the filter at cFilter (a path, or a file name) in the settings' list of
+ * enabled filters? Filters are listed by file name. */
+bool InputServer::IsFilterEnabled( const String &cFilter ) const
+{
+	const char *pzName = strrchr( cFilter.c_str(), '/' );
+	pzName = ( pzName == NULL ) ? cFilter.c_str() : pzName + 1;
+
+	if( s_pcSettings == NULL || s_pcSettings->GetNameInfo( SETTINGS_ENABLED_FILTERS ) < 0 )
+	{
+		for( int i = 0; DEFAULT_ENABLED_FILTERS[i] != NULL; i++ )
+			if( strcmp( DEFAULT_ENABLED_FILTERS[i], pzName ) == 0 )
+				return true;
+		return false;
+	}
+
+	String cEnabled;
+	for( int i = 0; s_pcSettings->FindString( SETTINGS_ENABLED_FILTERS, &cEnabled, i ) == 0; i++ )
+		if( cEnabled == pzName )
+			return true;
+
+	return false;
+}
+
 status_t InputServer::UnloadAllFilters( void )
 {
-	CALLED();
+	//CALLED();
 	
 	InputServerFilter *pcISF = m_tFilters.GetFirstObj();
 	int32 nLib;
@@ -1531,16 +1859,21 @@ status_t InputServer::UnloadAllFilters( void )
 	
 status_t InputServer::LoadFilter( String &cFilter )
 {
-	CALLED();
+	//CALLED();
 	
 	InputServerFilter *pcISF;
 	int nLib = -1;
 	
-	/* Open the appserver driver */
+	if(!IsFilterEnabled(cFilter)) {
+		//dbprintf("%s: ISF '%s' is not in %s, not loading it\n", __PRETTY_FUNCTION__, cFilter.c_str(), SETTINGS_ENABLED_FILTERS);
+		return EOK;
+	}
+	
+	/* Open the filter */
 	nLib = load_library(cFilter.c_str(), 0);
 	
 	if(nLib < 0) {
-		dbprintf("%s: Filed to load ISF '%s'\n", __PRETTY_FUNCTION__, cFilter.c_str());
+		//dbprintf("%s: Filed to load ISF '%s'\n", __PRETTY_FUNCTION__, cFilter.c_str());
 		return -ESYSCFAILED;
 	}
 		
@@ -1550,7 +1883,7 @@ status_t InputServer::LoadFilter( String &cFilter )
 	int nError = get_symbol_address(nLib, "init_isf_addon", -1, (void **)&pInitFunc);
 	
 	if(nError < 0) {
-		dbprintf("%s: ISF '%s' does not export entry point init_isf_addon()\n", __PRETTY_FUNCTION__, cFilter.c_str());
+		//dbprintf("%s: ISF '%s' does not export entry point init_isf_addon()\n", __PRETTY_FUNCTION__, cFilter.c_str());
 		unload_library(nLib);
 		return -EINITFAILED;
 	}
@@ -1566,13 +1899,13 @@ status_t InputServer::LoadFilter( String &cFilter )
 				pcISF->SetLibHandle(nLib);
 				m_tFilters.Insert(pcISF);
 			} else {
-				dbprintf("%s: ISF '%s' failed InitCheck()\n", __PRETTY_FUNCTION__, cFilter.c_str());
+				//dbprintf("%s: ISF '%s' failed InitCheck()\n", __PRETTY_FUNCTION__, cFilter.c_str());
 				delete pcISF;
 				
 				unload_library(nLib);
 			}
 		} else {
-			dbprintf("%s: ISF '%s' does not contain an ISF object\n", __PRETTY_FUNCTION__, cFilter.c_str());
+			//dbprintf("%s: ISF '%s' does not contain an ISF object\n", __PRETTY_FUNCTION__, cFilter.c_str());
 			unload_library(nLib);
 		}
 	} catch(...) {
@@ -1583,7 +1916,7 @@ status_t InputServer::LoadFilter( String &cFilter )
 
 status_t InputServer::UnloadFilter( String &cFilter )
 {
-	CALLED();
+	//CALLED();
 	
 	InputServerFilter *pcISF = m_tFilters.GetFirstObj();
 	int32 nLib;
@@ -1608,7 +1941,14 @@ status_t InputServer::UnloadFilter( String &cFilter )
 	
 int main( int argc, char **argv )
 {
-	dbprintf( "Inputserver Alive %d\n", get_thread_id( NULL ) );
+	//dbprintf( "Inputserver Alive %d\n", get_thread_id( NULL ) );
+
+	// The appserver is using its own input drivers; running too would double every event
+	if( appserver_input_drivers_enabled() )
+	{
+		//dbprintf( "Inputserver: %s=true, the appserver handles input; exiting\n", APPSERVER_INPUT_DRIVERS_ARG );
+		return ( 0 );
+	}
 
 	signal( SIGINT, SIG_IGN );
 	signal( SIGQUIT, SIG_IGN );
@@ -1624,7 +1964,7 @@ int main( int argc, char **argv )
 		g_pcInServ->Start();
 		
 		if(InputServer::IsQuit()) {
-			dbprintf( "WARNING : inputserver shuting down!!!\n" );
+			//dbprintf( "WARNING : inputserver shuting down!!!\n" );
 			break;
 		} else if(InputServer::IsRestart())
 			dbprintf( "WARNING : inputserver restarting!!!\n" );

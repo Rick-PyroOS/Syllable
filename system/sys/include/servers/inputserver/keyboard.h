@@ -25,13 +25,13 @@
 #include <stdio.h>
  
 #include <servers/inputserver/keymap.h>
- 
+#include <util/appserverconfig.h>
 #include <util/locker.h>
 #include <util/string.h>
 
 extern keymap g_sDefaultKeyMap;
 extern keymap* g_psKeymap;
-extern Gate g_cKeymapGate;
+extern os::Gate g_cKeymapGate;
  
 namespace os
 {
@@ -39,10 +39,16 @@ namespace os
 keymap* load_keymap( FILE* hFile );
  
 uint32	GetQualifiers();
-int		convert_key_code( char* pzDst, int nRawKey, int nQual, int *nDeadKeyState );
-void	HandleKeyboard( bool bKeyEvent, int nKeyCode );
-void	InitKeyboard( void );
+int		convert_key_code( char* pzDst, int nRawKey, uint32 nQual, int *nDeadKeyState );
 bool	SetKeymap( String& cKeymapPath );
+
+/* Key translation and repeat (keyboard.cpp) */
+class Message;
+void		SetKeyRepeatTiming( bigtime_t nDelay, bigtime_t nRepeat );	/* ms, like InputServerSettings */
+/* Lock state (KLOCK_*) at startup, from the keymap's InitialLocks */
+void		SetInitialLocks( uint32 nLocks );
+void		TranslateKeyEvent( Message* pcEvent );
+Message*	PollKeyRepeat( void );
  
 } // namespace os
  

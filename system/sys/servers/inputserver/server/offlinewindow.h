@@ -5,8 +5,8 @@
 #ifndef __OFFLINE_WINDOW_H__
 #define __OFFLINE_WINDOW_H__
 
-#include <os/types.h>
-#include <os/kernel.h>
+#include <syllable/types.h>
+#include <syllable/kernel.h>
 
 #include <gui/window.h>
 #include <gui/textview.h>

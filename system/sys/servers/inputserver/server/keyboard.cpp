@@ -18,6 +18,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <atheos/msgport.h>
 #include <time.h>
 #include <string.h>
 #include <stdlib.h>
@@ -25,15 +26,17 @@
 #include <unistd.h>
 #include <signal.h>
 
-#include <os/types.h>
-#include <os/kernel.h>
-#include <os/time.h>
+#include <syllable/types.h>
+#include <syllable/kernel.h>
+#include <syllable/time.h>
 
 #include <posix/ioctl.h>
 
 #include <sys/ioctl.h>
 
 #include <util/string.h>
+#include <util/locker.h>
+#include <util/message.h>
 
 #include <servers/inputserver/keyboard.h>
 #include <servers/inputserver/keymap.h>
@@ -147,10 +150,27 @@ void SetQualifiers( int nKeyCode )
 			g_nLock ^= KLOCK_SCROLLLOCK;	// ScrollLock doesn't do anything
 			break;
 		}
+	
+	case 0x66:{
+		g_nQual |= QUAL_LSUPER;
+		break;
 	}
+	case 0x66 | 0x80:{
+		g_nQual &= ~QUAL_LSUPER;
+		break;
+	}
+	case 0x67:{
+		g_nQual |= QUAL_RSUPER;
+		break;
+	}
+	case 0x67 | 0x80:{
+		g_nQual &= ~QUAL_RSUPER;
+		break;
+	}
+  }
 }
 
-uint32 GetQualifiers()
+uint32 os::GetQualifiers()
 {
 	return ( g_nQual );
 }
@@ -217,14 +237,14 @@ int CharToString( int nChar, char *pzString )
 	return nLen;
 }
 
-int convert_key_code( char *pzDst, int nRawKey, int nQual, int *pnDeadKeyState )
+int os::convert_key_code( char *pzDst, int nRawKey, uint32 nQual, int *pnDeadKeyState )
 {
 	int nTable = 0;
 	int nQ = 0;
 
 	if( nRawKey < 0 || nRawKey >= 128 )
 	{
-		dbprintf( "convert_key_code() invalid keycode: %d\n", nRawKey );
+		//dbprintf( "convert_key_code() invalid keycode: %d\n", nRawKey );
 		return ( -1 );
 	}
 
@@ -317,45 +337,117 @@ int convert_key_code( char *pzDst, int nRawKey, int nQual, int *pnDeadKeyState )
 	return ( nLen );
 }
 
-void HandleKeyboard( bool bKeyEvent, int nKeyCode )
+/*
+ * Key translation and key repeat.
+ *
+ * The input server turns raw key codes into finished key events: it tracks
+ * the qualifiers and locks, applies the keymap (including dead keys) and
+ * generates key repeats. The appserver takes the result as it is.
+ */
+
+static Locker g_cKeyStateLock( "key_state_lock" );
+static bigtime_t g_nKeyDelay = 300;		/* ms before the first repeat */
+static bigtime_t g_nKeyRepeat = 30;		/* ms between repeats */
+static bigtime_t g_nKeyDownTime = 0;	/* when the next repeat is due, 0 = no key held */
+static uint8 g_nLastKey = 0;			/* key being repeated */
+static int g_nDeadKeyState = 0;			/* last dead key hit, 0 if none */
+
+void os::SetKeyRepeatTiming( bigtime_t nDelay, bigtime_t nRepeat )
 {
-	static bigtime_t nKeyDownTime = 0;
-	static uint8 nLastKey = 0;
+	g_cKeyStateLock.Lock();
+	g_nKeyDelay = nDelay;
+	g_nKeyRepeat = nRepeat;
+	g_cKeyStateLock.Unlock();
+}
 
-	if( bKeyEvent )
+void os::SetInitialLocks( uint32 nLocks )
+{
+	g_cKeyStateLock.Lock();
+	g_nLock = nLocks & ( KLOCK_CAPSLOCK | KLOCK_SCROLLLOCK | KLOCK_NUMLOCK );
+	g_cKeyStateLock.Unlock();
+}
+
+/* Add the translated fields to a key event. Caller holds g_cKeyStateLock. */
+static void AddKeyFields( Message* pcEvent, int nKeyCode, uint32 nQual )
+{
+	char zConvString[16];
+	char zRawString[16];
+
+	convert_key_code( zConvString, nKeyCode & 0x7f, nQual, ( nKeyCode & 0x80 ) ? NULL : &g_nDeadKeyState );
+	convert_key_code( zRawString, nKeyCode & 0x7f, 0, NULL );
+
+	pcEvent->RemoveName( "_raw_key" );
+	pcEvent->RemoveName( "_qualifiers" );
+	pcEvent->RemoveName( "_string" );
+	pcEvent->RemoveName( "_raw_string" );
+	pcEvent->RemoveName( "_deadkey" );
+
+	pcEvent->AddInt32( "_raw_key", nKeyCode );
+	pcEvent->AddInt32( "_qualifiers", nQual );
+	pcEvent->AddString( "_string", zConvString );
+	pcEvent->AddString( "_raw_string", zRawString );
+	pcEvent->AddBool( "_deadkey", g_nDeadKeyState != 0 );
+}
+
+/* M_KEY_DOWN/M_KEY_UP from a device: update qualifiers, locks and repeat
+ * state, and add the translated key to the event. */
+void os::TranslateKeyEvent( Message* pcEvent )
+{
+	int32 nKeyCode = 0;
+
+	if( pcEvent->FindInt32( "_key", &nKeyCode ) != 0 )
+		return;
+
+	g_cKeyStateLock.Lock();
+
+	SetQualifiers( nKeyCode );
+
+	if( 0 != nKeyCode )
 	{
-		SetQualifiers( nKeyCode );
-
-		if( 0 != nKeyCode )
+		if( nKeyCode & 0x80 )
 		{
-			if( nKeyCode & 0x80 )
-			{
-				nKeyDownTime = 0;
-				nLastKey = 0;
-			}
-			else
-			{
-				nKeyDownTime = get_system_time() + ( AppserverConfig::GetInstance(  )->GetKeyDelay(  ) * 1000 );
-				nLastKey = nKeyCode;
-			}
-			AppServer::GetInstance()->SendKeyCode( nKeyCode, g_nQual );
+			g_nKeyDownTime = 0;
+			g_nLastKey = 0;
 		}
-
+		else
+		{
+			g_nKeyDownTime = get_system_time() + ( g_nKeyDelay * 1000 );
+			g_nLastKey = nKeyCode;
+		}
 	}
 
-	if( 0 != nKeyDownTime )
+	AddKeyFields( pcEvent, nKeyCode, g_nQual );
+
+	g_cKeyStateLock.Unlock();
+}
+
+/* Returns a new, translated M_KEY_DOWN repeat event if one is due, else NULL */
+Message* os::PollKeyRepeat( void )
+{
+	Message* pcEvent = NULL;
+
+	g_cKeyStateLock.Lock();
+
+	if( 0 != g_nKeyDownTime )
 	{
 		bigtime_t nTime = get_system_time();
 
-		if( nTime > nKeyDownTime )
+		if( nTime > g_nKeyDownTime )
 		{
-			nKeyDownTime = nTime + ( AppserverConfig::GetInstance(  )->GetKeyRepeat(  ) * 1000 );
-			AppServer::GetInstance()->SendKeyCode( nLastKey, g_nQual | QUAL_REPEAT );
+			g_nKeyDownTime = nTime + ( g_nKeyRepeat * 1000 );
+
+			pcEvent = new Message( M_KEY_DOWN );
+			pcEvent->AddInt32( "_key", g_nLastKey );
+			AddKeyFields( pcEvent, g_nLastKey, g_nQual | QUAL_REPEAT );
 		}
 	}
+
+	g_cKeyStateLock.Unlock();
+
+	return pcEvent;
 }
 
-bool SetKeymap( String& cKeymapPath )
+bool os::SetKeymap( String& cKeymapPath )
 {
 	FILE *hFile = fopen( cKeymapPath.c_str(), "r" );
 	bool ok = false;
@@ -375,7 +467,7 @@ bool SetKeymap( String& cKeymapPath )
 
 	if( g_psKeymap == NULL )
 	{
-		dbprintf( "Error: failed to load keymap\n" );
+		//dbprintf( "Error: failed to load keymap\n" );
 		g_psKeymap = ( keymap * ) malloc( sizeof( g_sDefaultKeyMap ) );
 		if( g_psKeymap )
 		{
@@ -383,7 +475,7 @@ bool SetKeymap( String& cKeymapPath )
 		}
 		else
 		{
-			dbprintf( "Fatal: no mem for default keymap!\n" );
+			//dbprintf( "Fatal: no mem for default keymap!\n" );
 		}
 	}
 	else
@@ -395,16 +487,3 @@ bool SetKeymap( String& cKeymapPath )
 
 	return ok;
 }
-
-void InitKeyboard( void )
-{
-	thread_id hKbdThread;
-
-	SetKeymap( AppserverConfig::GetInstance()->GetKeymapPath(  ) );
-
-	hKbdThread = spawn_thread( "keyb_thread", (void*)HandleKeyboard, 120, 0, NULL );
-	resume_thread( hKbdThread );
-}
-
-
-

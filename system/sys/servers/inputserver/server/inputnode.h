@@ -20,7 +20,7 @@
 #ifndef __INPUT_NODE_H__
 #define __INPUT_NODE_H__
 
-#include <os/types.h>
+#include <syllable/types.h>
 
 #include <storage/path.h>
 #include <storage/nodemonitor.h>

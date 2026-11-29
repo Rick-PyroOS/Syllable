@@ -24,7 +24,7 @@ using namespace os;
 
 InputNode::InputNode( String& cPath, uint32 nFlags, const Messenger& cTarget, InputDeviceRef *pcDevRef )
 {
-	CALLED();
+	//CALLED();
 	
 	m_pcMonitor = new NodeMonitor(cPath, nFlags, cTarget);
 	m_pcPath = new Path(cPath);
@@ -33,14 +33,14 @@ InputNode::InputNode( String& cPath, uint32 nFlags, const Messenger& cTarget, In
 
 InputNode::InputNode()
 {
-	CALLED();
+	//CALLED();
 	
 	Clear();
 }
 
 InputNode::~InputNode()
 {
-	CALLED();
+	//CALLED();
 	
 	m_pcDevRef = NULL;
 	delete m_pcPath;
@@ -49,21 +49,21 @@ InputNode::~InputNode()
 
 void InputNode::SetPath( String& cPath )
 {
-	CALLED();
+	//CALLED();
 	
 	m_pcPath->SetTo(cPath);
 }
 
 String InputNode::GetPath( void ) const
 {
-	CALLED();
+	//CALLED();
 	
 	return( m_pcPath->GetPath() );
 }
 
 bool InputNode::HasPath( void )
 {
-	CALLED();
+	//CALLED();
 	
 	if(m_pcPath)
 		return true;
@@ -73,14 +73,14 @@ bool InputNode::HasPath( void )
 
 InputDeviceRef *InputNode::GetDevRef( void )
 {
-	CALLED();
+	//CALLED();
 	
 	return m_pcDevRef;
 }
 
 void InputNode::Clear( void )
 {
-	CALLED();
+	//CALLED();
 	
 	if(m_pcPath) {
 		delete m_pcPath;
@@ -97,21 +97,21 @@ void InputNode::Clear( void )
 
 bool InputNode::operator!( void ) const
 {
-	CALLED();
+	//CALLED();
 	
 	return (this == NULL);
 }
 
 bool InputNode::operator==( const InputNode& cNode ) const
 {
-	CALLED();
+	//CALLED();
 	
 	return (*this == cNode);
 }
 
 bool InputNode::operator!=( const InputNode& cNode ) const
 {
-	CALLED();
+	//CALLED();
 	
 	return (*this != cNode);
 }

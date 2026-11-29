@@ -24,20 +24,28 @@
 #include <atheos/time.h>
 #include <atheos/mouse.h>
 #include <atheos/kernel.h>
-
+#include <appserver/keymap.h>
 #include <storage/fsnode.h>
 
 #include <util/array.h>
 #include <util/application.h>
 #include <util/messagequeue.h>
+#include <util/attributesettings.h>
+#include <storage/path.h>
+#include <gui/menu.h>
+
+#include <gui/bitmap.h>
 
 #include <servers/inputserver/inputserverdevice.h>
 #include <servers/inputserver/inputserverfilter.h>
 #include <servers/inputserver/inputservermethod.h>
 #include <servers/inputserver/inputservercontainer.h>
+#include <servers/inputserver/inputserverhost.h>
 
 #include "inputnode.h"
 #include "offlinewindow.h"
+#include "inputserverpaths.h"
+#include <servers/inputserver/inputsettings.h>
 
 #define SERVER_PATH		"./inputserver"
 
@@ -46,7 +54,7 @@ namespace os
 
 typedef std::list<Message> EventList;
 
-class InputServer : public Application
+class InputServer : public Application, public InputServerHost
 {
 public:
 	InputServer();
@@ -62,8 +70,14 @@ public:
 	status_t				EnqueueMethodMessage( Message* pcMessage );
 	
 	// Timing
-	inline void				ResetEventTime()	{ CALLED();	m_nLastEvenTime  = get_system_time(); }
-	inline bigtime_t		GetIdleTime() const	{ CALLED();	return( get_system_time() - m_nLastEvenTime ); }
+	inline void				ResetEventTime()	{ 
+		//CALLED();	
+		m_nLastEvenTime  = get_system_time(); 
+	}
+	inline bigtime_t		GetIdleTime() const	{ 
+		//CALLED();	
+		return( get_system_time() - m_nLastEvenTime ); 
+	}
 	
 	// Devices
 	status_t				RegisterDevices( InputServerDevice* pcDevice );
@@ -77,19 +91,33 @@ public:
 	
 	status_t				StartMonitoringAddon( const char *zDevDir );
 	status_t				StopMonitoringAddon( const char *zDevDir );
-	
+	  
 	// Methods
-	inline status_t			SetActiveMethod( InputServerMethod *pcMethod) { CALLED();	m_pcActiveMethod = pcMethod; }
+	inline status_t			SetActiveMethod( InputServerMethod *pcMethod) { 
+					//CALLED();	
+					m_pcActiveMethod = pcMethod; 																		
+	}
 	
-	static bool				IsRestart( void )		{	CALLED();	return( s_bRestart );	}
-	static bool				IsQuit( void )			{	CALLED();	return( s_bQuit );		}
+	static bool				IsRestart( void )		
+	{	
+		//CALLED();	
+		return( s_bRestart );	
+	}
+	static bool				IsQuit( void )			
+	{	
+		//CALLED();	
+		return( s_bQuit );		
+	}
 	
 	// Settings
-	String&					GetKeymapPath() const	{	CALLED();	return os::String();	}
-	
+	String&					GetKeymapPath() const	{	
+		//CALLED();	
+		return os::String().Format("%s", KEYMAP_DIR);	
+	}
 private:
 	// Pipeline
 	static status_t			Pipeline( void *pData );
+	static status_t			KeyRepeat( void *pData );
 	void					Pipe( void );
 	
 	bool					CleanupEvents( MessageQueue* pcEvents );
@@ -100,6 +128,7 @@ private:
 	void					FilterEvent( InputServerFilter* pcFilter, MessageQueue* pcEvents,
 										 int32& nIndex, int32& nCount );
 	status_t				DispatchEvent( Message* pcEvent );
+	void					PrepareEvent( Message* pcEvent );
 	
 	status_t				HandleServerMessage( Message* pcMessage );
 	status_t				HandleNodeMessage( Message* pcMessage );
@@ -108,7 +137,9 @@ private:
 	
 	status_t				LoadConfig( void );
 	status_t				SaveConfig( void );
-	
+	status_t				SendSettingsToAppserver(void);
+	status_t				LoadKeymap( const String& cPath );
+
 	status_t				LoadAllDevices( void );
 	status_t				UnloadAllDevices( void );
 	
@@ -126,6 +157,7 @@ private:
 	
 	status_t				LoadFilter( String &cFilter );
 	status_t				UnloadFilter( String &cFilter );
+	bool					IsFilterEnabled( const String &cFilter ) const;
 	
 	// ****** start static members
     static InputServer*		s_pcInstance;
@@ -133,11 +165,13 @@ private:
 	static bool				s_bQuit;
 	static bool				s_bInputMethodAware;
 	// Settings
-	static AttributeSettings*	s_pcSettings;
-	static AttrBundle_s*		s_psSettingsBundle;
+	static os::Settings*	s_pcSettings;
+
 	static keymap*			s_psKeymap;
-	static keymap*			s_psDefaultKeymap;
 	static String*			s_pcKeymapPath;
+	static InputServerSettings	s_cInputSettings;	// keyboard & mouse settings shared with the appserver
+
+
 	// Message queue for events
 	static MessageQueue		s_cEventQueue;
 	static MessageQueue		s_cMethodEventQueue;
@@ -147,6 +181,7 @@ private:
 	port_id		 			m_hInputServerPort;
 	port_id					m_hAppServerPort;
 	thread_id				m_hPipeline;
+	thread_id				m_hKeyRepeat;
 	
 	// Container for add-ons
 	InputServerContainer<InputServerDevice>		m_tDevices;	

@@ -2,9 +2,9 @@
 
 
 
-#include <os/types.h>
-#include <os/kernel.h>
-#include <os/time.h>
+#include <syllable/types.h>
+#include <syllable/kernel.h>
+#include <syllable/time.h>
 
 #include <gui/window.h>
 #include <gui/textview.h>
@@ -27,7 +27,7 @@ OfflineWindow::OfflineWindow()
 	: Window(Rect(0, 0, 350, 16), "InputServer", "Offline Window", WND_NOT_V_RESIZABLE |
 			 WND_NO_CLOSE_BUT | WND_NO_ZOOM_BUT, CURRENT_DESKTOP)
 {
-	CALLED();
+	//CALLED();
 	
 	m_pcView = new TextView(GetBounds(), "Offline View", "", CF_FOLLOW_ALL, WID_FULL_UPDATE_ON_RESIZE | WID_WILL_DRAW);
 	m_pcView->SetMultiLine(true);
@@ -39,12 +39,12 @@ OfflineWindow::OfflineWindow()
 	MoveTo(Point(100, Desktop().GetResolution().y * 2 / 3 - GetBounds().Height() / 2));
 	Show();
 	
-	dbprintf("%s: OfflineWindow created\n", __PRETTY_FUNCTION__);
+	////dbprintf("%s: OfflineWindow created\n", __PRETTY_FUNCTION__);
 }
 
 OfflineWindow::~OfflineWindow()
 {
-	CALLED();
+	//CALLED();
 	
 	if(m_pcView)
 		delete m_pcView;
@@ -52,7 +52,7 @@ OfflineWindow::~OfflineWindow()
 
 status_t OfflineWindow::HandleInputEventMessage( Message *pcMessage, MessageList tOutList )
 {
-	CALLED();
+	//CALLED();
 	
 	Message *pcNewMessage;
 	const char *zString;
@@ -67,8 +67,8 @@ status_t OfflineWindow::HandleInputEventMessage( Message *pcMessage, MessageList
 	   pcMessage->FindString("os:string", &zString) != EOK)
 		return -ENOMSG;
 	
-	dbprintf("%s: Input method event: %i, %s\n", __PRETTY_FUNCTION__, nOpCode, zString);
-	dbprintf("%s: Input method event: confirmed\n", __PRETTY_FUNCTION__);
+	//dbprintf("%s: Input method event: %i, %s\n", __PRETTY_FUNCTION__, nOpCode, zString);
+	//dbprintf("%s: Input method event: confirmed\n", __PRETTY_FUNCTION__);
 	
 	nLen = strlen(zString);
 	
