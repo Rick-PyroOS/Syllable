@@ -1,3 +1,4 @@
+#include <gui/guidefines.h>
 #include <util/shortcutkey.h>
 #include <gui/font.h>
 #include <stdlib.h>
@@ -19,6 +20,9 @@ ShortcutKey::ShortcutKey( const String& cKey, uint32 nQualifiers )
 	} else if( ( strncasecmp( pzKey, "CTRL+", 5 ) == 0 ) ) {
 		pzKey += 5;
 		nQualifiers |= QUAL_CTRL;
+	} else if( ( strncasecmp( pzKey, "SUPER+", 6 ) == 0 ) ) {
+		pzKey += 6;
+		nQualifiers |= QUAL_SUPER;
 	}
 
 	_SetKey( pzKey );
@@ -70,6 +74,7 @@ bool ShortcutKey::operator==( const ShortcutKey& c ) const
 	return	( ( nZeros & QUAL_CTRL ) || ( ! ( nOnes & QUAL_CTRL ) ) ) &&
 			( ( nZeros & QUAL_SHIFT ) || ( ! ( nOnes & QUAL_SHIFT ) ) ) &&
 			( ( nZeros & QUAL_ALT ) || ( ! ( nOnes & QUAL_ALT ) ) ) &&
+			( ( nZeros & QUAL_SUPER ) || ( ! ( nOnes & QUAL_SUPER ) ) ) &&
 			( m_nKey == c.m_nKey  ) ;
 }
 

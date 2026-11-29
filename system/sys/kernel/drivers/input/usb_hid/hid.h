@@ -212,7 +212,7 @@ static unsigned char g_anHidKeyboard[256] = {
 
 /* Translated AT key table (modified for USB keyboards ) */
 
-static const uint8 g_anRawKeyTab[] =
+static const uint8 g_anRawKeyTab[256] =	/* entries past 130 are 0 */
 {
     0x00,	/*	NO KEY	*/
     0x01,	/* 1   ESC	*/
@@ -339,9 +339,9 @@ static const uint8 g_anRawKeyTab[] =
     0, /* 122 */
     0, /* 123 */
     0, /* 124 */
-    0, /* 125 */
-    0, /* 126 */
-    0, /* 127 */
+    0x66, /* 125  LEFT GUI (WINDOWS) */
+    0x67, /* 126  RIGHT GUI (WINDOWS) */
+    0x68, /* 127  MENU (APPLICATION) */
     0, /* 128 */
     0, /* 129 */
     0 /* 130 */
