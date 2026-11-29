@@ -33,13 +33,15 @@
 #include <util/message.h>
 #include <util/messagequeue.h>
 
-#include <os/kernel.h>
+#include <syllable/kernel.h>
 
-#include <servers/appserver/protocol.h>
+#include <appserver/protocol.h>
 #include <servers/inputserver/inputserverdevice.h>
 #include <servers/inputserver/input.h>
 
 using namespace os;
+
+static const char* const USB_MOUSE_DEVICE_PATH = "/dev/input/usb_mouse";
 
 class USBMouseDriver : public InputServerDevice
 {
@@ -205,7 +207,7 @@ void USBMouseDriver::EventLoop()
     while(m_bActive) {
     
 	if ( read( m_nMouseDevice, &anBuf, 4 ) != 4 ) {
-	    dbprintf( "Error: USBMouseDriver::EventLoop() failed to read from serial device\n" );
+	    //dbprintf( "Error: USBMouseDriver::EventLoop() failed to read from serial device\n" );
 	    continue;
 	}
 	    int x = (int)((float)anBuf[1] * 1.5);
@@ -266,12 +268,12 @@ status_t USBMouseDriver::Control( const char *zName, uint32 nCommand, Message *p
 
 status_t USBMouseDriver::InitCheck( void )
 {
-    m_nMouseDevice = open( "/dev/input/usb_mouse", O_RDWR );
+    m_nMouseDevice = open( USB_MOUSE_DEVICE_PATH, O_RDWR );
     if ( m_nMouseDevice < 0 ) {
-	dbprintf( "No USB mouse device node found\n" );
+	//dbprintf( "No USB mouse device node found\n" );
 	return m_nMouseDevice;
     }
-    dbprintf( "Found USB mouse device node\n" );
+    //dbprintf( "Found USB mouse device node\n" );
    
     return EOK;
 }
@@ -371,7 +373,7 @@ status_t USBMouseDriver::SystemShuttingDown( void )
 
 extern "C" InputServerDevice* init_isd_addon()
 {
-	CALLED();
+	//CALLED();
 		
 	// this is where it all starts
 	// make sure this function is exported!

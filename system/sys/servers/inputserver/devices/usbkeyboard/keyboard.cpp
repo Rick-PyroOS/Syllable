@@ -34,14 +34,16 @@
 #include <util/message.h>
 #include <util/messagequeue.h>
 
-#include <os/kernel.h>
+#include <syllable/kernel.h>
 
-#include <servers/appserver/protocol.h>
+#include <appserver/protocol.h>
 #include <servers/inputserver/inputserverdevice.h>
 #include <servers/inputserver/input.h>
 #include <servers/inputserver/keyboard.h>
 
 using namespace os;
+
+static const char* const USB_KEYBOARD_DEVICE_PATH = "/dev/input/usb_keyboard";
 
 class USBKeyboardDriver : public InputServerDevice
 {
@@ -152,10 +154,13 @@ void USBKeyboardDriver::EventLoop()
     uint8 nKeyCode;
    
     while(m_bActive) {
-    	snooze( 10000 );
+		/* read() blocks until a key arrives, so no snooze before it */
 		if ( read( m_nDevice, &nKeyCode, 1 ) == 1 ) {
 		    DispatchEvent( nKeyCode );
-    	}
+    	} else {
+			/* Priority 120: never spin on a failing read */
+			snooze( 1000 );
+		}
     }
 }
 
@@ -195,7 +200,7 @@ status_t USBKeyboardDriver::Control( const char *zName, uint32 nCommand, Message
 status_t USBKeyboardDriver::InitCheck( void )
 {
 	m_bIsInitialized = false;
-	m_nDevice = open( "/dev/input/usb_keyboard", O_RDONLY );
+	m_nDevice = open( USB_KEYBOARD_DEVICE_PATH, O_RDONLY );
 	if( m_nDevice < 0 )
 		return m_nDevice;
 	
@@ -216,9 +221,16 @@ status_t USBKeyboardDriver::InitCheck( void )
 status_t USBKeyboardDriver::Start( const char *zName, void *pCookie )
 {
     thread_id hEventThread;
-    hEventThread = spawn_thread( zName, (void*)EventLoopEntry, 120, 0, this );
-    resume_thread( hEventThread );
+
+    /* Set before the thread runs, or its loop can see false and exit */
     m_bActive = true;
+    hEventThread = spawn_thread( zName, (void*)EventLoopEntry, 120, 0, this );
+    if( hEventThread < 0 ) {
+        m_bActive = false;
+        return hEventThread;
+    }
+    m_nThread = hEventThread;
+    resume_thread( hEventThread );
     return EOK;
 }
 
@@ -247,8 +259,11 @@ status_t USBKeyboardDriver::Stop( const char *zName, void *pCookie )
 	// this is a hook function, it is called for you
 	// (you should not call it yourself)
 
+	/* The event thread is blocked in read() and only sees m_bActive on the
+	 * next byte from the device, so waiting for it here could hang forever.
+	 * It exits by itself after that byte. */
 	m_bActive = false;
-	wait_for_thread(m_nThread);
+	m_nThread = 0;
 
 	return EOK;
 }
@@ -300,7 +315,7 @@ status_t USBKeyboardDriver::SystemShuttingDown( void )
 
 extern "C" InputServerDevice* init_isd_addon()
 {
-	CALLED();
+	//CALLED();
 		
 	// this is where it all starts
 	// make sure this function is exported!

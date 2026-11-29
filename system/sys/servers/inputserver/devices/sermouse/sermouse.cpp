@@ -29,13 +29,15 @@
 #include <util/message.h>
 #include <util/messagequeue.h>
 
-#include <os/kernel.h>
+#include <syllable/kernel.h>
 
-#include <servers/appserver/protocol.h>
+#include <appserver/protocol.h>
 #include <servers/inputserver/inputserverdevice.h>
 #include <servers/inputserver/input.h>
 
 using namespace os;
+
+static const char* const SERIAL_MOUSE_DEVICE_PATH = "/dev/misc/com/1";
 
 class SerMouseDriver : public InputServerDevice
 {
@@ -172,7 +174,7 @@ void SerMouseDriver::EventLoop()
 	uint8 nByte;
     
 	if ( read( m_nMouseDevice, &nByte, 1 ) != 1 ) {
-	    dbprintf( "Error: SerMouseDriver::EventLoop() failed to read from serial device\n" );
+	    //dbprintf( "Error: SerMouseDriver::EventLoop() failed to read from serial device\n" );
 	    continue;
 	}
 	if ( nByte & 0x40 ) {
@@ -242,9 +244,9 @@ status_t SerMouseDriver::Control( const char *zName, uint32 nCommand, Message *p
 
 status_t SerMouseDriver::InitCheck( void )
 {
-    m_nMouseDevice = open( "/dev/misc/com/1", O_RDWR | O_NONBLOCK );
+    m_nMouseDevice = open( SERIAL_MOUSE_DEVICE_PATH, O_RDWR | O_NONBLOCK );
     if ( m_nMouseDevice < 0 ) {
-	dbprintf( "Error: serial mode driver failed to open serial device: %s\n", strerror( errno ) );
+	//dbprintf( "Error: serial mode driver failed to open serial device: %s\n", strerror( errno ) );
 	return m_nMouseDevice;
     }
     uint32 nValue;
@@ -278,11 +280,11 @@ status_t SerMouseDriver::InitCheck( void )
 	return -ENXIO;
     }
   
-    dbprintf( "Found serial mouse on port 2\n" );
+    //dbprintf( "Found serial mouse on port 2\n" );
       // Re-open the device in blocking mode
-    m_nMouseDevice = open( "/dev/misc/com/1", O_RDWR );
+    m_nMouseDevice = open( SERIAL_MOUSE_DEVICE_PATH, O_RDWR );
     if ( m_nMouseDevice < 0 ) {
-	dbprintf( "Error: serial mode driver failed to re-open serial device: %s\n", strerror( errno ) );
+	//dbprintf( "Error: serial mode driver failed to re-open serial device: %s\n", strerror( errno ) );
 	return m_nMouseDevice;
     }
     return EOK;
@@ -383,7 +385,7 @@ status_t SerMouseDriver::SystemShuttingDown( void )
 
 extern "C" InputServerDevice* init_isd_addon()
 {
-	CALLED();
+	//CALLED();
 		
 	// this is where it all starts
 	// make sure this function is exported!
