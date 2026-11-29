@@ -4,7 +4,7 @@
 #define _VOYEURWINDOW_H
 
 
-#include <os/types.h>
+#include <syllable/types.h>
 
 #include <gui/window.h>
 #include <gui/textview.h>

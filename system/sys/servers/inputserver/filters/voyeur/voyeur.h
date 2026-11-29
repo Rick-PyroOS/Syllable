@@ -3,7 +3,7 @@
 #ifndef _VOYEUR_H
 #define _VOYEUR_H
 
-#include <os/types.h>
+#include <syllable/types.h>
 
 #include <servers/inputserver/inputserverfilter.h>
 #include <servers/inputserver/protocol.h>

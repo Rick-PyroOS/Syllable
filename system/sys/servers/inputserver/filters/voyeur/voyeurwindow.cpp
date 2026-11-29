@@ -1,8 +1,8 @@
 
 
 
-#include <os/types.h>
-#include <os/kernel.h>
+#include <syllable/types.h>
+#include <syllable/kernel.h>
 
 #include <gui/window.h>
 #include <gui/textview.h>
@@ -23,7 +23,7 @@ using namespace os;
 VoyeurWindow::VoyeurWindow( const Rect& cFrame )
 	: Window(cFrame, "InputServer Voyeur", "InputServer Voyeur", 0, ALL_DESKTOPS)
 {
-	CALLED();
+	//CALLED();
 	
 	m_pcView = new TextView(GetBounds(), "Voyeur View", "", CF_FOLLOW_ALL, WID_FULL_UPDATE_ON_RESIZE | WID_WILL_DRAW);
 	m_pcView->SetMultiLine(true);
@@ -40,7 +40,7 @@ VoyeurWindow::VoyeurWindow( const Rect& cFrame )
 
 VoyeurWindow::~VoyeurWindow()
 {
-	CALLED();
+	//CALLED();
 	
 	if(m_pcView)
 		delete m_pcView;
@@ -55,8 +55,8 @@ VoyeurWindow::~VoyeurWindow()
 
 void VoyeurWindow::Insert( const char* zBuffer )
 {
-	CALLED();
+	//CALLED();
 	
-	m_pcView->Insert(zBuffer);
+	m_pcView->Insert(zBuffer,true);
 }
 
