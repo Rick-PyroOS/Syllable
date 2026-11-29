@@ -138,14 +138,17 @@ Message *MessageQueue::NextMessage( void )
 bool MessageQueue::RemoveMessage( Message * pcMsg )
 {
 	Message **ppcPtr;
+	Message *pcPrev = NULL;
 
-	for( ppcPtr = &m_pcFirstMessage; NULL != *ppcPtr; ppcPtr = &( ( *ppcPtr )->m_pcNext ) )
+	for( ppcPtr = &m_pcFirstMessage; NULL != *ppcPtr; pcPrev = *ppcPtr, ppcPtr = &( ( *ppcPtr )->m_pcNext ) )
 	{
 		if( *ppcPtr == pcMsg )
 		{
+			/* The tail is now the message before it (NULL if the queue
+			 * empties), not the one being deleted */
 			if( pcMsg == m_pcLastMessage )
 			{
-				m_pcLastMessage = *ppcPtr;
+				m_pcLastMessage = pcPrev;
 			}
 
 			*ppcPtr = pcMsg->m_pcNext;
