@@ -41,14 +41,14 @@ public:
 	status_t	Insert( T* pcObject );
 	status_t	Remove( T* pcObject );
 	
-	int	GetTabCount( void )	const	{ CALLED();	return( m_nTabCount );	}
-	int	GetMaxCount( void )	const	{ CALLED();	return( m_nMaxCount );	}
-	int	GetAvgCount( void )	const	{ CALLED();	return( m_nAvgCount );	}
+	int	GetTabCount( void )	const	{ 	return( m_nTabCount );	}
+	int	GetMaxCount( void )	const	{ 	return( m_nMaxCount );	}
+	int	GetAvgCount( void )	const	{ 	return( m_nAvgCount );	}
 	
 	bool HasObj( T* pcObject ) const;
 	
 	void MakeEmpty( void );
-	bool IsEmpty( void ) const		{ CALLED();	return( m_tSet.empty() );}
+	bool IsEmpty( void ) const		{ 	return( m_tSet.empty() );}
 	
 	T*	GetFirstObj( void );
 	T*	Begin( void );
@@ -72,7 +72,7 @@ private:
 template<class T>
 void InputServerContainer<T>::IncCount()
 {
-	CALLED();
+	
 	
     m_nTabCount++;
 
@@ -86,7 +86,7 @@ void InputServerContainer<T>::IncCount()
 template<class T>
 void InputServerContainer<T>::DecCount()
 {
-	CALLED();
+	
 	
     m_nTabCount--;
 
@@ -97,7 +97,7 @@ void InputServerContainer<T>::DecCount()
 template<class T>
 InputServerContainer<T>::InputServerContainer()
 {
-	CALLED();
+	
 	
 	m_pcSetLock = new Locker("input_server_container");
 	
@@ -107,7 +107,7 @@ InputServerContainer<T>::InputServerContainer()
 template<class T>
 InputServerContainer<T>::~InputServerContainer()
 {
-	CALLED();
+	
 	
 	MakeEmpty();
 	
@@ -117,7 +117,7 @@ InputServerContainer<T>::~InputServerContainer()
 template<class T>
 status_t InputServerContainer<T>::Insert( T* pcObject )
 {
-	CALLED();
+	
 	
 	AutoLocker _lock_(m_pcSetLock);
 
@@ -137,7 +137,7 @@ status_t InputServerContainer<T>::Insert( T* pcObject )
 template<class T>
 status_t InputServerContainer<T>::Remove( T* pcObject )
 {
-	CALLED();
+	
 	
 	AutoLocker _lock_(m_pcSetLock);
 
@@ -157,7 +157,7 @@ status_t InputServerContainer<T>::Remove( T* pcObject )
 template<class T>
 bool InputServerContainer<T>::HasObj( T* pcObject ) const
 {
-	CALLED();
+	
 	
 	AutoLocker _lock_(m_pcSetLock);
 
@@ -170,7 +170,7 @@ bool InputServerContainer<T>::HasObj( T* pcObject ) const
 template<class T>
 void InputServerContainer<T>::MakeEmpty( void )
 {
-	CALLED();
+	
 	
 	AutoLocker _lock_(m_pcSetLock);
 
@@ -184,7 +184,7 @@ void InputServerContainer<T>::MakeEmpty( void )
 template<class T>
 T* InputServerContainer<T>::GetFirstObj( void )
 {
-	CALLED();
+	
 	
 	return Begin();
 }
@@ -192,7 +192,7 @@ T* InputServerContainer<T>::GetFirstObj( void )
 template<class T>
 T* InputServerContainer<T>::Begin( void )
 {
-	CALLED();
+	
 	
 	AutoLocker _lock_(m_pcSetLock);
 	
@@ -206,7 +206,7 @@ T* InputServerContainer<T>::Begin( void )
 template<class T>
 T* InputServerContainer<T>::GetLastObj( void )
 {
-	CALLED();
+	
 	
 	AutoLocker _lock_(m_pcSetLock);
 
@@ -220,21 +220,16 @@ T* InputServerContainer<T>::GetLastObj( void )
 template<class T>
 T* InputServerContainer<T>::End( void )
 {
-	CALLED();
-	
 	AutoLocker _lock_(m_pcSetLock);
-
 	typename std::set<T*>::iterator it;
-	
 	it = m_tSet.end();
-	
 	return (*it);
 }
 
 template<class T>
 T* InputServerContainer<T>::GetNextObj( T* pcObject )
 {
-	CALLED();
+	
 	
 	AutoLocker _lock_(m_pcSetLock);
 	

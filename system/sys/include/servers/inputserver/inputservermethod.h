@@ -49,6 +49,17 @@ public:
 	status_t			EnqueueMessage( Message *pcMessage );
 	virtual status_t	Activate( bool bActivate );	
 	
+	virtual status_t			SetName( const char *zName );
+	virtual String    			GetName( void ) const;
+	virtual status_t			SetIcon( Bitmap *pcIcon );
+	virtual Bitmap*				GetIcon( void );
+	virtual status_t			SetMenu( Menu *pcMenu, Messenger *pcTarget );
+	virtual Menu*				GetMenu( void );
+
+	virtual String				GetPath( void ) const;
+	virtual status_t			SetPath( String& cPath );
+
+
 	bool				operator!( void ) const;
 	bool				operator==( const InputServerMethod& cMeth ) const;
 	bool				operator!=( const InputServerMethod& cMeth ) const;

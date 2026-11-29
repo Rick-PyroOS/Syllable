@@ -1,5 +1,8 @@
-#include <os/types.h>
-#include <os/kdebug.h>
+#include <posix/errno.h>
+#include <stdlib.h>
+#include <syllable/types.h>
+#include <syllable/inttypes.h>
+#include <syllable/kdebug.h>
 
 #include <gui/desktop.h>
 #include <gui/region.h>
@@ -9,46 +12,53 @@
 
 #include <servers/inputserver/inputserverfilter.h>
 
+
 using namespace os;
 
 InputServerFilter::InputServerFilter( void )
 {
-	CALLED();
+	//CALLED();
+	m_pcMenu = NULL;
+	m_pcIcon = NULL;
+	m_zName = NULL;
 	m_pcPath = new Path();
+	m_nLibHandle = -1;
 }
 
 InputServerFilter::~InputServerFilter()
 {
-	CALLED();
-	
+	//CALLED();
+
 	if(m_pcPath)
 		delete m_pcPath;
+
+	free(m_zName);
 }
 
 // turn filter on/off
 status_t InputServerFilter::Activate( bool bActivate )
 {
-	CALLED();
-	
+	//CALLED();
+
 	return EOK;
 }
 
-MessageFilterResult InputServerFilter::Filter( Message* pcMessage, std::list<Message> tOutList )
+MessageFilterResult InputServerFilter::Filter( Message* pcMessage, MessageList tOutList )
 {
-	CALLED();
+	//CALLED();
 	return MF_DISPATCH_MESSAGE;
 }
 
 status_t InputServerFilter::InitCheck( void )
 {
-	CALLED();
+	//CALLED();
 	return EOK;
 }
 
 status_t InputServerFilter::GetScreenRegion( Region *pcRegion ) const
 {
-	CALLED();
-	
+	//CALLED();
+
 	Desktop cScreen;
 	
 	IRect cRect(IPoint(0, 0), cScreen.GetResolution());
@@ -58,35 +68,37 @@ status_t InputServerFilter::GetScreenRegion( Region *pcRegion ) const
 	return EOK;
 }
 
+
 String InputServerFilter::GetPath( void ) const
 {
-	CALLED();
-	
+	//CALLED();
+
 	return( m_pcPath->GetPath() );
 }
 
-void InputServerFilter::SetPath( String& cPath )
+status_t InputServerFilter::SetPath( os::String& cPath )
 {
-	CALLED();
-	
+	//CALLED();
+
 	m_pcPath->SetTo(cPath);
+	return EOK;
 }
 
 bool InputServerFilter::operator!( void ) const
 {
-	CALLED();
+	//CALLED();
 	return (this == NULL);
 }
 
 bool InputServerFilter::operator==( const InputServerFilter& cFlt ) const
 {
-	CALLED();
-	return (*this == cFlt);
+	//CALLED();
+	return (this == &cFlt);
 }
 
 bool InputServerFilter::operator!=( const InputServerFilter& cFlt ) const
 {
-	CALLED();
-	return (*this != cFlt);
+	//CALLED();
+	return (this != &cFlt);
 }
 

@@ -58,14 +58,14 @@ public:
 	InputDeviceRef( void );
 	~InputDeviceRef( void );
 	
-	InputDeviceType_t	GetType( void ) const				{ CALLED();	return( m_eType );	}
-	void				SetType( InputDeviceType_t eType )	{ CALLED();	m_eType = eType;		}
+	InputDeviceType_t	GetType( void ) const				{ 	return( m_eType );	}
+	void				SetType( InputDeviceType_t eType )	{ 	m_eType = eType;		}
 	
-	char*				GetName( void ) const				{ CALLED();	return( m_zName );	}
-	void				SetName( char *zName )				{ CALLED();	m_zName = zName;		}
+	char*				GetName( void ) const				{ 	return( m_zName );	}
+	void				SetName( char *zName )				{ 	m_zName = zName;		}
 
-	void*				GetCookie( void ) const				{ CALLED();	return( m_pCookie );	}
-	void				SetCookie( void *pCookie )			{ CALLED();	m_pCookie = pCookie;	}
+	void*				GetCookie( void ) const				{ 	return( m_pCookie );	}
+	void				SetCookie( void *pCookie )			{ 	m_pCookie = pCookie;	}
 
 private:
 	InputDeviceType_t m_eType;
@@ -113,8 +113,8 @@ public:
 
 private:
 	friend class InputServer;
-	int32				GetLibHandle( void )				{	CALLED();	return( m_nLibHandle );		}
-	void				SetLibHandle( int32 nLibHandle )	{	CALLED();	m_nLibHandle = nLibHandle;	}
+	int32				GetLibHandle( void )				{		return( m_nLibHandle );		}
+	void				SetLibHandle( int32 nLibHandle )	{		m_nLibHandle = nLibHandle;	}
 	
 	Path										*m_pcPath;
 	InputServerContainer<InputDeviceRef>		m_tDevices;

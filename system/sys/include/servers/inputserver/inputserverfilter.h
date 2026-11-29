@@ -34,6 +34,9 @@
 #include <util/message.h>
 #include <util/messagefilter.h>
 #include <util/string.h>
+#include <storage/path.h>
+#include <gui/menu.h>
+#include <gui/bitmap.h>
 
 #include <servers/inputserver/protocol.h>
 
@@ -53,15 +56,8 @@ public:
 	
 	status_t					GetScreenRegion( Region *cRegion ) const;
 	
-	virtual status_t			SetName( const char *zName );
-	virtual String    			GetName( void ) const;
-	virtual status_t			SetIcon( Bitmap *pcIcon );
-	virtual Bitmap*				GetIcon( void );
-	virtual status_t			SetMenu( Menu *pcMenu, Messenger *pcTarget );
-	virtual Menu*				GetMenu( void );
-		
 	virtual String				GetPath( void ) const;
-	virtual void				SetPath( String& cPath );
+	virtual status_t			SetPath( String& cPath );
 		
 	bool						operator!( void ) const;
 	bool						operator==( const InputServerFilter& cFlt ) const;
@@ -69,9 +65,10 @@ public:
 
 private:
 	friend class InputServer;
-	int32	GetLibHandle( void )				{	CALLED();	return( m_nLibHandle );		}
-	void	SetLibHandle( int32 nLibHandle )	{	CALLED();	m_nLibHandle = nLibHandle;	}
-	
+	int32	GetLibHandle( void )				{		return( m_nLibHandle );		}
+	void	SetLibHandle( int32 nLibHandle )	{		m_nLibHandle = nLibHandle;	}
+
+protected:
 	Menu	*m_pcMenu;
 	Bitmap	*m_pcIcon;
 	char	*m_zName;
