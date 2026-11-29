@@ -37,6 +37,14 @@ then
 	exit 1
 fi
 
+# Start the input server: it waits for the appserver, then feeds it keyboard
+# and mouse events. It exits by itself when booted with
+# appserver_input_drivers=true (the appserver then uses its own drivers).
+if [ -x /system/servers/inputserver ]
+then
+	/system/servers/inputserver > /dev/null 2>&1 &
+fi
+
 # Start the graphical login and servers
 /system/programs/dlogin < /dev/null >> /var/log/desktop 2>&1 &
 
