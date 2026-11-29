@@ -152,6 +152,11 @@ void SetQualifiers( int nKeyCode )
 	}
 }
 
+void SetQualifierState( uint32 nQual )
+{
+	g_nQual = nQual & ~( QUAL_REPEAT | QUAL_DEADKEY );
+}
+
 uint32 GetQualifiers()
 {
 	return ( g_nQual );
@@ -403,6 +408,12 @@ void InitKeyboard( void )
 	thread_id hKbdThread;
 
 	SetKeymap( AppserverConfig::GetInstance()->GetKeymapPath(  ) );
+
+	/* Start with the keymap's InitialLocks, which the keyboard driver also
+	 * puts on the LEDs. A later keymap change keeps the current locks, so
+	 * they stay in step with the LEDs. */
+	if( g_psKeymap != NULL )
+		g_nLock = g_psKeymap->m_nLockSetting & ( KLOCK_CAPSLOCK | KLOCK_SCROLLLOCK | KLOCK_NUMLOCK );
 
 	hKbdThread = spawn_thread( "keyb_thread", (void*)HandleKeyboard, 120, 0, NULL );
 	resume_thread( hKbdThread );

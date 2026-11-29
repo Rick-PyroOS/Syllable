@@ -28,6 +28,8 @@ extern os::Gate g_cKeymapGate;
 keymap* load_keymap( FILE* hFile );
 
 uint32	GetQualifiers();
+// Qualifiers as the input server tracks them (used when it does the key handling)
+void	SetQualifierState( uint32 nQual );
 int		convert_key_code( char* pzDst, int nRawKey, int nQual, int *nDeadKeyState );
 void	HandleKeyboard( bool bKeyEvent, int nKeyCode );
 void	InitKeyboard( void );

@@ -73,32 +73,17 @@ KeyboardDriver::KeyboardDriver()
 	
 	/* Reset keyboard */
 	ioctl( m_nDevice, IOCTL_KBD_LEDRST );
-	switch ( g_psKeymap->m_nLockSetting )
+	/* The kernel's LED ioctls toggle from the all-off state LEDRST leaves,
+	 * so issue one per lock the keymap turns on. The appserver seeds
+	 * its lock state from the same m_nLockSetting, so they stay in step. */
+	if( g_psKeymap != NULL )
 	{
-	case 0x00:		// None
-		break;
-
-	case 0x01:		// Caps
-		{
+		if( g_psKeymap->m_nLockSetting & KLOCK_CAPSLOCK )
 			ioctl( m_nDevice, IOCTL_KBD_CAPLOC );
-			break;
-		}
-
-	case 0x02:		// Scroll
-		{
+		if( g_psKeymap->m_nLockSetting & KLOCK_SCROLLLOCK )
 			ioctl( m_nDevice, IOCTL_KBD_SCRLOC );
-			break;
-		}
-
-	case 0x04:		// Num
-		{
+		if( g_psKeymap->m_nLockSetting & KLOCK_NUMLOCK )
 			ioctl( m_nDevice, IOCTL_KBD_NUMLOC );
-			break;
-		}
-
-	default:
-		dbprintf( "Unknown lock key 0x%2X\n", ( int )g_psKeymap->m_nLockSetting );
-		break;
 	}
 }
 
