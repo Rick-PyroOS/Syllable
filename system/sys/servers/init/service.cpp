@@ -11,6 +11,7 @@
  *      service watch
  *      service shutdown | poweroff | reboot | logout [--close-timeout S]
  *      service session
+ *      service log NAME [-n N] [-f] [--file]
  *
  *  A client of init_server through os::ServiceManager (libsyllable), as the
  *  Services preferences are.
@@ -25,6 +26,11 @@
 #include <util/looper.h>
 #include <util/servicemanager.h>
 #include <atheos/threads.h>
+#include <atheos/time.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <servers/libserver/log.h>
 
 using namespace os;
 
@@ -44,7 +50,11 @@ static void usage()
 		"       service reboot             (the same, then reboot)\n"
 		"       service logout             (end the session; the login screen comes back)\n"
 		"                  [--close-timeout S]  (seconds the applications get to close)\n"
-		"       service session            (who init thinks is logged in)\n" );
+		"       service session            (who init thinks is logged in)\n"
+		"       service log NAME [-n N] [-f] [--file]\n"
+		"                                  (NAME's last N lines, 50 by default, from init's buffer;\n"
+		"                                  -f: follow; --file: from /var/log/services/NAME.log; NAME\n"
+		"                                  init: init's own lines)\n" );
 }
 
 /* What a ServiceManager call returned: 0, or the error printed and -1 */
@@ -169,6 +179,143 @@ static int do_shutdown( ServiceManager *pcManager, const std::string &cCmd, int 
 	return 0;
 }
 
+/* The last nLines lines of a file (and with bFollow, then what is added) */
+static int tail_file( const std::string &cPath, int nLines, bool bFollow )
+{
+	int hFd = open( cPath.c_str(), O_RDONLY );
+	if( hFd < 0 )
+	{
+		fprintf( stderr, "service: can't read %s: %s\n", cPath.c_str(), strerror( errno ) );
+		return 1;
+	}
+	struct stat sStat;
+	fstat( hFd, &sStat );
+	off_t nSize = sStat.st_size, nStart = nSize > 262144 ? nSize - 262144 : 0;
+	lseek( hFd, nStart, SEEK_SET );
+	std::string cText;
+	char zBuffer[8192];
+	ssize_t n;
+	while( ( n = read( hFd, zBuffer, sizeof( zBuffer ) ) ) > 0 )
+		cText.append( zBuffer, n );
+	off_t nPos = nStart + cText.size();
+	std::vector<std::string> cAll;
+	size_t i = 0, nEnd;
+	if( nStart > 0 )
+		i = cText.find( '\n' ) == std::string::npos ? cText.size() : cText.find( '\n' ) + 1;
+	while( ( nEnd = cText.find( '\n', i ) ) != std::string::npos )
+	{
+		cAll.push_back( cText.substr( i, nEnd - i ) );
+		i = nEnd + 1;
+	}
+	nPos -= cText.size() - i;		/* an unfinished last line: printed when it is finished */
+	for( size_t j = cAll.size() > (size_t)nLines ? cAll.size() - nLines : 0; j < cAll.size(); j++ )
+		printf( "%s\n", cAll[j].c_str() );
+	fflush( stdout );
+	while( bFollow )
+	{
+		snooze( 250000 );
+		struct stat sNow;
+		if( stat( cPath.c_str(), &sNow ) < 0 )
+			continue;
+		if( sNow.st_ino != sStat.st_ino || sNow.st_size < nPos )
+		{
+			/* rotated: from the start of the new file */
+			close( hFd );
+			hFd = open( cPath.c_str(), O_RDONLY );
+			if( hFd < 0 )
+				continue;
+			nPos = 0;
+		}
+		sStat = sNow;
+		lseek( hFd, nPos, SEEK_SET );
+		std::string cNew;
+		while( ( n = read( hFd, zBuffer, sizeof( zBuffer ) ) ) > 0 )
+			cNew.append( zBuffer, n );
+		size_t nCut = cNew.rfind( '\n' );
+		if( nCut == std::string::npos )
+			continue;
+		fwrite( cNew.data(), 1, nCut + 1, stdout );
+		fflush( stdout );
+		nPos += nCut + 1;
+	}
+	close( hFd );
+	return 0;
+}
+
+static void print_entries( const std::vector<ServiceManager::LogEntry> &cEntries )
+{
+	for( size_t i = 0; i < cEntries.size(); i++ )
+	{
+		const ServiceManager::LogEntry &e = cEntries[i];
+		LogRecord cRecord;
+		cRecord.m_nTime = e.m_nTime;
+		cRecord.m_nLevel = e.m_nLevel;
+		cRecord.m_cTag = e.m_cTag;
+		cRecord.m_nPid = e.m_nPid;
+		cRecord.m_cText = e.m_cText;
+		fputs( log_format_line( cRecord ).c_str(), stdout );
+	}
+	fflush( stdout );
+}
+
+/* service log NAME [-n N] [-f] [--file]: init's buffer of NAME (the last
+   64 KB of its output), or with --file, or for a log = file:PATH service,
+   the file */
+static int do_log( ServiceManager *pcManager, int argc, char **argv )
+{
+	std::string cName;
+	int nLines = 50;
+	bool bFollow = false, bFile = false;
+	for( int i = 2; i < argc; i++ )
+	{
+		if( strcmp( argv[i], "-n" ) == 0 && i + 1 < argc )
+			nLines = atoi( argv[++i] );
+		else if( strcmp( argv[i], "-f" ) == 0 || strcmp( argv[i], "--follow" ) == 0 )
+			bFollow = true;
+		else if( strcmp( argv[i], "--file" ) == 0 )
+			bFile = true;
+		else if( argv[i][0] != '-' && cName.empty() )
+			cName = argv[i];
+		else
+		{
+			usage();
+			return 1;
+		}
+	}
+	if( cName.empty() )
+	{
+		usage();
+		return 1;
+	}
+	if( nLines <= 0 )
+		nLines = 50;
+	std::string cReason, cLog;
+	std::vector<ServiceManager::LogEntry> cEntries;
+	int64 nLast = 0;
+	status_t nError = pcManager->GetLog( cName, &cEntries, bFile ? 1 : nLines, 0, &nLast, &cLog, &cReason );
+	if( !bFile && nError == 0 && cLog.compare( 0, 5, "file:" ) == 0 )
+		return tail_file( cLog.substr( 5 ), nLines, bFollow );		/* it logs to a file of its own */
+	/* --file, or init can't say (not running, or no such service): the file */
+	std::string cFile = std::string( SYSLOG_DIR ) + "/" + log_tag_path( cName );
+	if( bFile || ( nError < 0 && access( cFile.c_str(), R_OK ) == 0 ) )
+		return tail_file( cFile, nLines, bFollow );
+	if( check( nError, cReason ) < 0 )
+		return 1;
+	if( cLog == "none" )
+		printf( "(%s has log = none: its output isn't kept)\n", cName.c_str() );
+	print_entries( cEntries );
+	while( bFollow )
+	{
+		snooze( 250000 );
+		cEntries.clear();
+		nError = pcManager->GetLog( cName, &cEntries, 0, nLast, &nLast, NULL, &cReason );
+		if( check( nError, cReason ) < 0 )
+			return 1;
+		print_entries( cEntries );
+	}
+	return 0;
+}
+
 static int run( ServiceManager *pcManager, int argc, char **argv )
 {
 	std::string cCmd = argv[1];
@@ -204,6 +351,8 @@ static int run( ServiceManager *pcManager, int argc, char **argv )
 
 	if( cCmd == "shutdown" || cCmd == "poweroff" || cCmd == "reboot" || cCmd == "logout" )
 		return do_shutdown( pcManager, cCmd, argc, argv );
+	if( cCmd == "log" )
+		return do_log( pcManager, argc, argv );
 	if( cCmd == "session" )
 	{
 		std::string cUser, cHome;

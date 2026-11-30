@@ -2,16 +2,20 @@
 # /system/config/services/ in dependency order and keeps them running.  The
 # kernel runs /system/programs/init (system/apps/utils/systools/init.c), which
 # sets up the root symlinks and execs this; if it can't, the old boot runs.
-# (graph.cpp, policy.cpp and shutdown.cpp: the logic, kept free of system
-# calls so the unit tests in tests/unit build it on the host: sb unit-test init)
+# (graph.cpp, policy.cpp, shutdown.cpp and logbuffer.cpp: the logic, kept free
+# of system calls so the unit tests in tests/unit build it on the host: sb
+# unit-test init.  initlog.cpp: the log pipes and the records' delivery to
+# syslogserver; ../syslog/logfiles.cpp writes what syslogserver didn't get at
+# power off.)
 syllable_program(init_server SOURCES init_server.cpp graph.cpp policy.cpp shutdown.cpp
+  logbuffer.cpp initlog.cpp ../syslog/logfiles.cpp
   LIBS libserver libsyllable INSTALL system/servers)
 target_include_directories(init_server PRIVATE ${SYLLABLE_SOURCE_DIR}/system/sys/include)
 
 # service: list, start, stop and restart services from a shell (a client of
 # init through os::ServiceManager, libsyllable)
 syllable_program(service SOURCES service.cpp
-  LIBS libsyllable INSTALL system/programs)
+  LIBS libserver libsyllable INSTALL system/programs)
 target_include_directories(service PRIVATE ${SYLLABLE_SOURCE_DIR}/system/sys/include)
 
 # The service files (one per service, "key = value")
@@ -24,7 +28,7 @@ install(DIRECTORY DESTINATION system/config/services/local)
 # the test servers (test_gui_server here, example_server in ../example) go
 # into the test overlay (the test-overlay target), which sb init-test copies
 # into a copy of the image for one test boot.
-syllable_program(init_test SOURCES tests/image/init_test.cpp LIBS libserver libsyllable)
+syllable_program(init_test SOURCES tests/image/init_test.cpp LIBS libserver libsyllable libsyslog)
 target_include_directories(init_test PRIVATE ${SYLLABLE_SOURCE_DIR}/system/sys/include
   ${SYLLABLE_SOURCE_DIR}/system/sys/servers/example)
 syllable_test_overlay(system/tests/init_test TARGET init_test)
@@ -38,3 +42,7 @@ syllable_test_overlay(system/index/tasks/start/zz-init-test
   FILE tests/image/overlay/system/index/tasks/start/zz-init-test)
 syllable_server(test_gui_server SOURCES tests/image/test_gui_server.cpp
   SERVICE tests/image/test-gui-server.service TEST_ONLY)
+# syslog_test: syslog() from plain C, linked with libsyslog as a ported
+# daemon would be (the system log tests)
+syllable_program(syslog_test SOURCES tests/image/syslog_test.c LIBS libsyslog)
+syllable_test_overlay(system/tests/syslog_test TARGET syslog_test)

@@ -8,5 +8,4 @@ ready       = message
 restart     = on-failure
 stop        = message
 control     = admin
-log         = none
 profile     = true

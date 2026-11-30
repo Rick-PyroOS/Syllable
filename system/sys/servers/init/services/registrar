@@ -6,6 +6,5 @@ requires    = appserver
 ready       = port:l:registrar
 restart     = always
 stop        = message
-log         = none
 control     = system
 profile     = true

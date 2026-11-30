@@ -1,6 +1,8 @@
 # Unit tests for init_server's logic (../../graph.cpp, ../../policy.cpp,
-# ../../shutdown.cpp), libserver's ServerConfig and ServerCore, and
-# libsyllable's ServiceInfo (init's protocol on both sides), built with the
+# ../../shutdown.cpp, ../../logbuffer.cpp), libserver's ServerConfig,
+# ServerCore and the system log's format (log.cpp), syslogserver's files
+# (../../../syslog/logfiles.cpp), and libsyllable's ServiceInfo (init's
+# protocol on both sides), built with the
 # host's compiler as C++98: a project of its own, not part of the Syllable
 # (cross) build.  ServerCore and ServiceInfo use os::Message:
 # stubs/util/message.h stands in for it.
@@ -18,8 +20,9 @@ set(SYS_DIR ${INIT_DIR}/../..)
 
 add_executable(init_unit_tests
   main.cpp test_config.cpp test_graph.cpp test_policy.cpp test_servercore.cpp test_serviceinfo.cpp
-  test_shutdown.cpp
-  ${INIT_DIR}/graph.cpp ${INIT_DIR}/policy.cpp ${INIT_DIR}/shutdown.cpp
+  test_shutdown.cpp test_log.cpp test_logbuffer.cpp
+  ${INIT_DIR}/graph.cpp ${INIT_DIR}/policy.cpp ${INIT_DIR}/shutdown.cpp ${INIT_DIR}/logbuffer.cpp
+  ${SYS_DIR}/servers/libserver/log.cpp ${SYS_DIR}/servers/syslog/logfiles.cpp
   ${SYS_DIR}/servers/libserver/config.cpp ${SYS_DIR}/servers/libserver/protocol.c
   ${SYS_DIR}/servers/libserver/servercore.cpp ${SYS_DIR}/appserver/libsyllable/util/serviceinfo.cpp)
 # stubs/ first: <atheos/types.h>, <syllable/messages.h>, <util/message.h>

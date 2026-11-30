@@ -30,7 +30,7 @@ struct Service
 	std::string m_cRestartSetting;		/* the configured one, applied at the next start */
 	std::string m_cStop;				/* message, signal */
 	std::string m_cControl;				/* system, admin, user */
-	std::string m_cLog;					/* inherit, none, file:<path> */
+	std::string m_cLog;					/* syslog (inherit is the same), none, file:<path> */
 	int m_nReadyTimeout;				/* seconds */
 	int m_nRestartDelay;				/* seconds, the first delay */
 	int m_nRestartLimit;				/* restarts ... */
@@ -38,6 +38,7 @@ struct Service
 	int m_nStopTimeout;					/* seconds */
 	bool m_bEnabled;
 	bool m_bDisplayServer;				/* the appserver: reset the kernel's port when it exits */
+	bool m_bLogServer;					/* syslogserver: everything wants it; it gets init's log records */
 	bool m_bProfile;					/* run it with /etc/profile's environment */
 	bool m_bOverride;					/* has a file in the local services dir */
 

@@ -9,6 +9,7 @@
 #define __F_INIT_TESTS_STUB_ATHEOS_TYPES_H__
 
 typedef long long bigtime_t;
+typedef long long int64;
 typedef int port_id;
 typedef int thread_id;
 typedef int proc_id;

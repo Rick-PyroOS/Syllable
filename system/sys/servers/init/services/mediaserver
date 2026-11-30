@@ -6,5 +6,4 @@ requires    = appserver
 ready       = port:l:media_server
 restart     = always
 stop        = message
-log         = none
 profile     = true

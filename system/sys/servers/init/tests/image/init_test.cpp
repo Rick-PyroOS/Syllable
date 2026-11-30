@@ -35,6 +35,9 @@
  *  logout test: it writes APP_PROBE_UP when it is up and APP_PROBE_QUIT
  *  when the appserver asks it to quit.
  *
+ *  init_test --logger: the test-logger service, which writes lines to its
+ *  stdout and stderr for the system log tests ("The system log").
+ *
  *  init_test --refuser: an application that won't quit (the logout and
  *  shutdown timeouts).  init_test --stuck: the test-stuck service, which
  *  ignores M_SERVER_QUIT and SIGTERM.  init_test --legacy: boot 3 of the
@@ -75,6 +78,7 @@
 #include <appserver/protocol.h>
 #include <servers/libserver/protocol.h>
 #include <servers/libserver/server.h>
+#include <servers/libserver/log.h>
 #include <example_protocol.h>
 #include <media/server.h>
 #include <util/settings.h>
@@ -94,7 +98,7 @@ static const char *APP_PROBE_UP = "/tmp/init_test_app_probe.up";
 static const char *APP_PROBE_QUIT = "/tmp/init_test_app_probe.quit";
 
 /* The services that ship in /system/config/services, in their start order */
-static const char *SHIPPED_ORDER = "appserver inputserver registrar mediaserver dlogin startup";
+static const char *SHIPPED_ORDER = "syslogserver appserver inputserver registrar mediaserver dlogin startup";
 
 static int g_nPassed = 0, g_nFailed = 0, g_nSkipped = 0;
 
@@ -1828,6 +1832,625 @@ static bool alive( pid_t nPid )
 	return nPid > 0 && kill( nPid, 0 ) == 0;
 }
 
+/* ---------------------------------------------------------------------- */
+/* The system log (M5): syslogserver, init's log pipes and buffer,         */
+/* ServerLog, syslog(), the kernel log, service log, log, the Services app */
+/*
+ * The lines are found by a token of this run (the time), so lines from
+ * earlier boots of the same disk don't count.  Where a line is in
+ * /var/log/system.log, it is in /var/log/services/<tag>.log too.
+ */
+static const char *SYSTEM_LOG = "/var/log/system.log";
+static const char *KERNEL_LOG = "/var/log/kernel.log";
+static const char *LOGGER_SERVICE = "test-logger";
+static const char *LOGGER_TOKEN = "/tmp/init_test_logger.token";
+static const char *LOGGER_SAY = "/tmp/init_test_logger.say";
+static const char *SYSLOG_TEST = "/system/tests/syslog_test";
+static const char *SERVICES_APP = "/applications/preferences/Services";
+static const char *SYSLOG_CONFIG_SAVED = "/var/init-test-syslogserver.cfg";
+static std::string g_cToken;
+
+extern "C" int syllable_syslog_flatten( uint8 *pBuffer, int nMax, int nLevel, const char *pzTag, const char *pzText,
+										int nPid, int nUid, bigtime_t nTime );
+
+/* init_test --logger: the test-logger service.  Writes three lines with the
+   token in LOGGER_TOKEN (stdout, stderr, and stdout with "<3>"), then
+   writes what init_test puts in LOGGER_SAY, as it comes */
+static int logger_service()
+{
+	std::string cToken = read_text( LOGGER_TOKEN );
+	printf( "logger-out %s\n", cToken.c_str() );
+	fflush( stdout );
+	fprintf( stderr, "logger-err %s\n", cToken.c_str() );
+	fflush( stderr );
+	printf( "<3>logger-lvl %s\n", cToken.c_str() );
+	fflush( stdout );
+	for( ;; )
+	{
+		std::string cSay = read_text( LOGGER_SAY );
+		if( !cSay.empty() )
+		{
+			unlink( LOGGER_SAY );
+			printf( "%s", cSay.c_str() );
+			fflush( stdout );
+		}
+		snooze( 100000 );
+	}
+	return 0;
+}
+
+/* Has test-logger say a line (on its stdout), and waits until it has */
+static void logger_say( const std::string &cLine )
+{
+	write_text( ( std::string( LOGGER_SAY ) + ".new" ).c_str(), cLine + "\n" );
+	rename( ( std::string( LOGGER_SAY ) + ".new" ).c_str(), LOGGER_SAY );
+	bigtime_t nEnd = get_system_time() + 3 * SEC;
+	while( file_exists( LOGGER_SAY ) && get_system_time() < nEnd )
+		snooze( 50000 );
+}
+
+/* How many lines of the text have all of these in them */
+static int count_lines( const std::string &cText, const std::string &cA, const std::string &cB = "" )
+{
+	int n = 0;
+	std::vector<std::string> cLines = split_lines( cText );
+	for( size_t i = 0; i < cLines.size(); i++ )
+		if( cLines[i].find( cA ) != std::string::npos && ( cB.empty() || cLines[i].find( cB ) != std::string::npos ) )
+			n++;
+	return n;
+}
+
+/* The lines of a file with cNeedle in them (at most 3), for a failure's why */
+static std::string lines_with( const char *pzPath, const std::string &cNeedle )
+{
+	std::vector<std::string> cLines = split_lines( read_text( pzPath ) );
+	std::string cOut;
+	int n = 0;
+	for( size_t i = 0; i < cLines.size() && n < 3; i++ )
+		if( cLines[i].find( cNeedle ) != std::string::npos )
+		{
+			cOut += ( n++ ? " | " : "" ) + cLines[i];
+		}
+	return cOut.empty() ? std::string( "(none)" ) : cOut;
+}
+
+/* Waits (up to nTimeout) until the file has a line with cA (and cB) */
+static bool wait_line( const char *pzPath, const std::string &cA, const std::string &cB = "", bigtime_t nTimeout = 10 * SEC )
+{
+	bigtime_t nEnd = get_system_time() + nTimeout;
+	for( ;; )
+	{
+		if( count_lines( read_text( pzPath ), cA, cB ) > 0 )
+			return true;
+		if( get_system_time() > nEnd )
+			return false;
+		snooze( 100000 );
+	}
+}
+
+/* The output of a shell command (stdout and stderr), and its status */
+static std::string capture( const std::string &cCommand, int *pnStatus = NULL )
+{
+	std::string cOut;
+	FILE *psPipe = popen( ( cCommand + " 2>&1" ).c_str(), "r" );
+	if( psPipe == NULL )
+		return cOut;
+	char zBuffer[1024];
+	size_t n;
+	while( ( n = fread( zBuffer, 1, sizeof( zBuffer ), psPipe ) ) > 0 )
+		cOut.append( zBuffer, n );
+	int nStatus = pclose( psPipe );
+	if( pnStatus != NULL )
+		*pnStatus = WIFEXITED( nStatus ) ? WEXITSTATUS( nStatus ) : -1;
+	return cOut;
+}
+
+/* A program in the background with its output to a file; its pid */
+static pid_t spawn_to_file( const char *pzOut, const char *pzProgram, const char *pzArg1 = NULL, const char *pzArg2 = NULL,
+							const char *pzArg3 = NULL, const char *pzArg4 = NULL, const char *pzArg5 = NULL )
+{
+	unlink( pzOut );
+	pid_t nPid = fork();
+	if( nPid == 0 )
+	{
+		setpgid( 0, 0 );
+		int hOut = open( pzOut, O_WRONLY | O_CREAT | O_TRUNC, 0644 );
+		dup2( hOut, 1 );
+		dup2( hOut, 2 );
+		execl( pzProgram, pzProgram, pzArg1, pzArg2, pzArg3, pzArg4, pzArg5, (char *)NULL );
+		_exit( 127 );
+	}
+	return nPid;
+}
+
+static void stop_spawned( pid_t nPid )
+{
+	if( nPid <= 0 )
+		return;
+	kill( -nPid, SIGKILL );
+	kill( nPid, SIGKILL );
+	int nStatus;
+	waitpid( nPid, &nStatus, 0 );
+}
+
+/* syslogserver's counters (SYSLOG_STATUS) */
+struct SyslogStatus
+{
+	SyslogStatus() : m_nRecords( -1 ), m_nKernel( 0 ), m_nSyncs( 0 ), m_nRotations( 0 ), m_nReplayed( 0 ),
+					 m_nDuplicates( 0 ), m_nClaimed( 0 ), m_nUnconfirmed( 0 ), m_nPid( -1 ) {}
+	int64 m_nRecords, m_nKernel, m_nSyncs, m_nRotations, m_nReplayed, m_nDuplicates, m_nClaimed, m_nUnconfirmed;
+	int m_nPid;
+};
+
+static bool syslog_status( SyslogStatus *psStatus )
+{
+	*psStatus = SyslogStatus();
+	port_id hPort = find_port( SYSLOG_SERVER_PORT );
+	if( hPort < 0 )
+		return false;
+	Message cReq( SYSLOG_STATUS ), cReply;
+	if( Messenger( hPort ).SendMessage( &cReq, &cReply, INFINITE_TIMEOUT, 5 * SEC ) < 0 )
+		return false;
+	int32 nPid = -1;
+	cReply.FindInt64( "records", &psStatus->m_nRecords );
+	cReply.FindInt64( "kernel_lines", &psStatus->m_nKernel );
+	cReply.FindInt64( "syncs", &psStatus->m_nSyncs );
+	cReply.FindInt64( "rotations", &psStatus->m_nRotations );
+	cReply.FindInt64( "replayed", &psStatus->m_nReplayed );
+	cReply.FindInt64( "duplicates", &psStatus->m_nDuplicates );
+	cReply.FindInt64( "claimed", &psStatus->m_nClaimed );
+	cReply.FindInt64( "unconfirmed", &psStatus->m_nUnconfirmed );
+	cReply.FindInt32( "pid", &nPid );
+	psStatus->m_nPid = nPid;
+	return psStatus->m_nRecords >= 0;
+}
+
+/* A line's "tag[pid] level: " as log_format_line() writes it */
+static std::string head( const char *pzTag, int nPid, const char *pzLevel, bool bUnconfirmed = false )
+{
+	char zHead[128];
+	snprintf( zHead, sizeof( zHead ), " %s[%d]%s %s: ", pzTag, nPid, bUnconfirmed ? "?" : "", pzLevel );
+	return zHead;
+}
+
+static void test_syslogserver_up()
+{
+	char zToken[32];
+	snprintf( zToken, sizeof( zToken ), "t%lld", (long long)( get_real_time() / 1000 ) );
+	g_cToken = zToken;
+
+	Svc s;
+	bool bUp = get_svc( SYSLOG_SERVICE, &s ) && s.m_nState == INIT_STATE_READY && s.m_nPort >= 0;
+	result( "syslog-ready", bUp && s.m_cControl == "system", "%s, control %s", describe( s ).c_str(), s.m_cControl.c_str() );
+	result( "syslog-port", find_port( SYSLOG_SERVER_PORT ) == s.m_nPort, "%s is %d, init says %d", SYSLOG_SERVER_PORT,
+			(int)find_port( SYSLOG_SERVER_PORT ), s.m_nPort );
+	Message cReply;
+	simple_request( INIT_GET_ORDER, NULL, NULL, &cReply );
+	std::string cFirst;
+	cReply.FindString( "name", &cFirst );
+	result( "syslog-starts-first", cFirst == SYSLOG_SERVICE, "first in the order: %s", cFirst.c_str() );
+	Svc sMedia, sApp;
+	get_svc( "mediaserver", &sMedia );
+	get_svc( "appserver", &sApp );
+	result( "syslog-wanted-by-all", contains( split( sMedia.m_cWants ), SYSLOG_SERVICE ) &&
+			contains( split( sApp.m_cWants ), SYSLOG_SERVICE ), "mediaserver wants \"%s\", appserver \"%s\"",
+			sMedia.m_cWants.c_str(), sApp.m_cWants.c_str() );
+	std::string cWhy;
+	result( "syslog-stop-refused", simple_request( INIT_STOP_SERVICE, SYSLOG_SERVICE, &cWhy ) == -EPERM, "%s", cWhy.c_str() );
+
+	/* How init reads the pipes: select() works on this kernel's pipes */
+	Message cLogReq( INIT_GET_LOG ), cLog;
+	cLogReq.AddString( "name", "init" );
+	cLogReq.AddInt32( "tail", 1 );
+	int nError = request( &cLogReq, &cLog );
+	std::string cReader;
+	cLog.FindString( "reader", &cReader );
+	result( "log-reader-select", nError == 0 && cReader == "select", "error %d, init reads its pipes by \"%s\"", nError,
+			cReader.c_str() );
+
+	char zLink[256];
+	int nLen = readlink( "/var/log/kernel", zLink, sizeof( zLink ) - 1 );
+	zLink[nLen > 0 ? nLen : 0] = '\0';
+	result( "syslog-files", file_exists( SYSTEM_LOG ) && file_exists( KERNEL_LOG ) && file_exists( "/var/log/services/init.log" ) &&
+			std::string( zLink ) == "kernel.log", "system.log %d, kernel.log %d, services/init.log %d, /var/log/kernel -> \"%s\"",
+			(int)file_exists( SYSTEM_LOG ), (int)file_exists( KERNEL_LOG ), (int)file_exists( "/var/log/services/init.log" ), zLink );
+	/* The boot so far: init's own lines, and syslogserver's own */
+	std::string cSystem = read_text( SYSTEM_LOG );
+	result( "syslog-has-boot", count_lines( cSystem, "] notice: syslogserver ready" ) > 0 &&
+			count_lines( cSystem, " syslogserver[", "notice: started (pid" ) > 0 &&
+			count_lines( cSystem, "] notice: appserver ready" ) > 0, "no init line for syslogserver or the appserver ready, or no "
+			"\"started\" line of syslogserver's" );
+	/* dbterm isn't reading the kernel log any more (only one program can) */
+	result( "syslog-no-dbterm", process_named( "dbterm" ) < 0, "dbterm is running" );
+}
+
+static void test_log_pipes()
+{
+	ServiceManager *pcManager = ServiceManager::Get();
+	std::string cWhy;
+	write_text( LOGGER_TOKEN, g_cToken );
+	unlink( LOGGER_SAY );
+	int nError = pcManager->Start( LOGGER_SERVICE, &cWhy );
+	Svc s;
+	bool bUp = wait_for( LOGGER_SERVICE, StateIs( INIT_STATE_READY ), 10 * SEC, &s );
+	result( "log-logger-started", nError == 0 && bUp, "error %d (%s), %s", nError, cWhy.c_str(), describe( s ).c_str() );
+	int nPid = s.m_nPid;
+	std::string cOut = "logger-out " + g_cToken, cErr = "logger-err " + g_cToken, cLvl = "logger-lvl " + g_cToken;
+
+	/* stdout at info, stderr at warning, "<3>" at err; init's tag and pid */
+	bool bOut = wait_line( SYSTEM_LOG, head( LOGGER_SERVICE, nPid, "info" ) + cOut );
+	bool bErr = wait_line( SYSTEM_LOG, head( LOGGER_SERVICE, nPid, "warning" ) + cErr );
+	bool bLvl = wait_line( SYSTEM_LOG, head( LOGGER_SERVICE, nPid, "err" ) + cLvl );
+	result( "log-stdout-info", bOut, "no \"%s%s\" in %s", head( LOGGER_SERVICE, nPid, "info" ).c_str(), cOut.c_str(), SYSTEM_LOG );
+	result( "log-stderr-warning", bErr, "no \"%s%s\"", head( LOGGER_SERVICE, nPid, "warning" ).c_str(), cErr.c_str() );
+	result( "log-level-prefix", bLvl, "no \"%s%s\"", head( LOGGER_SERVICE, nPid, "err" ).c_str(), cLvl.c_str() );
+	std::string cOwn = read_text( "/var/log/services/test-logger.log" );
+	result( "log-service-file", count_lines( cOwn, cOut ) == 1 && count_lines( cOwn, cErr ) == 1 && count_lines( cOwn, cLvl ) == 1 &&
+			count_lines( cOwn, "init[" ) == 0, "services/test-logger.log: out %d, err %d, lvl %d", count_lines( cOwn, cOut ),
+			count_lines( cOwn, cErr ), count_lines( cOwn, cLvl ) );
+	/* exactly once each in system.log, and its init line */
+	std::string cSystem = read_text( SYSTEM_LOG );
+	result( "log-once-each", count_lines( cSystem, cOut ) == 1 && count_lines( cSystem, cErr ) == 1, "out %d, err %d times",
+			count_lines( cSystem, cOut ), count_lines( cSystem, cErr ) );
+	result( "log-init-lines", count_lines( cSystem, " init[", "notice: test-logger starting" ) > 0, "no init line for test-logger" );
+	/* the kernel log doesn't get init's copies of the services' lines */
+	result( "log-not-in-kernel-log", count_lines( read_text( KERNEL_LOG ), cOut ) == 0, "%s has the logger's line", KERNEL_LOG );
+
+	/* init's buffer: os::ServiceManager::GetLog() */
+	std::vector<ServiceManager::LogEntry> cEntries;
+	int64 nLast = 0;
+	std::string cLog;
+	nError = pcManager->GetLog( LOGGER_SERVICE, &cEntries, 0, 0, &nLast, &cLog, &cWhy );
+	/* (stdout and stderr are two pipes: which of their lines init reads
+	   first isn't fixed) */
+	int nFound = 0;
+	for( size_t i = 0; i < cEntries.size(); i++ )
+	{
+		const ServiceManager::LogEntry &e = cEntries[i];
+		if( e.m_nPid != nPid || e.m_cTag != LOGGER_SERVICE )
+			continue;
+		if( ( e.m_cText == cOut && e.m_nLevel == SYSLOG_INFO ) || ( e.m_cText == cErr && e.m_nLevel == SYSLOG_WARNING ) ||
+			( e.m_cText == cLvl && e.m_nLevel == SYSLOG_ERR ) )
+			nFound++;
+	}
+	bool bLevels = cEntries.size() == 3 && nFound == 3;
+	result( "log-init-buffer", nError == 0 && bLevels && cLog == "syslog", "error %d (%s), %d entries, log \"%s\"", nError,
+			cWhy.c_str(), (int)cEntries.size(), cLog.c_str() );
+	cEntries.clear();
+	nError = pcManager->GetLog( "no-such-service", &cEntries, 0, 0, NULL, NULL, &cWhy );
+	result( "log-init-buffer-unknown", nError == -ENOENT, "error %d (%s)", nError, cWhy.c_str() );
+
+	/* service log */
+	int nStatus = -1;
+	std::string cShown = capture( std::string( SERVICE_CMD ) + " log " + LOGGER_SERVICE, &nStatus );
+	result( "service-log", nStatus == 0 && count_lines( cShown, head( LOGGER_SERVICE, nPid, "warning" ) + cErr ) == 1 &&
+			count_lines( cShown, cOut ) == 1, "status %d: \"%s\"", nStatus, cShown.c_str() );
+	cShown = capture( std::string( SERVICE_CMD ) + " log -n 1 " + LOGGER_SERVICE, &nStatus );
+	result( "service-log-n", nStatus == 0 && split_lines( cShown ).size() == 1 &&
+			count_lines( cShown, " " + g_cToken ) == 1 && count_lines( cShown, "test-logger[" ) == 1,
+			"status %d: \"%s\"", nStatus, cShown.c_str() );
+	cShown = capture( std::string( SERVICE_CMD ) + " log --file " + LOGGER_SERVICE, &nStatus );
+	result( "service-log-file", nStatus == 0 && count_lines( cShown, cErr ) == 1, "status %d: \"%s\"", nStatus, cShown.c_str() );
+	cShown = capture( std::string( SERVICE_CMD ) + " log init", &nStatus );
+	result( "service-log-init", nStatus == 0 && count_lines( cShown, " init[", "test-logger starting" ) > 0, "status %d", nStatus );
+	/* -f: lines as they come */
+	const char *pzFollow = "/tmp/init_test_service_log_f.out";
+	pid_t nFollow = spawn_to_file( pzFollow, SERVICE_CMD, "log", "-f", LOGGER_SERVICE );
+	snooze( SEC );
+	logger_say( "follow " + g_cToken );
+	bool bFollowed = wait_line( pzFollow, "follow " + g_cToken, "", 5 * SEC );
+	stop_spawned( nFollow );
+	result( "service-log-follow", bFollowed, "\"%s\"", read_text( pzFollow ).c_str() );
+
+	/* log: the combined log, with filters */
+	std::string cTag = std::string( " --tag " ) + LOGGER_SERVICE;
+	cShown = capture( std::string( "/system/programs/log" ) + cTag + " --level warning", &nStatus );
+	result( "log-cmd-level", nStatus == 0 && count_lines( cShown, cErr ) == 1 && count_lines( cShown, cLvl ) == 1 &&
+			count_lines( cShown, cOut ) == 0, "status %d: \"%s\"", nStatus, cShown.c_str() );
+	cShown = capture( std::string( "/system/programs/log" ) + cTag + " --since 10m", &nStatus );
+	std::string cOld = capture( std::string( "/system/programs/log" ) + cTag + " --since 2000-01-01" );
+	std::string cFuture = capture( std::string( "/system/programs/log" ) + cTag + " --since 2999-01-01" );
+	result( "log-cmd-since", nStatus == 0 && count_lines( cShown, cOut ) == 1 && count_lines( cOld, cOut ) == 1 &&
+			count_lines( cFuture, cOut ) == 0, "status %d; 10m %d, 2000 %d, 2999 %d", nStatus, count_lines( cShown, cOut ),
+			count_lines( cOld, cOut ), count_lines( cFuture, cOut ) );
+	cShown = capture( std::string( "/system/programs/log" ) + cTag + " -n 2", &nStatus );
+	result( "log-cmd-n", nStatus == 0 && split_lines( cShown ).size() == 2, "status %d: \"%s\"", nStatus, cShown.c_str() );
+	cShown = capture( "/system/programs/log --tag test- --level err", &nStatus );
+	std::string cPrefix = capture( "/system/programs/log --tag test-logger/ --level err" );
+	result( "log-cmd-tag", nStatus == 0 && count_lines( cShown, cLvl ) == 0 && count_lines( cPrefix, cLvl ) == 0,
+			"--tag matched a tag it isn't" );
+	capture( "/system/programs/log --level loud", &nStatus );
+	int nStatus2 = -1;
+	capture( "/system/programs/log --since yesterday", &nStatus2 );
+	result( "log-cmd-bad-args", nStatus == 2 && nStatus2 == 2, "status %d, %d", nStatus, nStatus2 );
+	const char *pzLogF = "/tmp/init_test_log_f.out";
+	pid_t nLogF = spawn_to_file( pzLogF, "/system/programs/log", "--tag", LOGGER_SERVICE, "-f", "-n", "0" );
+	snooze( SEC );
+	logger_say( "logf " + g_cToken );
+	bool bLogF = wait_line( pzLogF, "logf " + g_cToken, "", 5 * SEC );
+	stop_spawned( nLogF );
+	result( "log-cmd-follow", bLogF && count_lines( read_text( pzLogF ), cOut ) == 0, "\"%s\"", read_text( pzLogF ).c_str() );
+	pcManager->Put();
+}
+
+static void test_serverlog_and_syslog()
+{
+	ServiceManager *pcManager = ServiceManager::Get();
+	std::string cWhy;
+	SyslogStatus sBefore, sAfter;
+
+	/* os::ServerLog, from a server init runs: confirmed (no "?") */
+	pcManager->Start( EXAMPLE_SERVICE, &cWhy );
+	Svc s;
+	wait_for( EXAMPLE_SERVICE, StateIs( INIT_STATE_READY ), 10 * SEC, &s );
+	ExampleLink cLink;
+	Message cLog( EXAMPLE_LOG ), cReply;
+	cLog.AddInt32( "level", SYSLOG_WARNING );
+	cLog.AddString( "text", "serverlog " + g_cToken );
+	cLog.AddString( "field", "value-" + g_cToken );
+	int nError = cLink.SendRequest( &cLog, &cReply, &cWhy );
+	std::string cTag;
+	cReply.FindString( "tag", &cTag );
+	std::string cWant = head( EXAMPLE_SERVICE, s.m_nPid, "warning" ) + "serverlog " + g_cToken + " [field=value-" + g_cToken + "]";
+	bool bFound = wait_line( SYSTEM_LOG, cWant );
+	result( "serverlog-example", nError == 0 && cTag == EXAMPLE_SERVICE && bFound, "error %d (%s), tag %s; no \"%s\"; got: %s", nError,
+			cWhy.c_str(), cTag.c_str(), cWant.c_str(), lines_with( SYSTEM_LOG, "serverlog " + g_cToken ).c_str() );
+	result( "serverlog-service-file", count_lines( read_text( "/var/log/services/example.log" ), "serverlog " + g_cToken ) == 1,
+			"not once in services/example.log" );
+
+	/* crit and worse: sync(); err doesn't */
+	syslog_status( &sBefore );
+	Message cErr( EXAMPLE_LOG );
+	cErr.AddInt32( "level", SYSLOG_ERR );
+	cErr.AddString( "text", "serverlog err " + g_cToken );
+	cLink.SendRequest( &cErr, &cReply );
+	wait_line( SYSTEM_LOG, "serverlog err " + g_cToken );
+	syslog_status( &sAfter );
+	int64 nSyncsErr = sAfter.m_nSyncs - sBefore.m_nSyncs;
+	Message cCrit( EXAMPLE_LOG );
+	cCrit.AddInt32( "level", SYSLOG_CRIT );
+	cCrit.AddString( "text", "serverlog crit " + g_cToken );
+	cLink.SendRequest( &cCrit, &cReply );
+	bool bCrit = wait_line( SYSTEM_LOG, head( EXAMPLE_SERVICE, s.m_nPid, "crit" ) + "serverlog crit " + g_cToken );
+	SyslogStatus sCrit;
+	syslog_status( &sCrit );
+	result( "syslog-sync-after-crit", bCrit && nSyncsErr == 0 && sCrit.m_nSyncs == sAfter.m_nSyncs + 1,
+			"crit line %d; syncs: %lld before, %lld after err, %lld after crit; got: %s", (int)bCrit, (long long)sBefore.m_nSyncs,
+			(long long)sAfter.m_nSyncs, (long long)sCrit.m_nSyncs, lines_with( SYSTEM_LOG, "serverlog crit " + g_cToken ).c_str() );
+	pcManager->Stop( EXAMPLE_SERVICE, false, &cWhy );
+	wait_for( EXAMPLE_SERVICE, StateIs( INIT_STATE_STOPPED ), 10 * SEC, &s );
+
+	/* A claim nothing backs: init_test says it is the media server */
+	port_id hSyslog = find_port( SYSLOG_SERVER_PORT );
+	Message cForged( SYSLOG_WRITE );
+	cForged.AddInt32( "level", SYSLOG_NOTICE );
+	cForged.AddString( "tag", "mediaserver" );
+	cForged.AddString( "text", "forged " + g_cToken );
+	cForged.AddInt32( "pid", getpid() );
+	Messenger( hSyslog ).SendMessage( &cForged );
+	result( "syslog-claim-unconfirmed", wait_line( SYSTEM_LOG, head( "mediaserver", getpid(), "notice", true ) + "forged " + g_cToken ),
+			"no \"mediaserver[%d]? notice: forged\"; got: %s", (int)getpid(), lines_with( SYSTEM_LOG, "forged " + g_cToken ).c_str() );
+	/* and a batch that says it's init's without the token */
+	Message cFakeBatch( SYSLOG_WRITE_BATCH );
+	cFakeBatch.AddInt64( "token", 12345 );
+	cFakeBatch.AddInt64( "seq", 1 );
+	cFakeBatch.AddInt64( "time", get_real_time() );
+	cFakeBatch.AddInt32( "level", SYSLOG_INFO );
+	cFakeBatch.AddInt32( "pid", 1 );
+	cFakeBatch.AddInt32( "uid", 0 );
+	cFakeBatch.AddString( "tag", "init" );
+	cFakeBatch.AddString( "text", "fake batch " + g_cToken );
+	Messenger( hSyslog ).SendMessage( &cFakeBatch );
+	result( "syslog-batch-needs-token", wait_line( SYSTEM_LOG, head( "init", 1, "info", true ) + "fake batch " + g_cToken ),
+			"a batch without init's token wasn't marked" );
+
+	/* syslog() from plain C (libsyslog), as a ported daemon */
+	int nStatus = run( std::string( SYSLOG_TEST ) + " syslog-test " + g_cToken );
+	bool bWarn = wait_line( SYSTEM_LOG, "]? warning: syslog warning " + g_cToken, " syslog-test[" );
+	std::string cSystem = read_text( SYSTEM_LOG );
+	result( "syslog-c", nStatus == 0 && bWarn, "status %d; no \"syslog-test[...]? warning: syslog warning\"", nStatus );
+	result( "syslog-c-errno", count_lines( cSystem, "]? err: syslog errno " + g_cToken + ": No such file or directory" ) == 1,
+			"no %%m line" );
+	result( "syslog-c-mask", count_lines( cSystem, "syslog masked " + g_cToken ) == 0, "setlogmask() didn't keep the debug line out" );
+	result( "syslog-c-service-file", count_lines( read_text( "/var/log/services/syslog-test.log" ), "syslog warning " + g_cToken ) == 1,
+			"not once in services/syslog-test.log" );
+	/* libsyslog's message is os::Message's own layout */
+	uint8 anBuffer[4096];
+	int nSize = syllable_syslog_flatten( anBuffer, sizeof( anBuffer ), 4, "tagx", "text y", 77, 5, 123456789LL );
+	Message cRead( anBuffer );
+	int32 nLevel = -1, nPid = -1, nUid = -1;
+	int64 nTime = 0;
+	std::string cT, cX;
+	cRead.FindInt32( "level", &nLevel );
+	cRead.FindInt32( "pid", &nPid );
+	cRead.FindInt32( "uid", &nUid );
+	cRead.FindInt64( "time", &nTime );
+	cRead.FindString( "tag", &cT );
+	cRead.FindString( "text", &cX );
+	result( "syslog-c-message-layout", nSize > 0 && cRead.GetCode() == SYSLOG_WRITE && nLevel == 4 && nPid == 77 && nUid == 5 &&
+			nTime == 123456789LL && cT == "tagx" && cX == "text y", "size %d, code %d, level %d, pid %d, uid %d, tag %s, text %s",
+			nSize, cRead.GetCode(), nLevel, nPid, nUid, cT.c_str(), cX.c_str() );
+	/* No ported daemon calls syslog() at boot here: sshd logs to a file
+	   (-E /var/log/sshd.log, tasks/start/sshd) and start.sh doesn't find
+	   inetd (it looks in /resources/index/framework/executables) */
+	skip( "syslog-ported-daemon", "no ported daemon that calls syslog() runs at boot (sshd uses -E FILE; inetd isn't started)" );
+
+	/* The kernel log: a dbprintf() line, tagged kernel, in kernel.log and
+	   system.log (and /var/log/kernel, the link) */
+	dbprintf( "init_test kernel line %s\n", g_cToken.c_str() );
+	bool bKernel = wait_line( KERNEL_LOG, " kernel[0] info: ", "init_test kernel line " + g_cToken );
+	result( "kernel-log", bKernel && count_lines( read_text( SYSTEM_LOG ), " kernel[0] ", "init_test kernel line " + g_cToken ) == 1 &&
+			count_lines( read_text( "/var/log/kernel" ), "init_test kernel line " + g_cToken ) == 1,
+			"kernel.log %d, system.log %d", (int)bKernel, count_lines( read_text( SYSTEM_LOG ), "init_test kernel line " + g_cToken ) );
+	pcManager->Put();
+}
+
+/* The Services app's log pane: a service with no log file (log = syslog),
+   from init's buffer, live */
+static void test_services_app_log()
+{
+	const char *pzDump = "/tmp/init_test_services_pane.txt";
+	const char *pzOut = "/tmp/init_test_services_app.out";
+	unlink( pzDump );
+	pid_t nApp = spawn_to_file( pzOut, SERVICES_APP, "--select", LOGGER_SERVICE, "--log-dump", pzDump );
+	bool bShown = wait_line( pzDump, "logger-err " + g_cToken, "", 15 * SEC );
+	std::string cPane = read_text( pzDump );
+	result( "services-app-log-pane", bShown && cPane.compare( 0, 20, "service test-logger\n" ) == 0 &&
+			count_lines( cPane, "init's log of test-logger" ) == 1, "pane: \"%s\"; app output \"%s\"", cPane.c_str(),
+			read_text( pzOut ).c_str() );
+	logger_say( "live " + g_cToken );
+	result( "services-app-log-live", wait_line( pzDump, "live " + g_cToken, "", 5 * SEC ), "pane: \"%s\"", read_text( pzDump ).c_str() );
+	stop_spawned( nApp );
+}
+
+/* syslogserver killed: what is logged while it's gone reaches the files
+   once it's back, nothing twice */
+static void test_syslog_gap()
+{
+	Svc sBefore, s;
+	get_svc( SYSLOG_SERVICE, &sBefore );
+	SyslogStatus sStatus;
+	std::vector<std::string> cLines;
+	for( int i = 0; i < 60; i++ )
+	{
+		char zLine[64];
+		snprintf( zLine, sizeof( zLine ), "gap %s %02d", g_cToken.c_str(), i );
+		cLines.push_back( zLine );
+	}
+	/* Lines before, during and after: the kill lands in the middle of them */
+	for( int i = 0; i < 60; i++ )
+	{
+		if( i == 20 )
+		{
+			kill( -sBefore.m_nPid, SIGKILL );		/* its group: every thread */
+			kill( sBefore.m_nPid, SIGKILL );
+		}
+		printf( "%s\n", cLines[i].c_str() );
+		fflush( stdout );
+		snooze( 50000 );
+	}
+	bool bBack = wait_for( SYSLOG_SERVICE, BackWithNewPid( sBefore.m_nPid ), 15 * SEC, &s );
+	bool bAll = wait_line( SYSTEM_LOG, cLines.back(), "", 10 * SEC );
+	snooze( SEC );
+	std::string cSystem = read_text( SYSTEM_LOG ), cOwn = read_text( "/var/log/services/init-test.log" );
+	std::string cBad;
+	for( size_t i = 0; i < cLines.size(); i++ )
+	{
+		int nSys = count_lines( cSystem, " init-test[", cLines[i] ), nOwn = count_lines( cOwn, cLines[i] );
+		if( nSys != 1 || nOwn != 1 )
+		{
+			char zBad[96];
+			snprintf( zBad, sizeof( zBad ), " %s: %d/%d", cLines[i].c_str(), nSys, nOwn );
+			cBad += zBad;
+		}
+	}
+	syslog_status( &sStatus );
+	result( "syslog-killed-comes-back", bBack && sStatus.m_nPid == s.m_nPid, "%s", describe( s ).c_str() );
+	result( "syslog-gap-no-loss-no-duplicates", bBack && bAll && cBad.empty(), "lines not once in system.log/init-test.log:%s",
+			cBad.c_str() );
+	note( "syslogserver after the kill: %lld replayed, %lld already written (skipped)", (long long)sStatus.m_nReplayed,
+		  (long long)sStatus.m_nDuplicates );
+	/* the gap happened: init held lines it sent again */
+	result( "syslog-gap-replayed", sStatus.m_nReplayed > 0, "nothing was sent again" );
+	Message cLogReq( INIT_GET_LOG ), cLog;
+	cLogReq.AddString( "name", "init" );
+	cLogReq.AddInt32( "tail", 1 );
+	request( &cLogReq, &cLog );
+	int64 nLost = -1;
+	cLog.FindInt64( "lost", &nLost );
+	result( "syslog-gap-none-lost", nLost == 0, "init says %lld records left its buffer unsent", (long long)nLost );
+}
+
+/* Rotation at a small size, then the config put back */
+static void test_syslog_rotation()
+{
+	std::string cConfig = read_text( SYSLOG_CONFIG_FILE );
+	write_text( SYSLOG_CONFIG_SAVED, cConfig );
+	write_text( SYSLOG_CONFIG_FILE, "max_size = 4K\nkeep = 2\nsync_level = crit\n" );
+	port_id hSyslog = find_port( SYSLOG_SERVER_PORT );
+	Message cLoad( M_SERVER_LOAD_DEFAULT_CONFIG ), cReply;
+	int nError = Messenger( hSyslog ).SendMessage( &cLoad, &cReply, INFINITE_TIMEOUT, 5 * SEC );
+	SyslogStatus sBefore, sAfter;
+	syslog_status( &sBefore );
+	/* 150 lines of ~110 bytes: 4 or so rotations of rotate-test.log */
+	int nStatus = run( std::string( SYSLOG_TEST ) + " rotate-test " + g_cToken + " 150" );
+	bool bLast = wait_line( "/var/log/services/rotate-test.log", "syslog line " + g_cToken + " 149" );
+	syslog_status( &sAfter );
+	struct stat s0, s1, s2, s3;
+	bool b0 = stat( "/var/log/services/rotate-test.log", &s0 ) == 0, b1 = stat( "/var/log/services/rotate-test.log.1", &s1 ) == 0,
+		 b2 = stat( "/var/log/services/rotate-test.log.2", &s2 ) == 0, b3 = stat( "/var/log/services/rotate-test.log.3", &s3 ) == 0;
+	result( "syslog-rotation", nError >= 0 && nStatus == 0 && bLast && b0 && b1 && b2 && !b3 && s0.st_size <= 4096 &&
+			s1.st_size <= 4096 && s2.st_size <= 4096 && sAfter.m_nRotations >= sBefore.m_nRotations + 3,
+			"reload %d, status %d, last line %d; .log %d (%d bytes), .1 %d (%d), .2 %d (%d), .3 %d; rotations %lld -> %lld",
+			nError, nStatus, (int)bLast, (int)b0, b0 ? (int)s0.st_size : 0, (int)b1, b1 ? (int)s1.st_size : 0, (int)b2,
+			b2 ? (int)s2.st_size : 0, (int)b3, (long long)sBefore.m_nRotations, (long long)sAfter.m_nRotations );
+	/* the newest copy has the lines just before the file's */
+	std::string c1 = read_text( "/var/log/services/rotate-test.log.1" ), c0 = read_text( "/var/log/services/rotate-test.log" );
+	std::vector<std::string> l1 = split_lines( c1 ), l0 = split_lines( c0 );
+	LogLine sLast1, sFirst0;
+	bool bOrder = !l1.empty() && !l0.empty() && log_parse_line( l1.back(), &sLast1 ) && log_parse_line( l0.front(), &sFirst0 );
+	int nLast1 = -1, nFirst0 = -1;
+	if( bOrder )
+	{
+		sscanf( sLast1.m_cText.c_str() + sLast1.m_cText.find( g_cToken ) + g_cToken.size(), "%d", &nLast1 );
+		sscanf( sFirst0.m_cText.c_str() + sFirst0.m_cText.find( g_cToken ) + g_cToken.size(), "%d", &nFirst0 );
+	}
+	result( "syslog-rotation-order", bOrder && nFirst0 == nLast1 + 1, ".1 ends with line %d, the file starts with %d", nLast1, nFirst0 );
+	/* back to the shipped settings */
+	write_text( SYSLOG_CONFIG_FILE, cConfig );
+	Messenger( hSyslog ).SendMessage( &cLoad, &cReply, INFINITE_TIMEOUT, 5 * SEC );
+	SyslogStatus sRestored;
+	Message cStatus( SYSLOG_STATUS ), cStatusReply;
+	Messenger( hSyslog ).SendMessage( &cStatus, &cStatusReply, INFINITE_TIMEOUT, 5 * SEC );
+	int64 nMax = 0;
+	cStatusReply.FindInt64( "max_size", &nMax );
+	result( "syslog-config-restored", nMax == 1024 * 1024, "max_size %lld after putting the config back", (long long)nMax );
+	unlink( SYSLOG_CONFIG_SAVED );
+}
+
+static void test_system_log()
+{
+	test_syslogserver_up();
+	test_log_pipes();
+	test_serverlog_and_syslog();
+	test_services_app_log();
+	test_syslog_gap();
+	test_syslog_rotation();
+	ServiceManager *pcManager = ServiceManager::Get();
+	pcManager->Stop( LOGGER_SERVICE );
+	pcManager->Put();
+}
+
+/* Boot 2: boot 1's shutdown is in system.log, syslogserver's own last
+   lines and init's after it (written by init once syslogserver had
+   stopped) included */
+static void test_shutdown_logged()
+{
+	std::vector<std::string> cLines = split_lines( read_text( SYSTEM_LOG ) );
+	int nRequested = -1, nStopping = -1, nAllStopped = -1, nRebooting = -1, nSyslogLast = -1, nStarted = -1;
+	for( int i = 0; i < (int)cLines.size(); i++ )
+	{
+		const std::string &l = cLines[i];
+		if( l.find( " init[" ) != std::string::npos && l.find( "shutdown: reboot requested" ) != std::string::npos )
+			nRequested = i;
+		if( nRequested >= 0 && l.find( " syslogserver[" ) != std::string::npos && l.find( "the system is rebooting" ) != std::string::npos )
+			nStopping = i;
+		if( nRequested >= 0 && l.find( " syslogserver[" ) != std::string::npos && l.find( "notice: stopping:" ) != std::string::npos )
+			nSyslogLast = i;
+		if( nRequested >= 0 && l.find( "shutdown: every service has stopped" ) != std::string::npos )
+			nAllStopped = i;
+		if( nRequested >= 0 && l.find( " init[" ) != std::string::npos && l.find( "shutdown: rebooting" ) != std::string::npos )
+			nRebooting = i;
+		if( nRebooting >= 0 && nStarted < 0 && l.find( " syslogserver[" ) != std::string::npos && l.find( "notice: started (pid" ) != std::string::npos )
+			nStarted = i;
+	}
+	result( "shutdown-logged", nRequested >= 0 && nStopping > nRequested && nSyslogLast > nStopping && nAllStopped > nSyslogLast &&
+			nRebooting > nAllStopped && nStarted > nRebooting, "lines: requested %d, syslogserver told %d, its last %d, all stopped %d, "
+			"rebooting %d, started again %d", nRequested, nStopping, nSyslogLast, nAllStopped, nRebooting, nStarted );
+	result( "shutdown-logged-per-service", count_lines( read_text( "/var/log/services/syslogserver.log" ), "notice: stopping:" ) > 0,
+			"no \"stopping\" in services/syslogserver.log" );
+}
+
 /* init_test --stuck: the test-stuck service.  It tells init it is ready
    (with a port), then ignores M_SERVER_QUIT and SIGTERM, saying so, until
    init's SIGKILL. */
@@ -2100,6 +2723,7 @@ static bool boot_2()
 	std::string cWhy;
 	bool bUp = wait_all_up( g_cShipped, 60 * SEC, &cWhy );
 	result( "boot2-services-up", bUp, "%s", cWhy.c_str() );
+	test_shutdown_logged();
 	int nVolume = get_volume();
 	result( "reboot-mediaserver-volume-kept", nVolume == 37, "volume %d after the reboot (set to 37 before it)", nVolume );
 
@@ -2202,6 +2826,8 @@ int main( int argc, char **argv )
 		return stuck_service();
 	if( argc == 2 && strcmp( argv[1], "--legacy" ) == 0 )
 		return boot_3_legacy();
+	if( argc == 2 && strcmp( argv[1], "--logger" ) == 0 )
+		return logger_service();
 
 	g_cShipped = split( SHIPPED_ORDER );
 	int nBoot = boot_number();
@@ -2234,6 +2860,7 @@ int main( int argc, char **argv )
 		test_server_link_errors();
 		test_example_server();
 		test_example_standalone();
+		test_system_log();
 		test_event();
 		test_input_server();
 		test_voyeur();

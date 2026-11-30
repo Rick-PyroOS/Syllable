@@ -59,6 +59,7 @@ private:
 	void HandleRequest( os::Message *pcMessage );
 	void HandleWatch( os::Message *pcMessage );
 	void SetOption( os::Message *pcMessage, Service *pcService );
+	void HandleGetLog( os::Message *pcMessage );
 
 	/* Watchers (INIT_WATCH): AddFields() puts a service's fields in a
 	   message; Flush() sends what changed since the last Flush() */

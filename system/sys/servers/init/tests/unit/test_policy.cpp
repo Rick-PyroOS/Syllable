@@ -41,7 +41,7 @@ TEST( load_service_defaults )
 	CHECK_EQ( s->m_cRestartSetting, "on-failure" );
 	CHECK_EQ( s->m_cStop, "message" );
 	CHECK_EQ( s->m_cControl, "admin" );
-	CHECK_EQ( s->m_cLog, "inherit" );
+	CHECK_EQ( s->m_cLog, "syslog" );
 	CHECK_EQ( s->m_nReadyTimeout, 15 );
 	CHECK_EQ( s->m_nRestartDelay, 1 );
 	CHECK_EQ( s->m_nRestartLimit, 5 );

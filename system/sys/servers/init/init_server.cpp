@@ -8,10 +8,13 @@
  *
  *  Output goes to init's stdout, which the kernel copies to its debug log
  *  (the serial port under sb run).  Lines that start with "PYRO-INIT:" are
- *  for the boot test.
+ *  for the boot test.  Each is also a log record (tag "init"), and so is
+ *  every line the services write on their stdout and stderr pipes, which
+ *  init copies to its stdout as well ("tag[pid]: text"): initlog.h.
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <string.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -30,8 +33,10 @@
 #include <servers/libserver/protocol.h>
 #include <servers/libserver/config.h>
 #include <servers/libserver/server.h>
+#include <servers/libserver/log.h>
 
 #include "init_server.h"
+#include "initlog.h"
 #include "graph.h"
 #include "policy.h"
 #include "shutdown.h"
@@ -51,8 +56,17 @@ static const bigtime_t TICK = 100000;			/* 100 ms */
    build it on the host), so it has its own copy of the restart status */
 typedef char init_exit_restart_matches[ (int)INIT_EXIT_RESTART == (int)SERVER_EXIT_RESTART ? 1 : -1 ];
 
-#define LOG( ... ) do { printf( "init_server: " __VA_ARGS__ ); printf( "\n" ); fflush( stdout ); } while( 0 )
-#define MARK( ... ) do { printf( "PYRO-INIT: " __VA_ARGS__ ); printf( "\n" ); fflush( stdout ); } while( 0 )
+/* A line on init's stdout, kept as a log record too (InitLog::Own()) */
+static void init_log( int nLevel, const char *pzPrefix, const char *pzFormat, ... ) __attribute__ ((format (printf, 3, 4)));
+static void init_log( int nLevel, const char *pzPrefix, const char *pzFormat, ... )
+{
+	va_list hArgs;
+	va_start( hArgs, pzFormat );
+	InitLog::Get().Own( nLevel, pzPrefix, pzFormat, hArgs );
+	va_end( hArgs );
+}
+#define LOG( ... ) init_log( SYSLOG_INFO, "init_server: ", __VA_ARGS__ )
+#define MARK( ... ) init_log( SYSLOG_NOTICE, "PYRO-INIT: ", __VA_ARGS__ )
 
 /* Splits a command line on spaces; "double quotes" keep spaces in one argument */
 static std::vector<std::string> split_command( const std::string &cLine )
@@ -122,6 +136,17 @@ int InitServer::LoadServices()
 		else if( pcService->m_bEnabled )
 			SetState( pcService, INIT_STATE_WAITING );
 		m_cServices[pcService->m_cName] = pcService;
+	}
+	/* Everything wants the log server (syslogserver): it starts first and
+	   stops last, and nothing fails without it */
+	for( ServiceMap::iterator i = m_cServices.begin(); i != m_cServices.end(); ++i )
+	{
+		if( !i->second->m_bLogServer || !i->second->m_bEnabled )
+			continue;
+		for( ServiceMap::iterator j = m_cServices.begin(); j != m_cServices.end(); ++j )
+			if( !j->second->m_bLogServer && !init_contains( j->second->m_cWants, i->first ) &&
+				!init_contains( j->second->m_cRequires, i->first ) )
+				j->second->m_cWants.push_back( i->first );
 	}
 	ComputeOrder();
 	return m_cServices.size();
@@ -239,9 +264,18 @@ bool InitServer::Start( Service *pcService )
 		cArgv.push_back( const_cast<char *>( cArgs[i].c_str() ) );
 	cArgv.push_back( NULL );
 
+	/* log = syslog (the default; "inherit" is the same): stdout and stderr
+	   to pipes init reads (initlog.h).  none and file:PATH as before. */
+	InitLog::Pipes sPipes;
+	bool bPipes = pcService->m_cLog != "none" && pcService->m_cLog.compare( 0, 5, "file:" ) != 0 &&
+		InitLog::Get().MakePipes( &sPipes );
+	std::string cToken = pcService->m_bLogServer ? InitLog::Get().GetToken() : "";
+
 	pid_t nPid = fork();
 	if( nPid < 0 )
 	{
+		if( bPipes )
+			InitLog::Get().ClosePipes( &sPipes );
 		LOG( "can't fork for %s: %s", pcService->m_cName.c_str(), strerror( errno ) );
 		pcService->m_nNextStart = get_system_time() + 1000000;
 		return false;
@@ -251,10 +285,14 @@ bool InitServer::Start( Service *pcService )
 		/* The child.  Only async-signal-safe calls from here on. */
 		setenv( INIT_SERVICE_ENV, pcService->m_cName.c_str(), 1 );
 		setenv( "BOOTMODE", m_cBootMode.c_str(), 1 );
+		if( !cToken.empty() )
+			setenv( SYSLOG_INIT_TOKEN_ENV, cToken.c_str(), 1 );
 		int hNull = open( "/dev/null", O_RDWR );
 		if( hNull >= 0 )
 			dup2( hNull, 0 );
-		if( pcService->m_cLog == "none" && hNull >= 0 )
+		if( bPipes )
+			InitLog::ChildSide( &sPipes );
+		else if( pcService->m_cLog == "none" && hNull >= 0 )
 		{
 			dup2( hNull, 1 );
 			dup2( hNull, 2 );
@@ -289,6 +327,8 @@ bool InitServer::Start( Service *pcService )
 		_exit( 127 );
 	}
 
+	if( bPipes )
+		InitLog::Get().ParentSide( &sPipes, pcService->m_cName, nPid );
 	pcService->m_nPid = nPid;
 	pcService->m_hPort = -1;
 	pcService->m_cRestart = pcService->m_cRestartSetting;	/* INIT_SET_SERVICE_OPTION's applies from here */
@@ -315,6 +355,12 @@ void InitServer::MarkReady( Service *pcService, port_id hPort )
 	SetState( pcService, INIT_STATE_READY );
 	if( pcService->m_bDisplayServer )
 		RegisterEvent( pcService );
+	if( pcService->m_bLogServer && pcService->m_hPort >= 0 )
+	{
+		LOG( "%s is up (port %d): sending it the log records it hasn't got", pcService->m_cName.c_str(),
+			 (int)pcService->m_hPort );
+		InitLog::Get().ServerUp( pcService->m_hPort );
+	}
 	Evaluate();
 }
 
@@ -332,6 +378,10 @@ void InitServer::Stop( Service *pcService, const char *pzWhy )
 	StopDependents( pcService, ( pcService->m_cName + " is stopping" ).c_str() );
 
 	LOG( "stopping %s (%s)", pcService->m_cName.c_str(), pzWhy );
+	/* Records sent after its M_SERVER_QUIT would be lost: hold them (it gets
+	   them when it is back, or init writes them itself at power off) */
+	if( pcService->m_bLogServer )
+		InitLog::Get().ServerDown();
 	/* M_SERVER_QUIT (stop = message), else SIGTERM; then, if it hasn't
 	   gone, CheckTimers() escalates (init_stop_escalate()) */
 	bool bSent = false;
@@ -368,6 +418,8 @@ void InitServer::Exited( Service *pcService, int nStatus )
 	else
 		LOG( "%s was killed by signal %d", pcService->m_cName.c_str(), -nExit );
 
+	if( pcService->m_bLogServer )
+		InitLog::Get().ServerDown();
 	if( pcService->m_bDisplayServer )
 	{
 		/* New os::Applications must wait for the next appserver instead of
@@ -506,6 +558,7 @@ void InitServer::TimerTick( int nID )
 	Evaluate();
 	ShutdownTick();
 	Flush();
+	InitLog::Get().Tick();
 }
 
 /* ---------------------------------------------------------------------- */
@@ -682,6 +735,18 @@ void InitServer::HandleMessage( Message *pcMessage )
 		HandleSession( pcMessage );
 		return;
 	}
+	if( nCode == SYSLOG_ACK )
+	{
+		int64 nSeq = 0;
+		if( pcMessage->FindInt64( "seq", &nSeq ) == 0 )
+			InitLog::Get().Acked( nSeq );
+		return;
+	}
+	if( nCode == INIT_GET_LOG )
+	{
+		HandleGetLog( pcMessage );
+		return;
+	}
 	if( nCode == DR_CLOSE_WINDOWS )
 	{
 		SessionClosed( pcMessage );		/* the appserver's reply */
@@ -695,6 +760,30 @@ void InitServer::HandleMessage( Message *pcMessage )
 		return;
 	}
 	Looper::HandleMessage( pcMessage );
+}
+
+/* INIT_GET_LOG: the records init keeps (initlog.h) of one service (or
+   tag: "init" is init's own), or of every one ("name" "") */
+void InitServer::HandleGetLog( Message *pcMessage )
+{
+	Message cReply( INIT_GET_LOG );
+	std::string cName;
+	int64 nAfter = 0;
+	int32 nTail = 0, nMax = 0;
+	pcMessage->FindString( "name", &cName );
+	pcMessage->FindInt64( "after", &nAfter );
+	pcMessage->FindInt32( "tail", &nTail );
+	pcMessage->FindInt32( "max_bytes", &nMax );
+	Service *pcService = cName.empty() ? NULL : Find( cName );
+	if( !cName.empty() && pcService == NULL && !InitLog::Get().HasTag( cName ) )
+	{
+		Reply( pcMessage, &cReply, -ENOENT, "no service called " + cName );
+		return;
+	}
+	if( pcService != NULL )
+		cReply.AddString( "log", pcService->m_cLog );
+	InitLog::Get().FillReply( &cReply, cName, nAfter, nTail, nMax );
+	Reply( pcMessage, &cReply, 0 );
 }
 
 /* ---------------------------------------------------------------------- */
@@ -1254,17 +1343,18 @@ void InitServer::PowerOff()
 {
 	m_nShutdownPhase = SD_FINAL;
 	MARK( "shutdown: sync" );
+	MARK( "shutdown: %s", m_nShutdownAction == INIT_SHUTDOWN_REBOOT ? "rebooting" : "powering off" );
+	/* syslogserver has stopped (last): what it didn't get, into the files
+	   from here, so the whole shutdown is in the log */
+	int nWritten = InitLog::Get().WriteUnacked();
+	printf( "PYRO-INIT: shutdown: wrote %d log records to %s/system.log after syslogserver stopped\n", nWritten,
+			SYSLOG_DIR );
+	fflush( stdout );
 	sync();
 	if( m_nShutdownAction == INIT_SHUTDOWN_REBOOT )
-	{
-		MARK( "shutdown: rebooting" );
 		reboot();
-	}
 	else
-	{
-		MARK( "shutdown: powering off" );
 		apm_poweroff();
-	}
 	MARK( "shutdown: %s failed", init_shutdown_name( m_nShutdownAction ) );
 }
 
@@ -1301,6 +1391,7 @@ int main( int argc, char **argv )
 	signal( SIGHUP, SIG_IGN );
 	setenv( "BOOTMODE", cBootMode.c_str(), 1 );
 
+	InitLog::Get().Start();
 	MARK( "init_server %d, boot mode %s", (int)getpid(), cBootMode.c_str() );
 
 	InitServer *pcInit = NULL;

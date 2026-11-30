@@ -16,7 +16,7 @@ using namespace os;
 
 Service::Service()
 	: m_nReadyTimeout( 15 ), m_nRestartDelay( 1 ), m_nRestartLimit( 5 ), m_nRestartWindow( 60 ),
-	  m_nStopTimeout( 5 ), m_bEnabled( true ), m_bDisplayServer( false ), m_bProfile( false ), m_bOverride( false ),
+	  m_nStopTimeout( 5 ), m_bEnabled( true ), m_bDisplayServer( false ), m_bLogServer( false ), m_bProfile( false ), m_bOverride( false ),
 	  m_nState( INIT_STATE_STOPPED ), m_bWanted( false ), m_nPid( -1 ), m_hPort( -1 ),
 	  m_nRestarts( 0 ), m_nLastExit( 0 ), m_nStartedAt( 0 ), m_nNextStart( 0 ), m_nDeadline( 0 ),
 	  m_nCurrentDelay( 0 ), m_bKilled( false ), m_nStopStage( 0 ), m_bServerCore( false ), m_bRan( false ),
@@ -67,12 +67,13 @@ Service *init_load_service( const std::string &cName, const std::string &cPath, 
 	pcService->m_cRestart = pcService->m_cRestartSetting;
 	pcService->m_cStop = cConfig.GetString( "stop", "message" );
 	pcService->m_cControl = cConfig.GetString( "control", "admin" );
-	pcService->m_cLog = cConfig.GetString( "log", "inherit" );
+	pcService->m_cLog = cConfig.GetString( "log", "syslog" );
 	pcService->m_nReadyTimeout = cConfig.GetInt( "ready_timeout", 15 );
 	pcService->m_nRestartDelay = cConfig.GetInt( "restart_delay", 1 );
 	pcService->m_nStopTimeout = cConfig.GetInt( "stop_timeout", 5 );
 	pcService->m_bEnabled = cConfig.GetBool( "enabled", true );
 	pcService->m_bDisplayServer = cConfig.GetBool( "display_server", false );
+	pcService->m_bLogServer = cConfig.GetBool( "log_server", false );
 	pcService->m_bProfile = cConfig.GetBool( "profile", false );
 	std::string cLimit = cConfig.GetString( "restart_limit", "5/60" );
 	int nCount = 5, nWindow = 60;
