@@ -29,6 +29,7 @@
 #include <gui/bitmap.h>
 #include <util/array.h>
 #include <util/messagequeue.h>
+#include <util/messenger.h>
 
 #include "ddriver.h"
 #include "windowdecorator.h"
@@ -62,6 +63,16 @@ extern os::Locker*		g_pcWinListLock;
 extern SrvEvents*		g_pcEvents;
 
 void config_changed();
+
+/* DR_CLOSE_WINDOWS, for its thread (AppServer::CloseWindows()) */
+struct CloseRequest_s
+{
+	int nAction;				/* 0 log out, 1 power off, 2 reboot */
+	bigtime_t nTimeout;			/* how long the applications get */
+	int32 nCookie;				/* echoed in the reply */
+	bool bReply;				/* reply to cReturn when done, and never power off */
+	os::Messenger cReturn;
+};
 
 class AppServer
 {
