@@ -31,12 +31,18 @@ an `os::Application` that the appserver leaves alone when a user logs out.
 
 ## Its own parts
 
-- `example_protocol.h`: its messages (ECHO, COUNT, STATUS, SET). Clients
+- `example_protocol.h`: its messages (ECHO, COUNT, STATUS, SET, LOG). Clients
   talk to it through an `os::ServerLink` (libsyllable,
   `<util/serverlink.h>`), which finds it, times out instead of hanging,
   and follows it when init restarts it.
 - `Init()`, `SaveState()`: the ECHO count survives a restart in its state
   file.
+- LOG: a line in the system log with `os::ServerLog`
+  (`<servers/libserver/serverlog.h>`): `ServerLog::Log( SYSLOG_WARNING,
+  "...", ... )` sends it to syslogserver with its level, tag (the service
+  name) and extra fields, and falls back to stderr when syslogserver isn't
+  up. A plain `printf()` reaches the log too (init reads every service's
+  stdout and stderr), at info, and stderr at warning.
 - `example.service`: its init service file
   (`/system/config/services/example`).
 - `CMakeLists.txt`: `syllable_server( example_server SOURCES ... SERVICE
@@ -54,4 +60,4 @@ an `os::Application` that the appserver leaves alone when a user logs out.
 
 The init tests (`system/sys/servers/init/tests/image/init_test.cpp`)
 exercise it: ready, ping, QUIT and the state file, RESTART, the user
-config hooks, reloading the config, and `--standalone`.
+config hooks, reloading the config, `--standalone`, and ServerLog.

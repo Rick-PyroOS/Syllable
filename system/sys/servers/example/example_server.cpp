@@ -6,7 +6,9 @@
  *  ping, quit, restart, reloading and saving its config, a user's config.
  *  What is its own:
  *
- *  - a tiny protocol (example_protocol.h): ECHO, COUNT, STATUS, SET
+ *  - a tiny protocol (example_protocol.h): ECHO, COUNT, STATUS, SET, LOG
+ *  - a line in the system log with os::ServerLog (LOG; printf() and stderr
+ *    reach the log too, through init's pipes)
  *  - Init(): reads its state file (the ECHO count before a restart)
  *  - SaveState(): writes it, before it quits or restarts
  *  - ConfigLoaded(): M_SERVER_LOAD_DEFAULT_CONFIG read its config again
@@ -26,6 +28,7 @@
 #include <errno.h>
 #include <string>
 #include <servers/libserver/server.h>
+#include <servers/libserver/serverlog.h>
 
 #include "example_protocol.h"
 
@@ -125,6 +128,23 @@ public:
 					return;
 				}
 				GetConfig().Set( cKey, cValue );
+				break;
+			}
+			case EXAMPLE_LOG:
+			{
+				int32 nLevel = SYSLOG_INFO;
+				std::string cText, cField;
+				pcMessage->FindInt32( "level", &nLevel );
+				pcMessage->FindString( "text", &cText );
+				if( pcMessage->FindString( "field", &cField ) == 0 )
+				{
+					Message cFields;
+					cFields.AddString( "field", cField );
+					ServerLog::LogFields( nLevel, &cFields, "%s", cText.c_str() );
+				}
+				else
+					ServerLog::Log( nLevel, "%s", cText.c_str() );
+				cReply.AddString( "tag", ServerLog::GetTag() );
 				break;
 			}
 			default:

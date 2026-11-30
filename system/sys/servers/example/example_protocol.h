@@ -27,7 +27,11 @@ enum
 	EXAMPLE_STATUS,
 	/* "key", "value" (strings): sets them in the config (in memory; save
 	   it with M_SERVER_SAVE_DEFAULT_CONFIG) */
-	EXAMPLE_SET
+	EXAMPLE_SET,
+	/* "level" (int32, syslog's 0-7), "text", optional "field" (strings): a
+	   line in the system log through os::ServerLog (with "field" as an
+	   extra field).  Reply: "tag", the tag it went out with. */
+	EXAMPLE_LOG
 };
 
 #endif /* __F_EXAMPLE_SERVER_PROTOCOL_H__ */

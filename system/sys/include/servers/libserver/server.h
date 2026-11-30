@@ -44,7 +44,9 @@ bool server_handle_control( Message *pcMessage );
 class Server : public Looper, public ServerCore
 {
 public:
-	Server( const String &cName, int nPriority = NORMAL_PRIORITY );
+	/* nPortSize: how many messages the port holds (a server many programs
+	   send to without waiting, such as syslogserver, wants more) */
+	Server( const String &cName, int nPriority = NORMAL_PRIORITY, int nPortSize = DEFAULT_PORT_SIZE );
 	virtual ~Server();
 
 	/* The server's own messages.  ServerCore has had every message first

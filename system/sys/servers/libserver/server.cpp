@@ -11,6 +11,7 @@
 #include <atheos/threads.h>
 #include <util/messenger.h>
 #include <servers/libserver/server.h>
+#include <servers/libserver/serverlog.h>
 
 using namespace os;
 
@@ -78,6 +79,7 @@ bool os::server_main_args( const char *pzProgram, int argc, char **argv )
 int os::server_main( ServerCore *pcServer, Looper *pcLooper )
 {
 	std::string cName = pcServer->GetServerName();
+	ServerLog::SetTag( cName );		/* (under init, the service name wins) */
 	status_t nError;
 	try
 	{
@@ -131,8 +133,8 @@ int os::server_main( ServerCore *pcServer, Looper *pcLooper )
 
 /* ---------------------------------------------------------------------- */
 
-Server::Server( const String &cName, int nPriority )
-	: Looper( cName, nPriority ), ServerCore( cName.c_str() )
+Server::Server( const String &cName, int nPriority, int nPortSize )
+	: Looper( cName, nPriority, nPortSize ), ServerCore( cName.c_str() )
 {
 }
 
