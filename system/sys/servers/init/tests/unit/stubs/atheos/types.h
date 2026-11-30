@@ -1,6 +1,7 @@
 /*
  *  Host stand-in for <atheos/types.h>: only the types init's logic
- *  (service_state.h) uses, so the unit tests build with the host's own
+ *  (service_state.h), libserver's ServerCore and libsyllable's ServiceInfo
+ *  use, so the unit tests build with the host's own
  *  headers.  The real ones (system/sys/include/syllable) would shadow the
  *  host's libc headers (pthread.h, types.h).
  */
@@ -13,5 +14,6 @@ typedef int thread_id;
 typedef int proc_id;
 typedef int int32;
 typedef unsigned int uint32;
+typedef int status_t;
 
 #endif

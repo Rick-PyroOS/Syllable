@@ -1,6 +1,8 @@
-# Unit tests for init_server's logic (../../graph.cpp, ../../policy.cpp) and
-# libserver's ServerConfig, built with the host's compiler as C++98: a
-# project of its own, not part of the Syllable (cross) build.
+# Unit tests for init_server's logic (../../graph.cpp, ../../policy.cpp),
+# libserver's ServerConfig and ServerCore, and libsyllable's ServiceInfo
+# (init's protocol on both sides), built with the host's compiler as C++98:
+# a project of its own, not part of the Syllable (cross) build.  ServerCore
+# and ServiceInfo use os::Message: stubs/util/message.h stands in for it.
 #
 #   sb unit-test init                      (in the build container, GCC)
 #   cmake -S . -B /tmp/init-unit && cmake --build /tmp/init-unit \
@@ -14,11 +16,13 @@ set(INIT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 set(SYS_DIR ${INIT_DIR}/../..)
 
 add_executable(init_unit_tests
-  main.cpp test_config.cpp test_graph.cpp test_policy.cpp
+  main.cpp test_config.cpp test_graph.cpp test_policy.cpp test_servercore.cpp test_serviceinfo.cpp
   ${INIT_DIR}/graph.cpp ${INIT_DIR}/policy.cpp
-  ${SYS_DIR}/servers/libserver/config.cpp ${SYS_DIR}/servers/libserver/protocol.c)
-# stubs/ first: <atheos/types.h> and <syllable/messages.h> without the
-# Syllable header tree (its libc headers would shadow the host's)
+  ${SYS_DIR}/servers/libserver/config.cpp ${SYS_DIR}/servers/libserver/protocol.c
+  ${SYS_DIR}/servers/libserver/servercore.cpp ${SYS_DIR}/appserver/libsyllable/util/serviceinfo.cpp)
+# stubs/ first: <atheos/types.h>, <syllable/messages.h>, <util/message.h>
+# and <util/serviceinfo.h> without the Syllable header tree (its libc
+# headers would shadow the host's)
 target_include_directories(init_unit_tests PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/stubs ${SYS_DIR}/include ${INIT_DIR})
 set_target_properties(init_unit_tests PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)

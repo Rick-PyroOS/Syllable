@@ -27,6 +27,14 @@
  *  changes, which only happens if the input server's pipeline delivered the
  *  movement.  1 after 10 s without.
  *
+ *  init_test --event-probe <service>: monitors the os/Init/ServiceChanged
+ *  os::Event (an os::Application too), restarts the service and exits 0
+ *  once the event has said it stopped and is ready again (1 after 30 s).
+ *
+ *  init_test --app-probe: an ordinary application with a window, for the
+ *  logout test: it writes APP_PROBE_UP when it is up and APP_PROBE_QUIT
+ *  when the appserver asks it to quit.
+ *
  *  The tests change things (they stop, kill and restart services) and run
  *  in an order that leaves the system up between them: the appserver
  *  restart is last.
@@ -51,16 +59,26 @@
 #include <util/looper.h>
 #include <util/locker.h>
 #include <util/application.h>
+#include <util/event.h>
+#include <util/servicemanager.h>
+#include <util/serverlink.h>
 #include <gui/window.h>
 #include <gui/view.h>
+#include <appserver/protocol.h>
 #include <servers/libserver/protocol.h>
 #include <servers/libserver/server.h>
+#include <example_protocol.h>
 
 using namespace os;
 
 static const bigtime_t SEC = 1000000;
 static const char *SERVICE_CMD = "/system/programs/service";
 static const char *SELF = "/system/tests/init_test";
+static const char *EXAMPLE_SERVER = "/system/servers/example_server";
+static const char *EXAMPLE_CONFIG = "/system/config/example_server";
+static const char *EXAMPLE_STATE = "/tmp/example_server.state";
+static const char *APP_PROBE_UP = "/tmp/init_test_app_probe.up";
+static const char *APP_PROBE_QUIT = "/tmp/init_test_app_probe.quit";
 
 /* The services that ship in /system/config/services, in their start order */
 static const char *SHIPPED_ORDER = "appserver inputserver registrar mediaserver dlogin startup";
@@ -921,6 +939,8 @@ static void test_pipeline_watchdog()
 	result( "pipeline-kill-input-flows", input_flows(), "no input after the restart" );
 }
 
+static bool event_seen( const char *pzService );
+
 static void test_appserver_restart()
 {
 	Svc sStartup, sApp, s;
@@ -938,7 +958,22 @@ static void test_appserver_restart()
 	bigtime_t nStart = get_system_time();
 	int nError = simple_request( INIT_RESTART_SERVICE, "appserver" );
 	Svc sNew;
-	bool bAppBack = wait_for( "appserver", BackWithNewPid( sApp.m_nPid ), 30 * SEC, &sNew );
+	/* While the appserver is gone and coming back, init posts
+	   os/Init/ServiceChanged to no one: it must answer as quickly as ever */
+	bigtime_t nWorst = 0, nEnd = get_system_time() + 30 * SEC;
+	bool bAppBack = false;
+	while( !bAppBack && get_system_time() < nEnd )
+	{
+		bigtime_t nAsked = get_system_time();
+		Message cOrderReply;
+		bool bAnswered = simple_request( INIT_GET_ORDER, NULL, NULL, &cOrderReply ) == 0;
+		bigtime_t nTook = bAnswered ? get_system_time() - nAsked : 5 * SEC;
+		if( nTook > nWorst )
+			nWorst = nTook;
+		bAppBack = get_svc( "appserver", &sNew ) && BackWithNewPid( sApp.m_nPid ).Met( sNew );
+		if( !bAppBack )
+			snooze( 50000 );
+	}
 	std::vector<std::string> cOthers;
 	for( size_t i = 0; i < g_cShipped.size(); i++ )
 		cOthers.push_back( g_cShipped[i] );
@@ -963,13 +998,669 @@ static void test_appserver_restart()
 			bSawStops = true;
 	result( "appserver-restart-stops-dependents", bSawStops, "changes: %s", join( cChanges ).c_str() );
 	result( "appserver-restart-input-flows", input_flows(), "no input after the appserver restart" );
+	result( "event-appserver-restart-init-not-blocked", nWorst < SEC, "slowest answer %d ms", (int)( nWorst / 1000 ) );
+	/* init registered the event with the new appserver */
+	result( "event-after-appserver-restart", event_seen( "mediaserver" ), "no os/Init/ServiceChanged from the new appserver" );
 	pcWatcher->PostMessage( M_QUIT );
+}
+
+
+/* ---------------------------------------------------------------------- */
+/* os::ServiceManager (libsyllable): the client the service command and the */
+/* Services app share                                                      */
+
+static bool file_exists( const char *pzPath )
+{
+	struct stat sStat;
+	return stat( pzPath, &sStat ) == 0;
+}
+
+static std::string read_text( const char *pzPath )
+{
+	std::string cText;
+	FILE *hFile = fopen( pzPath, "r" );
+	if( hFile == NULL )
+		return "";
+	char zBuffer[512];
+	size_t nLen;
+	while( ( nLen = fread( zBuffer, 1, sizeof( zBuffer ), hFile ) ) > 0 )
+		cText.append( zBuffer, nLen );
+	fclose( hFile );
+	return cText;
+}
+
+static void write_text( const char *pzPath, const std::string &cText )
+{
+	FILE *hFile = fopen( pzPath, "w" );
+	if( hFile == NULL )
+		return;
+	fwrite( cText.data(), 1, cText.size(), hFile );
+	fclose( hFile );
+}
+
+static std::vector<std::string> names( const std::vector<ServiceInfo> &cList )
+{
+	std::vector<std::string> cNames;
+	for( size_t i = 0; i < cList.size(); i++ )
+		cNames.push_back( cList[i].m_cName );
+	return cNames;
+}
+
+/* The ServiceInfo state as init_test's Svc says it */
+static std::string describe( const ServiceInfo &s )
+{
+	Svc sSvc;
+	sSvc.m_cName = s.m_cName;
+	sSvc.m_nState = s.m_nState;
+	sSvc.m_nPid = s.m_nPid;
+	sSvc.m_nRestarts = s.m_nRestarts;
+	sSvc.m_nLastExit = s.m_nLastExit;
+	sSvc.m_cReason = s.m_cReason;
+	return describe( sSvc );
+}
+
+static void test_service_manager()
+{
+	ServiceManager *pcManager = ServiceManager::Get();
+	std::string cWhy;
+
+	std::vector<ServiceInfo> cList;
+	std::vector<Svc> cRaw;
+	int nError = pcManager->ListServices( &cList, &cWhy );
+	list_svcs( &cRaw );
+	std::vector<std::string> cRawNames;
+	for( size_t i = 0; i < cRaw.size(); i++ )
+		cRawNames.push_back( cRaw[i].m_cName );
+	result( "sm-list", nError == 0 && !cList.empty() && names( cList ) == cRawNames, "error %d (%s): %s, init says %s",
+			nError, cWhy.c_str(), join( names( cList ) ).c_str(), join( cRawNames ).c_str() );
+
+	std::vector<std::string> cOrder;
+	nError = pcManager->GetOrder( &cOrder, &cWhy );
+	result( "sm-order", nError == 0 && cOrder == cRawNames, "error %d: %s", nError, join( cOrder ).c_str() );
+
+	ServiceInfo cInfo;
+	nError = pcManager->GetService( "mediaserver", &cInfo, &cWhy );
+	result( "sm-get-service", nError == 0 && cInfo.m_cName == "mediaserver" && cInfo.m_nState == ServiceInfo::READY &&
+			cInfo.m_nPort >= 0 && !cInfo.m_cExec.empty() && cInfo.m_cFile == INIT_SERVICE_DIR "/mediaserver",
+			"error %d (%s): %s port %d exec %s file %s", nError, cWhy.c_str(), describe( cInfo ).c_str(), cInfo.m_nPort,
+			cInfo.m_cExec.c_str(), cInfo.m_cFile.c_str() );
+
+	nError = pcManager->GetService( "no-such-service", &cInfo, &cWhy );
+	result( "sm-get-unknown-enoent", nError == -ENOENT && cWhy == "no service called no-such-service", "error %d (%s)", nError, cWhy.c_str() );
+
+	nError = pcManager->Stop( "appserver", false, &cWhy );
+	result( "sm-stop-system-eperm", nError == -EPERM && !cWhy.empty(), "error %d (%s)", nError, cWhy.c_str() );
+	nError = pcManager->SetOption( "appserver", "enabled", "no", NULL, NULL, &cWhy );
+	result( "sm-option-system-eperm", nError == -EPERM, "error %d (%s)", nError, cWhy.c_str() );
+
+	/* options: checked before they are sent, and init's own checks */
+	nError = pcManager->SetOption( "mediaserver", "colour", "blue", NULL, NULL, &cWhy );
+	result( "sm-option-unknown-key", nError == -EINVAL, "error %d (%s)", nError, cWhy.c_str() );
+	nError = pcManager->SetOption( "mediaserver", "enabled", "maybe", NULL, NULL, &cWhy );
+	result( "sm-option-bad-enabled", nError == -EINVAL, "error %d (%s)", nError, cWhy.c_str() );
+	nError = pcManager->SetOption( "mediaserver", "restart", "sometimes", NULL, NULL, &cWhy );
+	result( "sm-option-bad-restart", nError == -EINVAL, "error %d (%s)", nError, cWhy.c_str() );
+
+	const char *pzOverride = INIT_SERVICE_LOCAL_DIR "/mediaserver";
+	bool bHadOverride = file_exists( pzOverride );
+	ServiceInfo cBefore;
+	pcManager->GetService( "mediaserver", &cBefore );
+	std::string cNote, cFile;
+	nError = pcManager->SetOption( "mediaserver", "restart", "on-failure", &cNote, &cFile, &cWhy );
+	pcManager->GetService( "mediaserver", &cInfo );
+	result( "sm-set-option", nError == 0 && cFile == pzOverride && !cNote.empty() && cInfo.m_cRestart == "on-failure" && cInfo.m_bOverride,
+			"error %d (%s), file %s, note %s, restart %s", nError, cWhy.c_str(), cFile.c_str(), cNote.c_str(), cInfo.m_cRestart.c_str() );
+	pcManager->SetOption( "mediaserver", "restart", cBefore.m_cRestart.empty() ? "always" : cBefore.m_cRestart );
+	if( !bHadOverride )
+		unlink( pzOverride );
+
+	/* a stop that would leave a dependent without what it requires */
+	pcManager->Start( "test-dependent" );
+	Svc sDep;
+	wait_for( "test-dependent", StateIs( INIT_STATE_READY ), 10 * SEC, &sDep );
+	std::vector<std::string> cDependents;
+	nError = pcManager->Stop( "mediaserver", false, &cWhy, &cDependents );
+	result( "sm-stop-busy-dependents", nError == -EBUSY && join( cDependents ) == "test-dependent", "error %d (%s), dependents %s",
+			nError, cWhy.c_str(), join( cDependents ).c_str() );
+	nError = pcManager->Stop( "test-dependent", false, &cWhy );
+	wait_for( "test-dependent", StateIs( INIT_STATE_STOPPED ), 10 * SEC, &sDep );
+	result( "sm-stop", nError == 0 && sDep.m_nState == INIT_STATE_STOPPED, "error %d (%s), %s", nError, cWhy.c_str(), describe( sDep ).c_str() );
+	pcManager->Put();
+}
+
+static void test_service_manager_watch()
+{
+	ServiceManager *pcManager = ServiceManager::Get();
+	WatchLooper *pcAll = new WatchLooper();
+	WatchLooper *pcMedia = new WatchLooper();
+	pcAll->Run();
+	pcMedia->Run();
+	std::string cWhy;
+	int nError = pcManager->Watch( pcAll, "", &cWhy );
+	int nError2 = pcManager->Watch( pcMedia, "mediaserver", &cWhy );
+	snooze( SEC );
+
+	std::vector<Svc> cList;
+	list_svcs( &cList );
+	bool bSnapshot = false;
+	std::vector<std::string> cSnapNames;
+	changes( pcAll->Take(), &bSnapshot, &cSnapNames );
+	/* (watching a second handler makes init send a snapshot again: the first
+	   may have two) */
+	std::vector<std::string> cUnique;
+	for( size_t i = 0; i < cSnapNames.size(); i++ )
+		if( !contains( cUnique, cSnapNames[i] ) )
+			cUnique.push_back( cSnapNames[i] );
+	result( "sm-watch-snapshot", nError == 0 && bSnapshot && cUnique.size() == cList.size(), "error %d (%s), snapshot %d with %d services, list %d",
+			nError, cWhy.c_str(), (int)bSnapshot, (int)cUnique.size(), (int)cList.size() );
+	bool bMediaSnap = false;
+	std::vector<std::string> cMediaSnap;
+	changes( pcMedia->Take(), &bMediaSnap, &cMediaSnap );
+	bool bOnlyMedia = !cMediaSnap.empty();
+	for( size_t i = 0; i < cMediaSnap.size(); i++ )
+		if( cMediaSnap[i] != "mediaserver" )
+			bOnlyMedia = false;
+	result( "sm-watch-one-service-snapshot", nError2 == 0 && bMediaSnap && bOnlyMedia, "error %d, snapshot %d: %s", nError2, (int)bMediaSnap,
+			join( cMediaSnap ).c_str() );
+
+	/* a change to it: both see it; the second sees nothing else */
+	Svc sBefore, s;
+	get_svc( "mediaserver", &sBefore );
+	pcManager->Restart( "mediaserver" );
+	wait_for( "mediaserver", BackWithNewPid( sBefore.m_nPid ), 45 * SEC, &s );
+	snooze( 500000 );
+	pcManager->Restart( "registrar" );
+	Svc sReg;
+	get_svc( "registrar", &sReg );
+	wait_for( "registrar", StateIs( INIT_STATE_READY ), 15 * SEC, &sReg );
+	snooze( 500000 );
+	std::vector<std::string> cAll = changes( pcAll->Take(), NULL, NULL );
+	std::vector<std::string> cMedia = changes( pcMedia->Take(), NULL, NULL );
+	bool bOthers = false;
+	for( size_t i = 0; i < cMedia.size(); i++ )
+		if( cMedia[i].compare( 0, 12, "mediaserver:" ) != 0 )
+			bOthers = true;
+	result( "sm-watch-changes", contains( cAll, "mediaserver:stopping" ) && contains( cAll, "mediaserver:ready" ) &&
+			contains( cAll, "registrar:ready" ), "all: %s", join( cAll ).c_str() );
+	result( "sm-watch-one-service-changes", contains( cMedia, "mediaserver:stopping" ) && contains( cMedia, "mediaserver:ready" ) && !bOthers,
+			"mediaserver's: %s", join( cMedia ).c_str() );
+
+	/* Unwatch: the handler hears no more, the other still does */
+	pcManager->Unwatch( pcMedia );
+	get_svc( "mediaserver", &sBefore );
+	pcManager->Restart( "mediaserver" );
+	wait_for( "mediaserver", BackWithNewPid( sBefore.m_nPid ), 45 * SEC, &s );
+	snooze( 500000 );
+	cAll = changes( pcAll->Take(), NULL, NULL );
+	cMedia = changes( pcMedia->Take(), NULL, NULL );
+	result( "sm-unwatch", cMedia.empty() && contains( cAll, "mediaserver:ready" ), "unwatched got: %s; the other: %s",
+			join( cMedia ).c_str(), join( cAll ).c_str() );
+	pcManager->Unwatch( pcAll );
+	pcAll->PostMessage( M_QUIT );
+	pcMedia->PostMessage( M_QUIT );
+	pcManager->Put();
+}
+
+/* ---------------------------------------------------------------------- */
+/* example_server (system/sys/servers/example) and os::ServerLink           */
+
+class ExampleLink : public ServerLink
+{
+public:
+	ExampleLink() : ServerLink( EXAMPLE_SERVER_NAME, EXAMPLE_SERVICE ), m_nReconnects( 0 ) {}
+	int Reconnects() { return m_nReconnects; }
+	using ServerLink::StartWatching;
+protected:
+	virtual void Reconnected() { m_nReconnects++; }
+private:
+	volatile int m_nReconnects;
+};
+
+/* EXAMPLE_STATUS's reply */
+struct ExampleStatus
+{
+	std::string m_cGreeting, m_cConfigPath, m_cLastHook, m_cUser, m_cHome;
+	int m_nCount, m_nLoads, m_nUid, m_nGid;
+	bool m_bStandalone, m_bUnderInit;
+	ExampleStatus() : m_nCount( -1 ), m_nLoads( -1 ), m_nUid( -2 ), m_nGid( -2 ), m_bStandalone( false ), m_bUnderInit( false ) {}
+};
+
+static int example_status( ServerLink *pcLink, ExampleStatus *psStatus )
+{
+	Message cReq( EXAMPLE_STATUS ), cReply;
+	int nError = pcLink->SendRequest( &cReq, &cReply );
+	int32 nValue;
+	cReply.FindString( "greeting", &psStatus->m_cGreeting );
+	cReply.FindString( "config_path", &psStatus->m_cConfigPath );
+	cReply.FindString( "last_hook", &psStatus->m_cLastHook );
+	cReply.FindString( "user", &psStatus->m_cUser );
+	cReply.FindString( "home", &psStatus->m_cHome );
+	if( cReply.FindInt32( "count", &nValue ) == 0 ) psStatus->m_nCount = nValue;
+	if( cReply.FindInt32( "config_loads", &nValue ) == 0 ) psStatus->m_nLoads = nValue;
+	if( cReply.FindInt32( "uid", &nValue ) == 0 ) psStatus->m_nUid = nValue;
+	if( cReply.FindInt32( "gid", &nValue ) == 0 ) psStatus->m_nGid = nValue;
+	cReply.FindBool( "standalone", &psStatus->m_bStandalone );
+	cReply.FindBool( "under_init", &psStatus->m_bUnderInit );
+	return nError;
+}
+
+static int example_echo( ServerLink *pcLink, const char *pzText, std::string *pcText, std::string *pcGreeting, std::string *pcWhy = NULL )
+{
+	Message cReq( EXAMPLE_ECHO ), cReply;
+	cReq.AddString( "text", pzText );
+	int nError = pcLink->SendRequest( &cReq, &cReply, pcWhy );
+	cReply.FindString( "text", pcText );
+	cReply.FindString( "greeting", pcGreeting );
+	return nError;
+}
+
+/* A request with only a code; its reply's code in *pnCode */
+static int example_simple( ServerLink *pcLink, int nCode, int *pnCode = NULL )
+{
+	Message cReq( nCode ), cReply;
+	int nError = pcLink->SendRequest( &cReq, &cReply );
+	if( pnCode != NULL )
+		*pnCode = cReply.GetCode();
+	return nError;
+}
+
+static void test_server_link_errors()
+{
+	std::string cWhy;
+	/* nothing at all */
+	ServerLink cNone( "no_such_server" );
+	cNone.SetTimeouts( 0, SEC );
+	Message cPing( M_SERVER_PING ), cReply;
+	bigtime_t nStart = get_system_time();
+	int nError = cNone.SendRequest( &cPing, &cReply, &cWhy );
+	result( "link-no-server", nError == -ENOENT && cWhy.find( "isn't running" ) != std::string::npos && get_system_time() - nStart < SEC,
+			"error %d (%s)", nError, cWhy.c_str() );
+
+	/* a port that nobody reads: the request times out, it doesn't hang */
+	port_id hDeaf = create_port( "l:init_test_deaf", DEFAULT_PORT_SIZE );
+	make_port_public( hDeaf );		/* find_port() finds only public ports */
+	ServerLink cDeaf( "init_test_deaf" );
+	cDeaf.SetTimeouts( 0, SEC );
+	nStart = get_system_time();
+	nError = cDeaf.SendRequest( &cPing, &cReply, &cWhy );
+	bigtime_t nTook = get_system_time() - nStart;
+	result( "link-request-timeout", nError == -ETIMEDOUT && nTook >= 900000 && nTook < 3 * SEC, "error %d (%s) after %d ms",
+			nError, cWhy.c_str(), (int)( nTook / 1000 ) );
+	/* and one whose server goes while the request waits */
+	delete_port( hDeaf );
+	nError = cDeaf.SendRequest( &cPing, &cReply, &cWhy );
+	result( "link-server-gone", nError == -ENOENT, "error %d (%s)", nError, cWhy.c_str() );
+
+	/* init says why: failed (test-crash, after the restart limit), stopped */
+	ServerLink cFailed( "test_crash_server", "test-crash" );
+	cFailed.SetTimeouts( 2 * SEC, SEC );
+	nError = cFailed.Connect( &cWhy );
+	result( "link-service-failed", nError == -ECONNREFUSED && cWhy.find( "failed" ) != std::string::npos, "error %d (%s)", nError, cWhy.c_str() );
+	ServerLink cStopped( EXAMPLE_SERVER_NAME, EXAMPLE_SERVICE );
+	cStopped.SetTimeouts( 2 * SEC, SEC );
+	nStart = get_system_time();
+	nError = cStopped.Connect( &cWhy );
+	result( "link-service-stopped", nError == -ECONNREFUSED && cWhy.find( "stopped" ) != std::string::npos && get_system_time() - nStart < SEC,
+			"error %d (%s)", nError, cWhy.c_str() );
+	ServerLink cUnknown( "no_such_server", "no-such-service" );
+	nError = cUnknown.Connect( &cWhy );
+	result( "link-service-unknown", nError == -ENOENT && cWhy.find( "no service called" ) != std::string::npos, "error %d (%s)", nError, cWhy.c_str() );
+}
+
+static void test_example_server()
+{
+	ServiceManager *pcManager = ServiceManager::Get();
+	std::string cWhy;
+	unlink( EXAMPLE_STATE );
+	unlink( EXAMPLE_CONFIG );
+
+	/* Start it, and connect while it starts: the link waits */
+	int nError = pcManager->Start( EXAMPLE_SERVICE, &cWhy );
+	ExampleLink cLink;
+	cLink.SetTimeouts( 10 * SEC, 5 * SEC );
+	int nConnect = cLink.Connect( &cWhy );
+	Svc s;
+	bool bReady = wait_for( EXAMPLE_SERVICE, StateIs( INIT_STATE_READY ), 10 * SEC, &s );
+	result( "example-ready", nError == 0 && bReady && s.m_nPort >= 0, "error %d (%s); %s port %d", nError, cWhy.c_str(), describe( s ).c_str(), s.m_nPort );
+	result( "link-waits-while-starting", nConnect == 0 && cLink.GetPort() == s.m_nPort, "connect %d (%s), port %d, init says %d",
+			nConnect, cWhy.c_str(), (int)cLink.GetPort(), s.m_nPort );
+
+	int nCode = 0;
+	nError = example_simple( &cLink, M_SERVER_PING, &nCode );
+	result( "example-ping", nError == 0 && nCode == M_SERVER_PING, "error %d, reply %d", nError, nCode );
+
+	std::string cText, cGreeting;
+	nError = example_echo( &cLink, "one", &cText, &cGreeting, &cWhy );
+	example_echo( &cLink, "two", &cText, &cGreeting );
+	example_echo( &cLink, "three", &cText, &cGreeting );
+	result( "example-echo", nError == 0 && cText == "three" && cGreeting == "hello", "error %d (%s), text %s, greeting %s",
+			nError, cWhy.c_str(), cText.c_str(), cGreeting.c_str() );
+	ExampleStatus sStatus;
+	nError = example_status( &cLink, &sStatus );
+	result( "example-status", nError == 0 && sStatus.m_nCount == 3 && sStatus.m_bUnderInit && !sStatus.m_bStandalone &&
+			sStatus.m_cConfigPath == EXAMPLE_CONFIG && sStatus.m_nLoads == 1,
+			"error %d, count %d, under init %d, standalone %d, config %s, loads %d", nError, sStatus.m_nCount, (int)sStatus.m_bUnderInit,
+			(int)sStatus.m_bStandalone, sStatus.m_cConfigPath.c_str(), sStatus.m_nLoads );
+
+	/* the user config hooks get the user's fields */
+	Message cLoad( M_SERVER_LOAD_USER_CONFIG ), cReply;
+	cLoad.AddInt32( "uid", 1000 );
+	cLoad.AddInt32( "gid", 100 );
+	cLoad.AddString( "user", "tester" );
+	cLoad.AddString( "home", "/home/tester" );
+	nError = cLink.SendRequest( &cLoad, &cReply, &cWhy );
+	ExampleStatus sAfterLoad;
+	example_status( &cLink, &sAfterLoad );
+	result( "example-load-user-config", nError == 0 && sAfterLoad.m_cLastHook == "load" && sAfterLoad.m_cUser == "tester" &&
+			sAfterLoad.m_cHome == "/home/tester" && sAfterLoad.m_nUid == 1000 && sAfterLoad.m_nGid == 100,
+			"error %d (%s), hook %s, user %s, home %s, uid %d, gid %d", nError, cWhy.c_str(), sAfterLoad.m_cLastHook.c_str(),
+			sAfterLoad.m_cUser.c_str(), sAfterLoad.m_cHome.c_str(), sAfterLoad.m_nUid, sAfterLoad.m_nGid );
+	Message cSave( M_SERVER_SAVE_USER_CONFIG );
+	cSave.AddInt32( "uid", 1001 );
+	cSave.AddInt32( "gid", 101 );
+	cSave.AddString( "user", "other" );
+	cSave.AddString( "home", "/home/other" );
+	nError = cLink.SendRequest( &cSave, &cReply, &cWhy );
+	ExampleStatus sAfterSave;
+	example_status( &cLink, &sAfterSave );
+	result( "example-save-user-config", nError == 0 && sAfterSave.m_cLastHook == "save" && sAfterSave.m_cUser == "other" &&
+			sAfterSave.m_cHome == "/home/other" && sAfterSave.m_nUid == 1001 && sAfterSave.m_nGid == 101,
+			"error %d (%s), hook %s, user %s", nError, cWhy.c_str(), sAfterSave.m_cLastHook.c_str(), sAfterSave.m_cUser.c_str() );
+	Message cNoUser( M_SERVER_LOAD_USER_CONFIG );
+	nError = cLink.SendRequest( &cNoUser, &cReply, &cWhy );
+	result( "example-user-config-needs-user", nError == -EINVAL, "error %d (%s)", nError, cWhy.c_str() );
+
+	/* the default config: read again, saved */
+	write_text( EXAMPLE_CONFIG, "# init_test\ngreeting = bonjour\n" );
+	nError = example_simple( &cLink, M_SERVER_LOAD_DEFAULT_CONFIG );
+	example_echo( &cLink, "four", &cText, &cGreeting );
+	ExampleStatus sReloaded;
+	example_status( &cLink, &sReloaded );
+	result( "example-reload-default-config", nError == 0 && cGreeting == "bonjour" && sReloaded.m_nLoads == 2,
+			"error %d, greeting %s, loads %d", nError, cGreeting.c_str(), sReloaded.m_nLoads );
+	Message cSet( EXAMPLE_SET );
+	cSet.AddString( "key", "saved_by" );
+	cSet.AddString( "value", "init_test" );
+	cLink.SendRequest( &cSet, &cReply );
+	nError = example_simple( &cLink, M_SERVER_SAVE_DEFAULT_CONFIG );
+	std::string cSaved = read_text( EXAMPLE_CONFIG );
+	result( "example-save-default-config", nError == 0 && cSaved.find( "saved_by = init_test" ) != std::string::npos &&
+			cSaved.find( "greeting = bonjour" ) != std::string::npos, "error %d, %s: \"%s\"", nError, EXAMPLE_CONFIG, cSaved.c_str() );
+
+	/* M_SERVER_RESTART: SaveState, exit 75, init starts it at once; the
+	   count comes back from the state file; the link follows it */
+	cLink.StartWatching();
+	Svc sBefore;
+	get_svc( EXAMPLE_SERVICE, &sBefore );
+	port_id hOldPort = cLink.GetPort();
+	nError = example_simple( &cLink, M_SERVER_RESTART );
+	bool bBack = wait_for( EXAMPLE_SERVICE, BackWithNewPid( sBefore.m_nPid ), 15 * SEC, &s );
+	result( "example-restart-comes-back", nError == 0 && bBack && s.m_nRestarts == sBefore.m_nRestarts + 1, "error %d; before %s; now %s",
+			nError, describe( sBefore ).c_str(), describe( s ).c_str() );
+	if( s.m_nLastExit == -SIGKILL )
+		skip( "example-restart-exit-75", "init didn't get the exit status: waitpid() didn't report the exit" );
+	else
+		result( "example-restart-exit-75", s.m_nLastExit == SERVER_EXIT_RESTART, "last exit %d", s.m_nLastExit );
+	bigtime_t nEnd = get_system_time() + 5 * SEC;
+	while( cLink.Reconnects() == 0 && get_system_time() < nEnd )
+		snooze( 100000 );
+	result( "link-reconnected-hook", cLink.Reconnects() == 1 && cLink.GetPort() != hOldPort && cLink.GetPort() == s.m_nPort,
+			"reconnects %d, port %d -> %d (init says %d)", cLink.Reconnects(), (int)hOldPort, (int)cLink.GetPort(), s.m_nPort );
+	ExampleStatus sRestarted;
+	nError = example_status( &cLink, &sRestarted );
+	result( "example-restart-keeps-state", nError == 0 && sRestarted.m_nCount == 4, "error %d, count %d (state file: \"%s\")", nError,
+			sRestarted.m_nCount, read_text( EXAMPLE_STATE ).c_str() );
+
+	/* a link that doesn't watch finds it again when a request fails */
+	ExampleLink cLazy;
+	example_simple( &cLazy, M_SERVER_PING );
+	get_svc( EXAMPLE_SERVICE, &sBefore );
+	pcManager->Restart( EXAMPLE_SERVICE );
+	wait_for( EXAMPLE_SERVICE, BackWithNewPid( sBefore.m_nPid ), 15 * SEC, &s );
+	nError = example_simple( &cLazy, M_SERVER_PING, &nCode );
+	result( "link-reconnects-on-request", nError == 0 && nCode == M_SERVER_PING && cLazy.Reconnects() == 1, "error %d, reply %d, reconnects %d",
+			nError, nCode, cLazy.Reconnects() );
+
+	/* Stop (init sends M_SERVER_QUIT): SaveState, exit 0 */
+	unlink( EXAMPLE_STATE );
+	nError = pcManager->Stop( EXAMPLE_SERVICE, false, &cWhy );
+	bool bStopped = wait_for( EXAMPLE_SERVICE, StateIs( INIT_STATE_STOPPED ), 10 * SEC, &s );
+	result( "example-quit-exits-0", nError == 0 && bStopped && s.m_nLastExit == 0 && s.m_nPid < 0, "error %d (%s); %s", nError, cWhy.c_str(),
+			describe( s ).c_str() );
+	std::string cState = read_text( EXAMPLE_STATE );
+	result( "example-quit-saves-state", cState.compare( 0, 6, "count " ) == 0, "%s: \"%s\"", EXAMPLE_STATE, cState.c_str() );
+	unlink( EXAMPLE_CONFIG );
+	pcManager->Put();
+}
+
+/* example_server --standalone --config FILE: no init at all */
+static void test_example_standalone()
+{
+	const char *pzConfig = "/tmp/example_standalone.cfg";
+	const char *pzState = "/tmp/example_standalone.state";
+	write_text( pzConfig, "greeting = standalone\nstate_file = /tmp/example_standalone.state\n" );
+	unlink( pzState );
+	Svc sBefore;
+	get_svc( EXAMPLE_SERVICE, &sBefore );
+
+	result( "example-bad-option-exits-2", run( std::string( EXAMPLE_SERVER ) + " --bogus" ) == 2, "didn't exit 2" );
+
+	pid_t nPid = fork();
+	if( nPid == 0 )
+	{
+		execl( EXAMPLE_SERVER, EXAMPLE_SERVER, "--standalone", "--config", pzConfig, (char *)NULL );
+		_exit( 127 );
+	}
+	ServerLink cLink( EXAMPLE_SERVER_NAME );		/* no service: init isn't asked */
+	cLink.SetTimeouts( 5 * SEC, 5 * SEC );
+	std::string cWhy;
+	int nConnect = cLink.Connect( &cWhy );
+	ExampleStatus sStatus;
+	int nError = example_status( &cLink, &sStatus );
+	result( "example-standalone-runs", nPid > 0 && nConnect == 0 && nError == 0 && sStatus.m_bStandalone && !sStatus.m_bUnderInit &&
+			sStatus.m_cGreeting == "standalone" && sStatus.m_cConfigPath == pzConfig,
+			"pid %d, connect %d (%s), status %d, standalone %d, under init %d, greeting %s, config %s", (int)nPid, nConnect, cWhy.c_str(),
+			nError, (int)sStatus.m_bStandalone, (int)sStatus.m_bUnderInit, sStatus.m_cGreeting.c_str(), sStatus.m_cConfigPath.c_str() );
+	Svc s;
+	get_svc( EXAMPLE_SERVICE, &s );
+	result( "example-standalone-init-not-told", s.m_nState == INIT_STATE_STOPPED && s.m_nPid < 0, "%s", describe( s ).c_str() );
+
+	/* a restart request just quits it (nobody would start it again) */
+	example_simple( &cLink, M_SERVER_RESTART );
+	int nStatus = -1;
+	pid_t nWaited = 0;
+	bigtime_t nEnd = get_system_time() + 10 * SEC;
+	while( nWaited == 0 && get_system_time() < nEnd )
+	{
+		nWaited = waitpid( nPid, &nStatus, WNOHANG );
+		if( nWaited == 0 )
+			snooze( 100000 );
+	}
+	bool bExited0 = nWaited == nPid && WIFEXITED( nStatus ) && WEXITSTATUS( nStatus ) == 0;
+	if( nWaited == nPid )
+		result( "example-standalone-restart-quits", bExited0, "wait status 0x%x", nStatus );
+	else
+	{
+		/* waitpid() can miss a child's exit on this kernel: then the port */
+		bool bGone = find_port( EXAMPLE_SERVER_PORT ) < 0;
+		if( bGone )
+			skip( "example-standalone-restart-quits", "waitpid() didn't report the exit; the server's port is gone" );
+		else
+			result( "example-standalone-restart-quits", false, "still running after 10 s" );
+		if( !bGone )
+			kill( nPid, SIGKILL );
+	}
+	std::string cState = read_text( pzState );
+	result( "example-standalone-saves-state", cState.compare( 0, 6, "count " ) == 0, "%s: \"%s\"", pzState, cState.c_str() );
+	unlink( pzConfig );
+	unlink( pzState );
+}
+
+/* ---------------------------------------------------------------------- */
+/* os/Init/ServiceChanged                                                  */
+
+class EventLooper : public Looper
+{
+public:
+	EventLooper( const std::string &cService ) : Looper( "init_test_event" ), m_cService( cService ), m_bStopping( false ), m_bReady( false ), m_nEvents( 0 ) {}
+	virtual bool OkToQuit() { return true; }
+	virtual void HandleMessage( Message *pcMessage )
+	{
+		bool bRegistered = false;
+		if( pcMessage->FindBool( "event_registered", &bRegistered ) == 0 || pcMessage->FindBool( "event_unregistered", &bRegistered ) == 0 )
+			return;		/* the monitor's notes about the event itself */
+		m_nEvents++;
+		ServiceInfo cInfo;
+		for( int i = 0; cInfo.FromMessage( *pcMessage, i ); i++ )
+		{
+			if( cInfo.m_cName != m_cService )
+				continue;
+			if( cInfo.m_nState == ServiceInfo::STOPPING )
+				m_bStopping = true;
+			if( cInfo.m_nState == ServiceInfo::READY && m_bStopping )
+				m_bReady = true;
+		}
+	}
+	std::string m_cService;
+	volatile bool m_bStopping, m_bReady;
+	volatile int m_nEvents;
+};
+
+static int event_probe( const char *pzService )
+{
+	Application *pcApp = new Application( "application/x-vnd.pyro-init-test-event-probe" );
+	(void)pcApp;
+	EventLooper *pcLooper = new EventLooper( pzService );
+	pcLooper->Run();
+	Event cEvent;
+	cEvent.SetToRemote( "os/Init/ServiceChanged", -1 );
+	status_t nError = cEvent.SetMonitorEnabled( true, pcLooper, 1 );
+	snooze( 500000 );
+	Message cReq( INIT_RESTART_SERVICE ), cReply;
+	cReq.AddString( "name", pzService );
+	request( &cReq, &cReply );
+	bigtime_t nEnd = get_system_time() + 30 * SEC;
+	while( !pcLooper->m_bReady && get_system_time() < nEnd )
+		snooze( 100000 );
+	note( "event probe %s: monitor %d, %d events, stopping %d, ready %d", pzService, (int)nError, (int)pcLooper->m_nEvents,
+		  (int)pcLooper->m_bStopping, (int)pcLooper->m_bReady );
+	_exit( pcLooper->m_bReady ? 0 : 1 );
+	return 1;
+}
+
+static bool event_seen( const char *pzService )
+{
+	char zCommand[128];
+	snprintf( zCommand, sizeof( zCommand ), "%s --event-probe %s", SELF, pzService );
+	int nStatus = system( zCommand );
+	return nStatus >= 0 && WIFEXITED( nStatus ) && WEXITSTATUS( nStatus ) == 0;
+}
+
+static void test_event()
+{
+	result( "event-service-changed", event_seen( "mediaserver" ), "no os/Init/ServiceChanged with the mediaserver stopping and ready again" );
+}
+
+/* ---------------------------------------------------------------------- */
+/* os::GuiServer and logging out                                           */
+
+class ProbeApp : public Application
+{
+public:
+	ProbeApp() : Application( "application/x-vnd.pyro-init-test-app-probe" ) {}
+	virtual bool OkToQuit()
+	{
+		write_text( APP_PROBE_QUIT, "quit\n" );
+		return true;
+	}
+};
+
+static int app_probe()
+{
+	ProbeApp *pcApp = new ProbeApp();
+	Window *pcWindow = new Window( Rect( 200, 200, 299, 259 ), "init_test_app_probe", "init_test app probe" );
+	pcWindow->AddChild( new View( Rect( 0, 0, 99, 59 ), "probe" ) );
+	pcWindow->Show();
+	write_text( APP_PROBE_UP, "up\n" );
+	pcApp->Run();
+	return 0;
+}
+
+/* A thread of the process with pid nPid called pzName, quietly */
+static bool has_thread( int nPid, const char *pzName )
+{
+	return find_thread( nPid, pzName, false ) >= 0;
+}
+
+static void test_gui_server_logout()
+{
+	ServiceManager *pcManager = ServiceManager::Get();
+	std::string cWhy;
+	int nError = pcManager->Start( "test-gui-server", &cWhy );
+	Svc sGui;
+	bool bReady = wait_for( "test-gui-server", StateIs( INIT_STATE_READY ), 15 * SEC, &sGui );
+	ServerLink cGui( "test_gui_server", "test-gui-server" );
+	int nCode = 0;
+	int nPing = example_simple( &cGui, M_SERVER_PING, &nCode );
+	result( "gui-server-ready", nError == 0 && bReady && nPing == 0 && nCode == M_SERVER_PING, "error %d (%s), %s, ping %d",
+			nError, cWhy.c_str(), describe( sGui ).c_str(), nPing );
+
+	/* an ordinary application, to see that the logout closes the rest */
+	unlink( APP_PROBE_UP );
+	unlink( APP_PROBE_QUIT );
+	pid_t nProbe = fork();
+	if( nProbe == 0 )
+	{
+		execl( SELF, SELF, "--app-probe", (char *)NULL );
+		_exit( 127 );
+	}
+	bigtime_t nEnd = get_system_time() + 10 * SEC;
+	while( !file_exists( APP_PROBE_UP ) && get_system_time() < nEnd )
+		snooze( 100000 );
+
+	Svc sApp, sInput;
+	get_svc( "appserver", &sApp );
+	get_svc( "inputserver", &sInput );
+	Message cClose( DR_CLOSE_WINDOWS );
+	cClose.AddInt32( "action", 0 );		/* log out (1: power off, 2: reboot) */
+	nError = Messenger( sApp.m_nPort ).SendMessage( &cClose );
+	snooze( 5 * SEC );
+
+	result( "logout-closes-applications", file_exists( APP_PROBE_UP ) && file_exists( APP_PROBE_QUIT ), "probe up %d, asked to quit %d",
+			(int)file_exists( APP_PROBE_UP ), (int)file_exists( APP_PROBE_QUIT ) );
+	Svc sGuiAfter, sInputAfter;
+	get_svc( "test-gui-server", &sGuiAfter );
+	get_svc( "inputserver", &sInputAfter );
+	nPing = example_simple( &cGui, M_SERVER_PING, &nCode );
+	result( "logout-gui-server-survives", nError == 0 && sGuiAfter.m_nState == INIT_STATE_READY && sGuiAfter.m_nPid == sGui.m_nPid && nPing == 0,
+			"send %d; before %s; now %s; ping %d", nError, describe( sGui ).c_str(), describe( sGuiAfter ).c_str(), nPing );
+	result( "logout-inputserver-survives", sInputAfter.m_nPid == sInput.m_nPid && sInputAfter.m_nState == INIT_STATE_READY && ping_input_server(),
+			"before %s; now %s", describe( sInput ).c_str(), describe( sInputAfter ).c_str() );
+	/* The appserver's close thread waits until every application it asked
+	   has gone: one that refuses (a server before APP_SERVER counted) keeps
+	   it going for ever */
+	result( "logout-close-thread-ends", !has_thread( sApp.m_nPid, "close_thread" ), "the appserver's close_thread is still running" );
+	if( file_exists( APP_PROBE_UP ) && !file_exists( APP_PROBE_QUIT ) )
+		kill( nProbe, SIGKILL );
+	unlink( APP_PROBE_UP );
+	unlink( APP_PROBE_QUIT );
+
+	/* still a server: M_SERVER_QUIT ends it */
+	nError = pcManager->Stop( "test-gui-server", false, &cWhy );
+	bool bStopped = wait_for( "test-gui-server", StateIs( INIT_STATE_STOPPED ), 10 * SEC, &sGuiAfter );
+	result( "gui-server-quit", nError == 0 && bStopped && sGuiAfter.m_nLastExit == 0, "error %d (%s); %s", nError, cWhy.c_str(),
+			describe( sGuiAfter ).c_str() );
+	pcManager->Put();
 }
 
 int main( int argc, char **argv )
 {
 	if( argc == 3 && strcmp( argv[1], "--mouse-moves" ) == 0 )
 		return mouse_probe( argv[2] );
+	if( argc == 3 && strcmp( argv[1], "--event-probe" ) == 0 )
+		return event_probe( argv[2] );
+	if( argc == 2 && strcmp( argv[1], "--app-probe" ) == 0 )
+		return app_probe();
 
 	g_cShipped = split( SHIPPED_ORDER );
 	printf( "PYRO-TEST: start (pid %d)\n", (int)getpid() );
@@ -989,10 +1680,17 @@ int main( int argc, char **argv )
 		test_dependents();
 		test_kill_restart();
 		test_restart_limit();
+		test_service_manager();
+		test_service_manager_watch();
+		test_server_link_errors();
+		test_example_server();
+		test_example_standalone();
+		test_event();
 		test_input_server();
 		test_voyeur();
 		test_input_server_restart();
 		test_pipeline_watchdog();
+		test_gui_server_logout();
 		test_appserver_restart();
 	}
 	printf( "PYRO-TEST: done %d passed %d failed %d skipped\n", g_nPassed, g_nFailed, g_nSkipped );

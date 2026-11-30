@@ -8,9 +8,10 @@ syllable_program(init_server SOURCES init_server.cpp graph.cpp policy.cpp
   LIBS libserver libsyllable INSTALL system/servers)
 target_include_directories(init_server PRIVATE ${SYLLABLE_SOURCE_DIR}/system/sys/include)
 
-# service: list, start, stop and restart services from a shell
+# service: list, start, stop and restart services from a shell (a client of
+# init through os::ServiceManager, libsyllable)
 syllable_program(service SOURCES service.cpp
-  LIBS libserver libsyllable INSTALL system/programs)
+  LIBS libsyllable INSTALL system/programs)
 target_include_directories(service PRIVATE ${SYLLABLE_SOURCE_DIR}/system/sys/include)
 
 # The service files (one per service, "key = value")
@@ -19,7 +20,18 @@ install(FILES ${_services} DESTINATION system/config/services)
 install(DIRECTORY DESTINATION system/config/services/local)
 
 # init_test: the in-image integration tests (tests/image).  Built with the
-# tree but not installed: sb init-test copies it, with the test services in
-# tests/image/overlay, into a copy of the image for one test boot.
+# tree but never installed: it, the test services in tests/image/overlay and
+# the test servers (test_gui_server here, example_server in ../example) go
+# into the test overlay (the test-overlay target), which sb init-test copies
+# into a copy of the image for one test boot.
 syllable_program(init_test SOURCES tests/image/init_test.cpp LIBS libserver libsyllable)
-target_include_directories(init_test PRIVATE ${SYLLABLE_SOURCE_DIR}/system/sys/include)
+target_include_directories(init_test PRIVATE ${SYLLABLE_SOURCE_DIR}/system/sys/include
+  ${SYLLABLE_SOURCE_DIR}/system/sys/servers/example)
+syllable_test_overlay(system/tests/init_test TARGET init_test)
+file(GLOB _test_services ${CMAKE_CURRENT_SOURCE_DIR}/tests/image/overlay/system/config/services/*)
+foreach(f ${_test_services})
+  get_filename_component(n ${f} NAME)
+  syllable_test_overlay(system/config/services/${n} FILE ${f})
+endforeach()
+syllable_server(test_gui_server SOURCES tests/image/test_gui_server.cpp
+  SERVICE tests/image/test-gui-server.service TEST_ONLY)
