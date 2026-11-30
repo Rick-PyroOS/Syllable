@@ -17,6 +17,8 @@
 #include <util/messenger.h>
 #include <util/invoker.h>
 
+#include <servers/libserver/log.h>
+
 #include "services_window.h"
 
 using namespace os;
@@ -37,6 +39,7 @@ enum
 enum { LOG_TIMER = 1 };
 static const bigtime_t LOG_INTERVAL = 1000000;		/* how often the log file is checked */
 static const off_t LOG_TAIL_BYTES = 16384;			/* how much of the log is shown */
+static const int LOG_TAIL_LINES = 200;				/* ... of init's, at first */
 
 static const char *g_apzRestart[] = { "always", "on-failure", "never" };
 
@@ -82,7 +85,7 @@ static std::string exit_text( int nLastExit )
 
 ServicesWindow::ServicesWindow( const Rect &cFrame )
 	: Window( cFrame, "services_window", "Services" ),
-	  m_pcManager( ServiceManager::Get() ), m_bInit( false ), m_bWatching( false ), m_nLogSize( -1 ), m_nLogTime( 0 )
+	  m_pcManager( ServiceManager::Get() ), m_bInit( false ), m_bWatching( false ), m_nLogSize( -1 ), m_nLogTime( 0 ), m_nLogSeq( 0 )
 {
 	LayoutView *pcLayout = new LayoutView( GetBounds(), "layout", NULL, CF_FOLLOW_ALL );
 	VLayoutNode *pcRoot = new VLayoutNode( "root" );
@@ -203,9 +206,9 @@ void ServicesWindow::Connect()
 		m_pcStop->SetEnable( false );
 		m_pcRestart->SetEnable( false );
 		m_pcLogFile->SetString( "" );
-		m_pcLog->Set( "init_server isn't running (there is no l:init_server port).\n\n"
-					  "This system was started by the old boot (init --legacy), which\n"
-					  "doesn't manage services, so there is nothing to show here." );
+		SetLogText( "init_server isn't running (there is no l:init_server port).\n\n"
+					"This system was started by the old boot (init --legacy), which\n"
+					"doesn't manage services, so there is nothing to show here." );
 		SetStatus( "init_server isn't running: services can't be managed" );
 		return;
 	}
@@ -226,7 +229,13 @@ void ServicesWindow::ServicesChanged( Message *pcMessage )
 		cInfo.FromMessage( *pcMessage, i );		/* the fields that came; the rest stay */
 		UpdateRow( cInfo );
 	}
-	if( m_cSelected.empty() && m_pcList->GetRowCount() > 0 )
+	std::map<std::string, int>::iterator iWanted = m_cRows.find( m_cWantSelected );
+	if( !m_cWantSelected.empty() && iWanted != m_cRows.end() && m_cSelected != m_cWantSelected )
+	{
+		m_pcList->Select( iWanted->second );		/* Services --select NAME */
+		m_cWantSelected = "";
+	}
+	else if( m_cSelected.empty() && m_pcList->GetRowCount() > 0 )
 		m_pcList->Select( 0 );		/* ShowSelection() follows from M_SELECTION */
 	else
 		ShowSelection();
@@ -311,8 +320,11 @@ void ServicesWindow::ShowSelection()
 	ShowLog( false );
 }
 
-/* The log pane: the tail of the selected service's log file, read again when
-   its size or time changes (checked once a second) */
+/* The log pane, live (read again once a second): for a service with log =
+   file:PATH the tail of that file, read again when its size or time
+   changes; for every other one init's own buffer of its output
+   (ServiceManager::GetLog(): the last 64 KB, there with or without
+   syslogserver), only what is new each time */
 void ServicesWindow::ShowLog( bool bForce )
 {
 	ServiceInfo *pcInfo = Selected();
@@ -327,18 +339,25 @@ void ServicesWindow::ShowLog( bool bForce )
 		m_cLogFor = cFor;
 		m_nLogSize = -1;
 		m_nLogTime = 0;
+		m_nLogSeq = 0;
+		m_cLogText = "";
 		bForce = true;
 		RemoveTimer( this, LOG_TIMER );
-		if( !cPath.empty() )
+		if( !cFor.empty() && m_bInit )
 			AddTimer( this, LOG_TIMER, LOG_INTERVAL, false );
 	}
-	if( cPath.empty() )
+	if( pcInfo == NULL || !m_bInit )
 	{
 		if( bForce && m_bInit )
 		{
 			m_pcLogFile->SetString( "" );
-			m_pcLog->Set( pcInfo == NULL ? "" : "This service has no log file" );
+			SetLogText( "" );
 		}
+		return;
+	}
+	if( cPath.empty() )
+	{
+		ShowInitLog( pcInfo, bForce );
 		return;
 	}
 
@@ -348,7 +367,7 @@ void ServicesWindow::ShowLog( bool bForce )
 		if( bForce || m_nLogSize != -2 )
 		{
 			m_pcLogFile->SetString( cPath );
-			m_pcLog->Set( ( "Can't read " + cPath + ": " + strerror( errno ) ).c_str() );
+			SetLogText( "Can't read " + cPath + ": " + strerror( errno ) );
 		}
 		m_nLogSize = -2;
 		return;
@@ -379,10 +398,84 @@ void ServicesWindow::ShowLog( bool bForce )
 	m_pcLogFile->SetString( cPath + "  (" + to_string( (int)sStat.st_size ) + " bytes; the last lines)" );
 	if( cText.empty() )
 		cText = "(empty)";
+	SetLogText( cText );
+}
+
+/* init's buffer of the selected service: the last lines the first time,
+   then only the new ones */
+void ServicesWindow::ShowInitLog( ServiceInfo *pcInfo, bool bForce )
+{
+	std::vector<ServiceManager::LogEntry> cEntries;
+	std::string cReason, cLog;
+	int64 nLast = m_nLogSeq;
+	bool bFirst = m_nLogSeq == 0 && m_cLogText.empty();
+	status_t nError = m_pcManager->GetLog( pcInfo->m_cName, &cEntries, bFirst ? LOG_TAIL_LINES : 0, m_nLogSeq, &nLast,
+										   NULL, &cReason );
+	if( nError < 0 )
+	{
+		if( bForce )
+		{
+			m_pcLogFile->SetString( "" );
+			SetLogText( "Can't get the log from init_server: " + cReason );
+		}
+		return;
+	}
+	m_nLogSeq = nLast;
+	if( cEntries.empty() && !bForce && !bFirst )
+		return;
+	for( size_t i = 0; i < cEntries.size(); i++ )
+	{
+		const ServiceManager::LogEntry &e = cEntries[i];
+		LogRecord cRecord;
+		cRecord.m_nTime = e.m_nTime;
+		cRecord.m_nLevel = e.m_nLevel;
+		cRecord.m_cTag = e.m_cTag;
+		cRecord.m_nPid = e.m_nPid;
+		cRecord.m_cText = e.m_cText;
+		/* without the date: "15:41:53.120 mediaserver[23] warning: ..." */
+		m_cLogText += log_format_line( cRecord ).substr( 11 );
+	}
+	if( m_cLogText.size() > (size_t)LOG_TAIL_BYTES )
+	{
+		std::string::size_type nCut = m_cLogText.find( '\n', m_cLogText.size() - LOG_TAIL_BYTES );
+		m_cLogText.erase( 0, nCut == std::string::npos ? 0 : nCut + 1 );
+	}
+	m_pcLogFile->SetString( "init's log of " + pcInfo->m_cName + " (live; /var/log/" + log_tag_path( pcInfo->m_cName ) +
+							" has more)" );
+	if( pcInfo->m_cLog == "none" && m_cLogText.empty() )
+		SetLogText( "This service has log = none: its output isn't kept" );
+	else
+		SetLogText( m_cLogText.empty() ? "(nothing yet)" : m_cLogText );
+}
+
+/* The pane's text, scrolled to its end (and copied to --log-dump FILE) */
+void ServicesWindow::SetLogText( const std::string &cText )
+{
 	m_pcLog->Set( cText.c_str() );
 	int nLines = m_pcLog->GetBuffer().size();
 	m_pcLog->SetCursor( 0, nLines > 0 ? nLines - 1 : 0, false, false );
 	m_pcLog->MakeCsrVisible();
+	if( m_cLogDump.empty() )
+		return;
+	/* What the pane shows now, read back from it: for the tests (init_test) */
+	std::string cShown = std::string( "service " ) + m_cLogFor + "\n" + m_pcLogFile->GetString().c_str() + "\n";
+	const TextView::buffer_type &cBuffer = m_pcLog->GetBuffer();
+	for( size_t i = 0; i < cBuffer.size(); i++ )
+		cShown += std::string( cBuffer[i].c_str() ) + "\n";
+	std::string cTemp = m_cLogDump + ".new";
+	FILE *psFile = fopen( cTemp.c_str(), "w" );
+	if( psFile != NULL )
+	{
+		fwrite( cShown.data(), 1, cShown.size(), psFile );
+		fclose( psFile );
+		rename( cTemp.c_str(), m_cLogDump.c_str() );
+	}
+}
+
+void ServicesWindow::SetTestOptions( const std::string &cSelect, const std::string &cLogDump )
+{
+	m_cWantSelected = cSelect;
+	m_cLogDump = cLogDump;
 }
 
 void ServicesWindow::TimerTick( int nID )

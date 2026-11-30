@@ -4,8 +4,13 @@
  *  A client of init_server through os::ServiceManager (libsyllable), as the
  *  service command is.  The list is kept up to date by
  *  ServiceManager::Watch(): this window gets M_SERVICES_CHANGED whenever a
- *  service changes, so nothing polls init.  Only the log pane uses a timer,
- *  to notice when the log file grows.
+ *  service changes, so nothing polls init.  Only the log pane uses a timer:
+ *  once a second it asks init for the selected service's new lines (or
+ *  reads its log file, for log = file:PATH).
+ *
+ *  For the tests (init_test): Services --select NAME selects NAME once it is
+ *  listed; --log-dump FILE writes what the log pane shows to FILE each time
+ *  it changes.
  */
 #ifndef __F_SERVICES_WINDOW_H__
 #define __F_SERVICES_WINDOW_H__
@@ -32,6 +37,7 @@ public:
 	virtual void HandleMessage( os::Message *pcMessage );
 	virtual void TimerTick( int nID );
 	virtual bool OkToQuit();
+	void SetTestOptions( const std::string &cSelect, const std::string &cLogDump );
 
 private:
 	void Connect();
@@ -40,6 +46,8 @@ private:
 	os::ServiceInfo *Selected();
 	void ShowSelection();
 	void ShowLog( bool bForce );
+	void ShowInitLog( os::ServiceInfo *pcInfo, bool bForce );
+	void SetLogText( const std::string &cText );
 	enum Action { START, STOP, RESTART };
 	void Act( Action eAction, bool bWithDependents = false );
 	void SetOption( bool bEnabled, bool bSetEnabled, const std::string &cRestart );
@@ -57,6 +65,10 @@ private:
 	std::string m_cLogFor;					/* the service it's for */
 	off_t m_nLogSize;
 	time_t m_nLogTime;
+	int64 m_nLogSeq;						/* init's log: the newest line shown */
+	std::string m_cLogText;
+	std::string m_cWantSelected;			/* --select */
+	std::string m_cLogDump;					/* --log-dump */
 
 	os::ListView *m_pcList;
 	os::Button *m_pcStart, *m_pcStop, *m_pcRestart;
