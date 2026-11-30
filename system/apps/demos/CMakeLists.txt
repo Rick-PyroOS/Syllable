@@ -1,2 +1,3 @@
 add_subdirectory(rounded)
 add_subdirectory(DoubleBuffering)
+add_subdirectory(SyslogDemo)

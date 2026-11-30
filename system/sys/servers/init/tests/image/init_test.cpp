@@ -2173,6 +2173,41 @@ static void test_log_pipes()
 	pcManager->Put();
 }
 
+/* The example server's Init() logs one line each way (its README):
+   ServerLog, stdout, stderr, a "<5>" stdout line, and syslog() with its
+   service name as ident.  Each is tagged example with the pid init knows,
+   at its level, and none is marked "?". */
+static void test_example_log_paths( int nPid )
+{
+	struct Path
+	{
+		const char *m_pzTest;
+		const char *m_pzLevel;
+		const char *m_pzText;
+	};
+	static const Path asPaths[] = {
+		{ "example-log-serverlog", "notice", "up (config " },
+		{ "example-log-stdout", "info", "pipe stdout: state file " },
+		{ "example-log-stderr", "warning", "pipe stderr: stderr is logged at warning" },
+		{ "example-log-level-prefix", "notice", "pipe level: <5> at the start makes this notice" },
+		{ "example-log-syslog", "info", "syslog: up, count " }
+	};
+	std::string cServiceLog;
+	for( size_t i = 0; i < sizeof( asPaths ) / sizeof( asPaths[0] ); i++ )
+	{
+		std::string cWant = head( EXAMPLE_SERVICE, nPid, asPaths[i].m_pzLevel ) + asPaths[i].m_pzText;
+		bool bFound = wait_line( SYSTEM_LOG, cWant, "", 5 * SEC );
+		cServiceLog = read_text( "/var/log/services/example.log" );
+		result( asPaths[i].m_pzTest, bFound && count_lines( cServiceLog, cWant ) == 1, "no \"%s\" in system.log (%d) or not once in "
+				"services/example.log; got: %s", cWant.c_str(), (int)bFound, lines_with( SYSTEM_LOG, asPaths[i].m_pzText ).c_str() );
+	}
+	/* "<5>" was taken off, and no line of the server's is unconfirmed */
+	char zPid[32];
+	snprintf( zPid, sizeof( zPid ), "[%d]?", nPid );
+	result( "example-log-confirmed", count_lines( cServiceLog, zPid ) == 0 && count_lines( cServiceLog, "<5>pipe level" ) == 0,
+			"%d \"?\" lines, %d with <5>", count_lines( cServiceLog, zPid ), count_lines( cServiceLog, "<5>pipe level" ) );
+}
+
 static void test_serverlog_and_syslog()
 {
 	ServiceManager *pcManager = ServiceManager::Get();
@@ -2197,6 +2232,7 @@ static void test_serverlog_and_syslog()
 			cWhy.c_str(), cTag.c_str(), cWant.c_str(), lines_with( SYSTEM_LOG, "serverlog " + g_cToken ).c_str() );
 	result( "serverlog-service-file", count_lines( read_text( "/var/log/services/example.log" ), "serverlog " + g_cToken ) == 1,
 			"not once in services/example.log" );
+	test_example_log_paths( s.m_nPid );
 
 	/* crit and worse: sync(); err doesn't */
 	syslog_status( &sBefore );
@@ -2283,6 +2319,93 @@ static void test_serverlog_and_syslog()
 			count_lines( read_text( "/var/log/kernel" ), "init_test kernel line " + g_cToken ) == 1,
 			"kernel.log %d, system.log %d", (int)bKernel, count_lines( read_text( SYSTEM_LOG ), "init_test kernel line " + g_cToken ) );
 	pcManager->Put();
+}
+
+/* SyslogDemo (system/apps/demos/SyslogDemo): an application's lines, through
+   os::ServerLog (tag app/syslogdemo) and syslog() (app/syslogdemo-c), at
+   every level, in system.log and each tag's own file, marked "?" (no
+   service backs them).  init_test is the init-test service and SyslogDemo
+   inherits its INIT_SERVICE; its tag is still its own (app/syslogdemo,
+   ServerLog's default for it), as INIT_SERVICE_PID isn't its pid. */
+static const char *SYSLOG_DEMO = "/applications/Demos/SyslogDemo";
+
+static void test_syslog_demo()
+{
+	static const char *apzLevel[] = { "emerg", "alert", "crit", "err", "warning", "notice", "info", "debug" };
+	std::string cId = "demo" + g_cToken;
+	int nStatus = -1;
+	std::string cOut = capture( std::string( SYSLOG_DEMO ) + " --selftest " + cId, &nStatus );
+	result( "syslog-demo-selftest", nStatus == 0 && count_lines( cOut, "syslogserver running" ) == 1, "status %d: %s", nStatus,
+			cOut.c_str() );
+	result( "syslog-demo-default-tag", count_lines( cOut, "default tag app/syslogdemo" ) == 1, "output: %s", cOut.c_str() );
+
+	/* the last line it sends; then everything should be there */
+	wait_line( SYSTEM_LOG, "]? info: selftest syslog info " + cId, " app/syslogdemo-c[" );
+	wait_line( SYSTEM_LOG, "]? debug: selftest syslog debug " + cId, " app/syslogdemo-c[" );
+	std::string cSystem = read_text( SYSTEM_LOG );
+	std::string cServerLog = read_text( "/var/log/services/app/syslogdemo.log" );
+	std::string cSyslog = read_text( "/var/log/services/app/syslogdemo-c.log" );
+	int nMissing = 0;
+	std::string cWhy;
+	for( int nLevel = SYSLOG_EMERG; nLevel <= SYSLOG_DEBUG; nLevel++ )
+	{
+		std::string cWant = std::string( "]? " ) + apzLevel[nLevel] + ": selftest serverlog " + apzLevel[nLevel] + " " + cId;
+		if( count_lines( cSystem, " app/syslogdemo[", cWant ) != 1 || count_lines( cServerLog, cWant ) != 1 )
+		{
+			nMissing++;
+			cWhy += " " + std::string( apzLevel[nLevel] );
+		}
+	}
+	result( "syslog-demo-serverlog-levels", nMissing == 0, "not once at its level, tag app/syslogdemo, \"?\":%s; got: %s", cWhy.c_str(),
+			lines_with( SYSTEM_LOG, "selftest serverlog" ).c_str() );
+	result( "syslog-demo-serverlog-format", count_lines( cServerLog, "]? info: selftest serverlog format 2+2=4 " + cId ) == 1,
+			"no format line; got: %s", lines_with( SYSTEM_LOG, "serverlog format" ).c_str() );
+	std::string cFields = "]? notice: selftest serverlog fields " + cId + " [";
+	result( "syslog-demo-serverlog-fields", count_lines( cServerLog, cFields, "fruit=apple" ) == 1 &&
+			count_lines( cServerLog, cFields, "count=3" ) == 1, "got: %s", lines_with( SYSTEM_LOG, "serverlog fields " + cId ).c_str() );
+	result( "syslog-demo-not-init-test", count_lines( cSystem, " init-test[", cId ) == 0 && count_lines( cSystem, " dlogin[", cId ) == 0,
+			"a demo line went out under init-test's or dlogin's tag: %s", lines_with( SYSTEM_LOG, cId ).c_str() );
+
+	nMissing = 0;
+	cWhy.clear();
+	for( int nLevel = SYSLOG_EMERG; nLevel <= SYSLOG_DEBUG; nLevel++ )
+	{
+		std::string cWant = std::string( "]? " ) + apzLevel[nLevel] + ": selftest syslog " + apzLevel[nLevel] + " " + cId;
+		if( count_lines( cSystem, " app/syslogdemo-c[", cWant ) != 1 || count_lines( cSyslog, cWant ) != 1 )
+		{
+			nMissing++;
+			cWhy += " " + std::string( apzLevel[nLevel] );
+		}
+	}
+	result( "syslog-demo-syslog-levels", nMissing == 0, "not once at its level, tag app/syslogdemo-c, \"?\":%s; got: %s", cWhy.c_str(),
+			lines_with( SYSTEM_LOG, "selftest syslog" ).c_str() );
+	result( "syslog-demo-syslog-errno", count_lines( cSyslog, "]? err: selftest syslog errno " + cId + ": No such file or directory" ) == 1,
+			"no %%m line; got: %s", lines_with( SYSTEM_LOG, "syslog errno " + cId ).c_str() );
+	result( "syslog-demo-syslog-mask", count_lines( cSystem, "selftest syslog masked " + cId ) == 0,
+			"setlogmask() didn't keep the debug line out" );
+
+	/* For the README and the docs: the command it tells you to run */
+	std::string cLog = capture( "/system/programs/log --tag app/syslogdemo -n 4" );
+	std::vector<std::string> cLines = split_lines( cLog );
+	for( size_t i = 0; i < cLines.size(); i++ )
+		note( "log --tag app/syslogdemo: %s", cLines[i].c_str() );
+	result( "syslog-demo-log-command", count_lines( cLog, " app/syslogdemo[" ) == 4 && count_lines( cLog, "app/syslogdemo-c[" ) == 0,
+			"log --tag app/syslogdemo -n 4: \"%s\"", cLog.c_str() );
+
+	/* The window: --send logs a line through ServerLog as its button does,
+	   then the screen is saved (the driver checks the window showed) */
+	const char *pzOut = "/tmp/init_test_syslog_demo.out";
+	ask( "screendump syslog-demo-before" );
+	snooze( 2 * SEC );
+	pid_t nApp = spawn_to_file( pzOut, SYSLOG_DEMO, "--send", ( "window " + cId ).c_str() );
+	bool bLine = wait_line( "/var/log/services/app/syslogdemo.log", "]? notice: window " + cId + " [button=1]", "", 15 * SEC );
+	snooze( 3 * SEC );		/* the status line drawn */
+	ask( "screendump syslog-demo" );
+	snooze( 3 * SEC );
+	result( "syslog-demo-window", bLine, "no \"]? notice: window %s [button=1]\" in services/app/syslogdemo.log; app: \"%s\"; got: %s",
+			cId.c_str(), read_text( pzOut ).c_str(), lines_with( SYSTEM_LOG, "window " + cId ).c_str() );
+	note( "log --tag app/syslogdemo: %s", lines_with( "/var/log/services/app/syslogdemo.log", "window " + cId ).c_str() );
+	stop_spawned( nApp );
 }
 
 /* The Services app's log pane: a service with no log file (log = syslog),
@@ -2413,6 +2536,7 @@ static void test_system_log()
 	test_syslogserver_up();
 	test_log_pipes();
 	test_serverlog_and_syslog();
+	test_syslog_demo();
 	test_services_app_log();
 	test_syslog_gap();
 	test_syslog_rotation();
