@@ -23,6 +23,7 @@ set(SOURCES
   util/fuzzystring.cpp
   util/hash.cpp
   util/thread.cpp util/messagefilter.cpp util/event.cpp
+  util/serviceinfo.cpp util/serverlink.cpp util/servicemanager.cpp
   storage/filereference.cpp storage/filereference_info.cpp storage/filereference_rename.cpp
   storage/operation_copy.cpp storage/operation_move.cpp storage/operation_delete.cpp
   storage/fsnode.cpp storage/streamableio.cpp storage/seekableio.cpp storage/file.cpp
@@ -47,7 +48,9 @@ syllable_library(libsyllable SONAME libsyllable.so.8
 # SQLite's, cJSON's, libxml2's and fzf-native's symbols stay inside
 # libsyllable: a program with its own SQLite or libxml2 (Webster) or cJSON
 # (-lcjson) gets its own, not libsyllable's
-# <servers/inputserver/...> headers (os::Application talks to the input server)
+# <servers/inputserver/...> headers (os::Application talks to the input server),
+# <servers/libserver/protocol.h> (os::ServerLink and os::ServiceManager talk to
+# init_server)
 target_include_directories(libsyllable PRIVATE ${SYLLABLE_SOURCE_DIR}/system/sys/include)
 target_link_options(libsyllable PRIVATE -Wl,--exclude-libs,libsqlite3.a:libcjson.a:libcjson_utils.a:libxml2.a:libfzf.a)
 syllable_catalogs(libsyllable NAME libsyllable DIR catalogs

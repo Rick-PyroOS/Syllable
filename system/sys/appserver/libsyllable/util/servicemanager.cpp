@@ -1,0 +1,281 @@
+/*  libsyllable.so - the highlevel API library for Syllable
+ *
+ *  os::ServiceManager (see <util/servicemanager.h>): init_server's protocol
+ *  (<servers/libserver/protocol.h>) on an os::ServerLink to l:init_server.
+ *
+ *  This program is free software; you can redistribute it and/or
+ *  modify it under the terms of version 2 of the GNU Library
+ *  General Public License as published by the Free Software
+ *  Foundation.
+ */
+#include <errno.h>
+#include <util/servicemanager.h>
+#include <util/handler.h>
+#include <util/locker.h>
+#include <util/messenger.h>
+#include <servers/libserver/protocol.h>
+
+using namespace os;
+
+typedef char services_changed_matches[ (int)ServiceManager::M_SERVICES_CHANGED == (int)INIT_SERVICE_CHANGED ? 1 : -1 ];
+
+static Locker g_cInstanceLock( "service_manager_instance" );
+static ServiceManager *g_pcInstance = NULL;
+
+class ServiceManager::Private
+{
+public:
+	Private() : m_cLock( "service_manager_watchers" ) {}
+	struct Watcher
+	{
+		Handler *m_pcHandler;
+		Messenger m_cTarget;
+		std::string m_cName;		/* "": every service */
+	};
+	std::vector<Watcher> m_cWatchers;
+	Locker m_cLock;
+};
+
+ServiceManager::ServiceManager()
+	: ServerLink( INIT_SERVER_NAME )
+{
+	d = new Private;
+	/* init is there from boot on, or not at all: don't wait for it */
+	SetTimeouts( 0, DEFAULT_REQUEST_TIMEOUT );
+}
+
+ServiceManager::~ServiceManager()
+{
+	StopWatching();
+	delete d;
+}
+
+ServiceManager *ServiceManager::Get()
+{
+	g_cInstanceLock.Lock();
+	if( g_pcInstance == NULL )
+		g_pcInstance = new ServiceManager();
+	ServiceManager *pcManager = g_pcInstance;
+	pcManager->AddRef();
+	g_cInstanceLock.Unlock();
+	return pcManager;
+}
+
+void ServiceManager::Put()
+{
+	g_cInstanceLock.Lock();
+	if( Release() <= 0 )
+	{
+		if( g_pcInstance == this )
+			g_pcInstance = NULL;
+		g_cInstanceLock.Unlock();
+		delete this;
+		return;
+	}
+	g_cInstanceLock.Unlock();
+}
+
+status_t ServiceManager::Simple( int nCode, const std::string &cName, Message *pcReply, std::string *pcReason )
+{
+	Message cReq( nCode );
+	if( !cName.empty() )
+		cReq.AddString( "name", cName );
+	return SendRequest( &cReq, pcReply, pcReason );
+}
+
+status_t ServiceManager::ListServices( std::vector<ServiceInfo> *pcList, std::string *pcReason )
+{
+	Message cReply;
+	status_t nError = Simple( INIT_LIST_SERVICES, "", &cReply, pcReason );
+	pcList->clear();
+	if( nError == 0 )
+		*pcList = ServiceInfo::ListFromMessage( cReply );
+	return nError;
+}
+
+status_t ServiceManager::GetService( const std::string &cName, ServiceInfo *pcInfo, std::string *pcReason )
+{
+	Message cReply;
+	status_t nError = Simple( INIT_GET_SERVICE, cName, &cReply, pcReason );
+	*pcInfo = ServiceInfo();
+	if( nError == 0 )
+		pcInfo->FromMessage( cReply );
+	return nError;
+}
+
+status_t ServiceManager::GetOrder( std::vector<std::string> *pcNames, std::string *pcReason )
+{
+	Message cReply;
+	status_t nError = Simple( INIT_GET_ORDER, "", &cReply, pcReason );
+	pcNames->clear();
+	std::string cName;
+	for( int i = 0; nError == 0 && cReply.FindString( "name", &cName, i ) == 0; i++ )
+		pcNames->push_back( cName );
+	return nError;
+}
+
+status_t ServiceManager::Start( const std::string &cName, std::string *pcReason )
+{
+	Message cReply;
+	return Simple( INIT_START_SERVICE, cName, &cReply, pcReason );
+}
+
+status_t ServiceManager::Restart( const std::string &cName, std::string *pcReason )
+{
+	Message cReply;
+	return Simple( INIT_RESTART_SERVICE, cName, &cReply, pcReason );
+}
+
+status_t ServiceManager::Stop( const std::string &cName, bool bWithDependents, std::string *pcReason,
+							   std::vector<std::string> *pcDependents )
+{
+	Message cReq( INIT_STOP_SERVICE ), cReply;
+	cReq.AddString( "name", cName );
+	if( bWithDependents )
+		cReq.AddBool( "with_dependents", true );
+	status_t nError = SendRequest( &cReq, &cReply, pcReason );
+	if( pcDependents != NULL )
+	{
+		pcDependents->clear();
+		std::string cList;
+		if( cReply.FindString( "dependents", &cList ) == 0 )
+		{
+			ServiceInfo cSplit;
+			cSplit.m_cRequires = cList;
+			*pcDependents = cSplit.GetRequires();
+		}
+	}
+	return nError;
+}
+
+status_t ServiceManager::SetOption( const std::string &cName, const std::string &cKey, const std::string &cValue,
+									std::string *pcNote, std::string *pcFile, std::string *pcReason )
+{
+	Message cReq( INIT_SET_SERVICE_OPTION ), cReply;
+	cReq.AddString( "name", cName );
+	if( cKey == "enabled" )
+	{
+		if( cValue == "yes" || cValue == "true" || cValue == "on" || cValue == "1" )
+			cReq.AddBool( "enabled", true );
+		else if( cValue == "no" || cValue == "false" || cValue == "off" || cValue == "0" )
+			cReq.AddBool( "enabled", false );
+		else
+		{
+			if( pcReason != NULL )
+				*pcReason = "enabled is yes or no, not \"" + cValue + "\"";
+			return -EINVAL;
+		}
+	}
+	else if( cKey == "restart" )
+		cReq.AddString( "restart", cValue );
+	else
+	{
+		if( pcReason != NULL )
+			*pcReason = "no option \"" + cKey + "\" (there are enabled and restart)";
+		return -EINVAL;
+	}
+	status_t nError = SendRequest( &cReq, &cReply, pcReason );
+	if( nError == 0 )
+	{
+		if( pcNote != NULL )
+			cReply.FindString( "note", pcNote );
+		if( pcFile != NULL )
+			cReply.FindString( "file", pcFile );
+	}
+	return nError;
+}
+
+/* ---------------------------------------------------------------------- */
+/* Watching                                                                */
+
+status_t ServiceManager::Watch( Handler *pcHandler, const std::string &cName, std::string *pcReason )
+{
+	if( pcHandler == NULL || pcHandler->GetLooper() == NULL )
+	{
+		if( pcReason != NULL )
+			*pcReason = "the handler isn't in a looper";
+		return -EINVAL;
+	}
+	d->m_cLock.Lock();
+	bool bFound = false;
+	for( size_t i = 0; i < d->m_cWatchers.size(); i++ )
+	{
+		if( d->m_cWatchers[i].m_pcHandler == pcHandler )
+		{
+			d->m_cWatchers[i].m_cName = cName;
+			bFound = true;
+		}
+	}
+	if( !bFound )
+	{
+		Private::Watcher sWatcher;
+		sWatcher.m_pcHandler = pcHandler;
+		sWatcher.m_cTarget = Messenger( pcHandler );
+		sWatcher.m_cName = cName;
+		d->m_cWatchers.push_back( sWatcher );
+	}
+	d->m_cLock.Unlock();
+
+	if( IsWatching() )
+	{
+		/* Already watching: the new handler needs a snapshot.  Watching
+		   again makes init send one (everyone gets it; a snapshot is the
+		   whole state, so a second one changes nothing). */
+		StopWatching();
+	}
+	status_t nError = StartWatching( pcReason );
+	if( nError < 0 )
+		Unwatch( pcHandler );
+	return nError;
+}
+
+void ServiceManager::Unwatch( Handler *pcHandler )
+{
+	d->m_cLock.Lock();
+	for( size_t i = 0; i < d->m_cWatchers.size(); i++ )
+	{
+		if( d->m_cWatchers[i].m_pcHandler == pcHandler )
+		{
+			d->m_cWatchers.erase( d->m_cWatchers.begin() + i );
+			break;
+		}
+	}
+	bool bNone = d->m_cWatchers.empty();
+	d->m_cLock.Unlock();
+	if( bNone )
+		StopWatching();
+}
+
+/* From init, on the link's thread: to every handler, each its part */
+void ServiceManager::ServicesChanged( Message *pcMessage )
+{
+	bool bSnapshot = false;
+	pcMessage->FindBool( "snapshot", &bSnapshot );
+	std::vector<ServiceInfo> cList = ServiceInfo::ListFromMessage( *pcMessage );
+
+	d->m_cLock.Lock();
+	for( size_t i = 0; i < d->m_cWatchers.size(); )
+	{
+		Private::Watcher &sWatcher = d->m_cWatchers[i];
+		Message cOut( M_SERVICES_CHANGED );
+		if( bSnapshot )
+			cOut.AddBool( "snapshot", true );
+		int nCount = 0;
+		for( size_t j = 0; j < cList.size(); j++ )
+		{
+			if( !sWatcher.m_cName.empty() && cList[j].m_cName != sWatcher.m_cName )
+				continue;
+			cList[j].ToMessage( &cOut );
+			nCount++;
+		}
+		/* A message for a handler whose looper has gone fails: forget it */
+		if( nCount > 0 && sWatcher.m_cTarget.SendMessage( &cOut ) < 0 )
+		{
+			d->m_cWatchers.erase( d->m_cWatchers.begin() + i );
+			continue;
+		}
+		i++;
+	}
+	d->m_cLock.Unlock();
+	ServerLink::ServicesChanged( pcMessage );
+}
