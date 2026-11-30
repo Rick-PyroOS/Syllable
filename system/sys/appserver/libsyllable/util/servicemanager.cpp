@@ -227,6 +227,60 @@ status_t ServiceManager::SetSession( const std::string &cUser, int nUid, int nGi
 	return SendRequest( &cReq, &cReply, pcReason );
 }
 
+status_t ServiceManager::GetLog( const std::string &cName, std::vector<LogEntry> *pcEntries, int nTail, int64 nAfter,
+								 int64 *pnLast, std::string *pcLog, std::string *pcReason )
+{
+	pcEntries->clear();
+	int64 nLast = nAfter;
+	bool bFirst = true;
+	/* One reply holds at most a few KB: ask again after the last one while
+	   init says there is more (the tail only on the first request) */
+	for( int nRounds = 0; nRounds < 1000; nRounds++ )
+	{
+		Message cReq( INIT_GET_LOG ), cReply;
+		cReq.AddString( "name", cName );
+		cReq.AddInt64( "after", nLast );
+		if( bFirst && nTail > 0 )
+			cReq.AddInt32( "tail", nTail );
+		status_t nError = SendRequest( &cReq, &cReply, pcReason );
+		if( nError < 0 )
+			return nError;
+		if( bFirst && pcLog != NULL )
+		{
+			pcLog->clear();
+			cReply.FindString( "log", pcLog );
+		}
+		bFirst = false;
+		int64 nSeq;
+		int i;
+		for( i = 0; cReply.FindInt64( "seq", &nSeq, i ) == 0; i++ )
+		{
+			LogEntry sEntry;
+			int32 nValue = 0;
+			sEntry.m_nSeq = nSeq;
+			sEntry.m_nTime = 0;
+			cReply.FindInt64( "time", &sEntry.m_nTime, i );
+			cReply.FindInt32( "level", &nValue, i );
+			sEntry.m_nLevel = nValue;
+			nValue = -1;
+			cReply.FindInt32( "pid", &nValue, i );
+			sEntry.m_nPid = nValue;
+			cReply.FindString( "tag", &sEntry.m_cTag, i );
+			cReply.FindString( "text", &sEntry.m_cText, i );
+			pcEntries->push_back( sEntry );
+			if( nSeq > nLast )
+				nLast = nSeq;
+		}
+		bool bMore = false;
+		cReply.FindBool( "more", &bMore );
+		if( !bMore || i == 0 )
+			break;
+	}
+	if( pnLast != NULL )
+		*pnLast = nLast;
+	return 0;
+}
+
 status_t ServiceManager::GetSession( std::string *pcUser, int *pnUid, int *pnGid, std::string *pcHome,
 									 std::string *pcReason )
 {

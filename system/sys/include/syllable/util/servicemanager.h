@@ -95,6 +95,27 @@ public:
 	status_t GetSession( std::string *pcUser, int *pnUid = NULL, int *pnGid = NULL, std::string *pcHome = NULL,
 						 std::string *pcReason = NULL );
 
+	/* One line of the log init keeps (the last 64 KB of each service's
+	   output, and init's own lines, tag "init") */
+	struct LogEntry
+	{
+		int64 m_nSeq;				/* init's number for it: GetLog()'s nAfter */
+		bigtime_t m_nTime;			/* get_real_time() */
+		int m_nLevel;				/* syslog's: 0 emerg ... 7 debug */
+		int m_nPid;
+		std::string m_cTag;
+		std::string m_cText;
+	};
+	/* The log init keeps of service cName ("init": init's own lines; "":
+	   every service), oldest first: the last nTail lines (0: all it has),
+	   only those after nAfter (a number GetLog() returned before: to follow
+	   it).  *pnLast: the newest line's number (nAfter when there is none).
+	   *pcLog: the service's log setting (syslog, none, file:PATH).  This is
+	   init's buffer, there with or without syslogserver; the files
+	   (/var/log/system.log, /var/log/services/) have more. */
+	status_t GetLog( const std::string &cName, std::vector<LogEntry> *pcEntries, int nTail = 0, int64 nAfter = 0,
+					 int64 *pnLast = NULL, std::string *pcLog = NULL, std::string *pcReason = NULL );
+
 	/* Live updates to pcHandler: of service cName, or of every service
 	   (""). Watching again replaces the handler's name. */
 	status_t Watch( Handler *pcHandler, const std::string &cName = "", std::string *pcReason = NULL );

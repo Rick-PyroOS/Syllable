@@ -71,6 +71,20 @@ enum
 	   (int32): the logout or shutdown under way (INIT_SHUTDOWN_*), or -1 */
 	INIT_GET_SESSION,
 
+	/* The log records init keeps (the last 64 KB of each service's output,
+	   and its own lines, tag "init"; <servers/libserver/log.h>): "name"
+	   (string: a service or tag; "" for every one), optional "after"
+	   (int64: only records numbered after it), "tail" (int32: only the last
+	   N), "max_bytes" (int32, at most and by default SYSLOG_MAX_BATCH).
+	   Reply, oldest first: per record "seq", "time" (int64), "level", "pid"
+	   (int32), "tag", "text" (strings); "more" (bool: ask again with "after"
+	   the last "seq"), "last_seq" (int64: the newest record of any tag),
+	   "lost" (int64: records that left init's buffer before syslogserver
+	   had them), "reader" ("select" or "polling": how init reads the
+	   pipes), and for a service its "log" setting.  -ENOENT for a name init
+	   has neither a service nor records for. */
+	INIT_GET_LOG,
+
 	/* init's own internal timer and child messages (not for clients) */
 	INIT_PRIVATE_FIRST = 2000000300
 };
@@ -104,8 +118,9 @@ enum
 /* The service fields in INIT_LIST_SERVICES, INIT_GET_SERVICE and
    INIT_SERVICE_CHANGED:
      "name", "description", "type" (simple, oneshot), "control" (system,
-     admin, user), "restart" (the configured policy), "log" (inherit, none,
-     file:PATH), "requires", "wants" (space separated) and "reason" (why it is
+     admin, user), "restart" (the configured policy), "log" (syslog, none,
+     file:PATH; inherit is syslog), "requires", "wants" (space separated:
+     every service wants the log server, syslogserver) and "reason" (why it is
      waiting or failed): strings;
      "state" (init_service_state), "pid" (-1: none), "restarts",
      "last_exit" (exit status, or -signal): int32;
