@@ -1,10 +1,11 @@
 /*
- *  libserver: os::Server and the helpers any server can use
+ *  libserver: os::Server, server_main() and the helpers any server can use
  *  (see <servers/libserver/server.h>)
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <exception>
 #include <unistd.h>
 #include <atheos/msgport.h>
 #include <atheos/threads.h>
@@ -12,8 +13,6 @@
 #include <servers/libserver/server.h>
 
 using namespace os;
-
-int Server::s_nExitStatus = 0;
 
 bool os::server_started_by_init()
 {
@@ -48,78 +47,45 @@ bool os::server_handle_control( Message *pcMessage )
 	return true;
 }
 
-Server::Server( const String &cName, int nPriority )
-	: Looper( cName, nPriority ), m_bQuitting( false )
+status_t os::server_ready( ServerCore *pcServer, port_id hPort )
 {
+	if( !pcServer->IsUnderInit() )
+		return 0;
+	return server_notify_ready( NULL, hPort );
 }
 
-Server::~Server()
+bool os::server_main_args( const char *pzProgram, int argc, char **argv )
 {
-}
-
-status_t Server::Init()
-{
-	return 0;
-}
-
-void Server::SaveState()
-{
-}
-
-bool Server::OkToQuit()
-{
-	/* Only init's M_SERVER_QUIT (or Exit()) ends a server, not a stray M_QUIT */
-	return m_bQuitting;
-}
-
-void Server::Exit( int nStatus )
-{
-	s_nExitStatus = nStatus;
-	m_bQuitting = true;
-	PostMessage( M_QUIT );
-}
-
-void Server::HandleMessage( Message *pcMessage )
-{
-	switch( pcMessage->GetCode() )
+	ServerArgs cArgs = server_parse_args( argc, argv );
+	if( cArgs.m_bError )
 	{
-		case M_SERVER_PING:
-			server_handle_control( pcMessage );
-			break;
-		case M_SERVER_QUIT:
-		case M_SERVER_RESTART:
-		{
-			bool bRestart = pcMessage->GetCode() == M_SERVER_RESTART;
-			SaveState();
-			if( pcMessage->IsSourceWaiting() )
-				pcMessage->SendReply( pcMessage->GetCode() );
-			Exit( bRestart ? SERVER_EXIT_RESTART : 0 );
-			break;
-		}
-		default:
-			Looper::HandleMessage( pcMessage );
-			break;
+		fprintf( stderr, "%s: %s\nusage: %s [--standalone] [--config FILE]\n", pzProgram, cArgs.m_cError.c_str(), pzProgram );
+		return false;
 	}
+	ServerCore::SetArgs( cArgs );
+	return true;
 }
 
-int Server::Main( Server *pcServer, int argc, char **argv )
+int os::server_main( ServerCore *pcServer, Looper *pcLooper )
 {
-	bool bStandalone = false;
-	for( int i = 1; i < argc; i++ )
-	{
-		if( strcmp( argv[i], "--standalone" ) == 0 )
-			bStandalone = true;
-	}
-
-	String cName = pcServer->GetName();
+	std::string cName = pcServer->GetServerName();
 	status_t nError;
 	try
 	{
+		nError = pcServer->LoadDefaultConfig();
+		if( nError < 0 )
+			fprintf( stderr, "%s: %s has errors; starting with the defaults\n", cName.c_str(), pcServer->GetConfigPath().c_str() );
 		nError = pcServer->Init();
+	}
+	catch( std::exception &cExc )
+	{
+		fprintf( stderr, "%s: failed to start: %s\n", cName.c_str(), cExc.what() );
+		return 1;
 	}
 	catch( ... )
 	{
-		nError = -1;
+		fprintf( stderr, "%s: failed to start: an exception in Init()\n", cName.c_str() );
+		return 1;
 	}
 	if( nError < 0 )
 	{
@@ -127,17 +93,62 @@ int Server::Main( Server *pcServer, int argc, char **argv )
 		return 1;
 	}
 
-	pcServer->SetPublic( true );
-	port_id hPort = pcServer->GetMsgPort();
-	thread_id hThread = pcServer->Run();
+	/* Public, then ready: messages that come before Run() wait in the port */
+	pcLooper->SetPublic( true );
+	server_ready( pcServer, pcLooper->GetMsgPort() );
+
+	/* An os::Application runs its loop in this thread and deletes itself
+	   when it ends; an os::Looper starts a thread of its own */
+	thread_id hSelf = get_thread_id( NULL );
+	thread_id hThread;
+	try
+	{
+		hThread = pcLooper->Run();
+	}
+	catch( ... )
+	{
+		fprintf( stderr, "%s: an exception ended it\n", cName.c_str() );
+		return 1;
+	}
 	if( hThread < 0 )
 	{
 		fprintf( stderr, "%s: can't start its looper thread\n", cName.c_str() );
 		return 1;
 	}
-	if( !bStandalone )
-		server_notify_ready( NULL, hPort );
+	if( hThread != hSelf )
+		wait_for_thread( hThread );
+	return ServerCore::GetLastExitStatus();
+}
 
-	wait_for_thread( hThread );
-	return s_nExitStatus;
+/* ---------------------------------------------------------------------- */
+
+Server::Server( const String &cName, int nPriority )
+	: Looper( cName, nPriority ), ServerCore( cName.c_str() )
+{
+}
+
+Server::~Server()
+{
+}
+
+bool Server::OkToQuit()
+{
+	return IsQuitting();
+}
+
+void Server::QuitLooper()
+{
+	PostMessage( M_QUIT );
+}
+
+void Server::DispatchMessage( Message *pcMessage, Handler *pcHandler )
+{
+	if( ( pcHandler == NULL || pcHandler == this ) && HandleServerMessage( pcMessage ) )
+		return;
+	Looper::DispatchMessage( pcMessage, pcHandler );
+}
+
+void Server::HandleMessage( Message *pcMessage )
+{
+	Looper::HandleMessage( pcMessage );
 }
