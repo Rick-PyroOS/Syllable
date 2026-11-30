@@ -69,6 +69,26 @@ private:
 	enum { SENT, PORT_FULL, GONE };
 	int Send( const Watcher &sWatcher, os::Message *pcMsg );
 
+	/* Logout and shutdown (M_SYSTEM_SHUTDOWN), see init_server.cpp */
+	struct Session
+	{
+		Session() : m_nUid( -1 ), m_nGid( -1 ) {}
+		std::string m_cUser;			/* "": nobody logged in */
+		int m_nUid, m_nGid;
+		std::string m_cHome;
+	};
+	enum { SD_NONE, SD_CLOSING, SD_STOPPING, SD_FINAL };
+	void HandleShutdown( os::Message *pcMessage );
+	void HandleSession( os::Message *pcMessage );
+	void ShutdownTick();
+	void SessionClosed( os::Message *pcReply );
+	void NotifyServers();
+	void SessionEnded( const std::vector<std::string> &cStillOpen );
+	void StopForShutdown( bigtime_t nNow );
+	void PowerOff();
+	port_id AppserverPort();
+	bool SendNow( port_id hPort, os::Message *pcMsg, os::Handler *pcReplyHandler = NULL );
+
 	/* The os/Init/ServiceChanged os::Event (the appserver's): registered
 	   when the appserver is ready, posted on every change while it is up */
 	void RegisterEvent( Service *pcAppserver );
@@ -81,6 +101,15 @@ private:
 	std::vector<std::string> m_cOrder;
 	std::vector<Watcher> m_cWatchers;
 	port_id m_hEventPort;				/* the appserver the event is registered with (-1: none) */
+	Session m_sSession;					/* who is logged in (INIT_SET_SESSION) */
+	Session m_sShutdownSession;			/* ... when the logout or shutdown began */
+	int m_nShutdownAction;				/* INIT_SHUTDOWN_*, or -1: none under way */
+	int m_nShutdownPhase;				/* SD_* */
+	int m_nCloseCookie;					/* this logout's DR_CLOSE_WINDOWS (its reply carries it back) */
+	bigtime_t m_nShutdownStart;
+	bigtime_t m_nPhaseDeadline;			/* closing: the appserver should have answered by then */
+	bigtime_t m_nShutdownDeadline;		/* power off or reboot by then, whatever is still running */
+	os::Message *m_pcWaitingLogout;		/* a logout request with "wait": replied to when the session has ended */
 	bool m_bEventFullLogged;
 };
 

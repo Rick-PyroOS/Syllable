@@ -9,6 +9,8 @@
  *      service enable NAME / service disable NAME
  *      service order
  *      service watch
+ *      service shutdown | poweroff | reboot | logout [--close-timeout S]
+ *      service session
  *
  *  A client of init_server through os::ServiceManager (libsyllable), as the
  *  Services preferences are.
@@ -37,7 +39,12 @@ static void usage()
 		"       service restart NAME\n"
 		"       service enable NAME\n"
 		"       service disable NAME\n"
-		"       service watch              (print state changes until interrupted)\n" );
+		"       service watch              (print state changes until interrupted)\n"
+		"       service shutdown           (or poweroff: end the session, stop every service, power off)\n"
+		"       service reboot             (the same, then reboot)\n"
+		"       service logout             (end the session; the login screen comes back)\n"
+		"                  [--close-timeout S]  (seconds the applications get to close)\n"
+		"       service session            (who init thinks is logged in)\n" );
 }
 
 /* What a ServiceManager call returned: 0, or the error printed and -1 */
@@ -123,6 +130,45 @@ static void print_status( const ServiceInfo &s )
 		printf( "  override:  %s\n", s.m_cOverrideFile.c_str() );
 }
 
+/* service shutdown|poweroff|reboot|logout [--close-timeout S].  A logout
+   waits until the session has ended and says what didn't close; the others
+   return once init has taken them on (the system then goes down). */
+static int do_shutdown( ServiceManager *pcManager, const std::string &cCmd, int argc, char **argv )
+{
+	int nTimeout = 0;
+	for( int i = 2; i < argc; i++ )
+	{
+		if( strcmp( argv[i], "--close-timeout" ) == 0 && i + 1 < argc )
+			nTimeout = atoi( argv[++i] );
+		else
+		{
+			usage();
+			return 1;
+		}
+	}
+	int nMode = cCmd == "reboot" ? ServiceManager::REBOOT : ( cCmd == "logout" ? ServiceManager::LOGOUT : ServiceManager::POWEROFF );
+	std::string cReason;
+	std::vector<std::string> cOpen;
+	status_t nError = pcManager->Shutdown( nMode, &cReason, nMode == ServiceManager::LOGOUT ? &cOpen : NULL, nTimeout );
+	if( check( nError, cReason ) < 0 )
+		return 1;
+	if( nMode != ServiceManager::LOGOUT )
+	{
+		printf( "%s\n", nMode == ServiceManager::REBOOT ? "rebooting" : "powering off" );
+		return 0;
+	}
+	if( cOpen.empty() )
+		printf( "logged out\n" );
+	else
+	{
+		printf( "logged out; still open after the timeout:" );
+		for( size_t i = 0; i < cOpen.size(); i++ )
+			printf( " %s", cOpen[i].c_str() );
+		printf( "\n" );
+	}
+	return 0;
+}
+
 static int run( ServiceManager *pcManager, int argc, char **argv )
 {
 	std::string cCmd = argv[1];
@@ -153,6 +199,21 @@ static int run( ServiceManager *pcManager, int argc, char **argv )
 			return 1;
 		for( size_t i = 0; i < cOrder.size(); i++ )
 			printf( "%d. %s\n", (int)i + 1, cOrder[i].c_str() );
+		return 0;
+	}
+
+	if( cCmd == "shutdown" || cCmd == "poweroff" || cCmd == "reboot" || cCmd == "logout" )
+		return do_shutdown( pcManager, cCmd, argc, argv );
+	if( cCmd == "session" )
+	{
+		std::string cUser, cHome;
+		int nUid = -1, nGid = -1;
+		if( check( pcManager->GetSession( &cUser, &nUid, &nGid, &cHome, &cReason ), cReason ) < 0 )
+			return 1;
+		if( cUser.empty() )
+			printf( "nobody is logged in\n" );
+		else
+			printf( "%s (uid %d, gid %d), home %s\n", cUser.c_str(), nUid, nGid, cHome.c_str() );
 		return 0;
 	}
 

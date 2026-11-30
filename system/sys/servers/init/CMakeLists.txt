@@ -2,9 +2,9 @@
 # /system/config/services/ in dependency order and keeps them running.  The
 # kernel runs /system/programs/init (system/apps/utils/systools/init.c), which
 # sets up the root symlinks and execs this; if it can't, the old boot runs.
-# (graph.cpp and policy.cpp: the logic, kept free of system calls so the unit
-# tests in tests/unit build it on the host: sb unit-test init)
-syllable_program(init_server SOURCES init_server.cpp graph.cpp policy.cpp
+# (graph.cpp, policy.cpp and shutdown.cpp: the logic, kept free of system
+# calls so the unit tests in tests/unit build it on the host: sb unit-test init)
+syllable_program(init_server SOURCES init_server.cpp graph.cpp policy.cpp shutdown.cpp
   LIBS libserver libsyllable INSTALL system/servers)
 target_include_directories(init_server PRIVATE ${SYLLABLE_SOURCE_DIR}/system/sys/include)
 
@@ -33,5 +33,8 @@ foreach(f ${_test_services})
   get_filename_component(n ${f} NAME)
   syllable_test_overlay(system/config/services/${n} FILE ${f})
 endforeach()
+# runs init_test in the shutdown tests' bootmode=legacy boot (no init_server)
+syllable_test_overlay(system/index/tasks/start/zz-init-test
+  FILE tests/image/overlay/system/index/tasks/start/zz-init-test)
 syllable_server(test_gui_server SOURCES tests/image/test_gui_server.cpp
   SERVICE tests/image/test-gui-server.service TEST_ONLY)

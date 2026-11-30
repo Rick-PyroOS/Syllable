@@ -35,9 +35,16 @@
  *  logout test: it writes APP_PROBE_UP when it is up and APP_PROBE_QUIT
  *  when the appserver asks it to quit.
  *
+ *  init_test --refuser: an application that won't quit (the logout and
+ *  shutdown timeouts).  init_test --stuck: the test-stuck service, which
+ *  ignores M_SERVER_QUIT and SIGTERM.  init_test --legacy: boot 3 of the
+ *  shutdown tests (below, "Logout and shutdown"), run by a tasks/start
+ *  script in a bootmode=legacy boot.
+ *
  *  The tests change things (they stop, kill and restart services) and run
  *  in an order that leaves the system up between them: the appserver
- *  restart is last.
+ *  restart is last of the first boot, then the reboot, and three more
+ *  boots test the shutdowns (BOOT_FILE says which boot it is).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,6 +61,7 @@
 #include <atheos/threads.h>
 #include <atheos/semaphore.h>
 #include <atheos/time.h>
+#include <atheos/kdebug.h>
 #include <util/message.h>
 #include <util/messenger.h>
 #include <util/looper.h>
@@ -68,6 +76,11 @@
 #include <servers/libserver/protocol.h>
 #include <servers/libserver/server.h>
 #include <example_protocol.h>
+#include <media/server.h>
+#include <util/settings.h>
+#include <storage/file.h>
+#include <fcntl.h>
+#include <pwd.h>
 
 using namespace os;
 
@@ -85,12 +98,39 @@ static const char *SHIPPED_ORDER = "appserver inputserver registrar mediaserver 
 
 static int g_nPassed = 0, g_nFailed = 0, g_nSkipped = 0;
 
+/* Where the lines go: stdout (init's, the kernel log), or with --legacy the
+   kernel log itself (dbprintf()): in a bootmode=legacy boot stdout is
+   start.sh's, a pipe the kernel stops reading when start.sh ends, and a
+   write to it then kills us (SIGPIPE) */
+static bool g_bKernelLog = false;
+
+static void put_line( const char *pzLine )
+{
+	if( g_bKernelLog )
+		dbprintf( "%s\n", pzLine );
+	else
+	{
+		printf( "%s\n", pzLine );
+		fflush( stdout );
+	}
+}
+
+static void put_linef( const char *pzFormat, ... ) __attribute__ ((format (printf, 1, 2)));
+static void put_linef( const char *pzFormat, ... )
+{
+	char zLine[1024];
+	va_list hArgs;
+	va_start( hArgs, pzFormat );
+	vsnprintf( zLine, sizeof( zLine ), pzFormat, hArgs );
+	va_end( hArgs );
+	put_line( zLine );
+}
+
 static void out( const char *pzPrefix, const char *pzFormat, va_list hArgs )
 {
 	char zLine[1024];
 	vsnprintf( zLine, sizeof( zLine ), pzFormat, hArgs );
-	printf( "%s%s\n", pzPrefix, zLine );
-	fflush( stdout );
+	put_linef( "%s%s", pzPrefix, zLine );
 }
 
 static void note( const char *pzFormat, ... )
@@ -111,12 +151,12 @@ static bool result( const char *pzName, bool bPass, const char *pzWhy = "", ... 
 	va_end( hArgs );
 	if( bPass )
 	{
-		printf( "PYRO-TEST: %s pass\n", pzName );
+		put_linef( "PYRO-TEST: %s pass", pzName );
 		g_nPassed++;
 	}
 	else
 	{
-		printf( "PYRO-TEST: %s fail (%s)\n", pzName, zWhy[0] ? zWhy : "no detail" );
+		put_linef( "PYRO-TEST: %s fail (%s)", pzName, zWhy[0] ? zWhy : "no detail" );
 		g_nFailed++;
 	}
 	fflush( stdout );
@@ -126,7 +166,7 @@ static bool result( const char *pzName, bool bPass, const char *pzWhy = "", ... 
 /* A test that can't be decided here (says why); counted apart */
 static void skip( const char *pzName, const char *pzWhy )
 {
-	printf( "PYRO-TEST: %s skip (%s)\n", pzName, pzWhy );
+	put_linef( "PYRO-TEST: %s skip (%s)", pzName, pzWhy );
 	fflush( stdout );
 	g_nSkipped++;
 }
@@ -1653,6 +1693,501 @@ static void test_gui_server_logout()
 	pcManager->Put();
 }
 
+/* ---------------------------------------------------------------------- */
+/* Logout and shutdown through init (M4)                                   */
+/*
+ * The tests run over four boots of one QEMU run (sb init-test boots it
+ * without -no-reboot, so a reboot keeps the disk's changes: snapshot=on
+ * lasts for the QEMU process).  BOOT_FILE says which boot this is:
+ *
+ *   1  every test above, the logout tests, then the reboot is set up (the
+ *      media server's volume changed, test-stuck started, an application
+ *      that won't quit) and "service reboot" asked for
+ *   2  the volume came back; GRUB is set to boot bootmode=legacy next and
+ *      the shutdown program asked to reboot (through init)
+ *   3  bootmode=legacy: no init_server, so a tasks/start script runs
+ *      init_test --legacy, which puts GRUB back and runs shutdown -r: the
+ *      old path through the appserver
+ *   4  init again: "service shutdown" powers the machine off (QEMU exits)
+ *
+ * Each boot prints "PYRO-TEST: boot N done P passed F failed S skipped"
+ * before it asks for the reboot or power off; the runner adds them up and
+ * checks the shutdowns it sees in the serial log (the order services
+ * stopped in, test-stuck's SIGKILL, the timeouts, QEMU exiting).
+ */
+static const char *BOOT_FILE = "/var/init-test-boot";
+static const char *GRUB_CUSTOM = "/boot/boot/grub/custom.cfg";
+static const char *GRUB_CUSTOM_SAVED = "/var/init-test-custom.cfg";
+static const char *AUTOLOGIN = "/system/config/autologin";
+static const char *REFUSER_ASKED = "/tmp/init_test_refuser.asked";
+static const char *STUCK_SERVICE = "test-stuck";
+
+/* The lines of a text, without their newlines (empty ones left out) */
+static std::vector<std::string> split_lines( const std::string &cText )
+{
+	std::vector<std::string> cLines;
+	std::string cLine;
+	for( size_t i = 0; i <= cText.size(); i++ )
+	{
+		if( i == cText.size() || cText[i] == '\n' )
+		{
+			if( !cLine.empty() )
+				cLines.push_back( cLine );
+			cLine = "";
+		}
+		else
+			cLine += cText[i];
+	}
+	return cLines;
+}
+
+static int boot_number()
+{
+	std::string cText = read_text( BOOT_FILE );
+	return cText.empty() ? 1 : atoi( cText.c_str() );
+}
+
+static void set_boot_number( int nBoot )
+{
+	char zText[16];
+	sprintf( zText, "%d\n", nBoot );
+	write_text( BOOT_FILE, zText );
+	sync();
+}
+
+static void boot_done( int nBoot )
+{
+	put_linef( "PYRO-TEST: boot %d done %d passed %d failed %d skipped", nBoot, g_nPassed, g_nFailed, g_nSkipped );
+	fflush( stdout );
+	sync();
+}
+
+/* The process id of a running process called pzName, or -1 */
+static proc_id process_named( const char *pzName )
+{
+	thread_info sInfo;
+	for( status_t nError = get_thread_info( -1, &sInfo ); nError >= 0; nError = get_next_thread_info( &sInfo ) )
+		if( strcmp( sInfo.ti_process_name, pzName ) == 0 )
+			return sInfo.ti_process_id;
+	return -1;
+}
+
+/* init's session: INIT_GET_SESSION ("user", and "shutdown": what is under way) */
+static int get_session( std::string *pcUser, int *pnShutdown )
+{
+	Message cReply;
+	int nError = simple_request( INIT_GET_SESSION, NULL, NULL, &cReply );
+	int32 nShutdown = -2;
+	*pcUser = "";
+	cReply.FindString( "user", pcUser );
+	cReply.FindInt32( "shutdown", &nShutdown );
+	*pnShutdown = nShutdown;
+	return nError;
+}
+
+/* init_test --refuser: an application that won't quit (its OkToQuit() says
+   no), with a window; it writes REFUSER_ASKED when asked */
+class RefuserApp : public Application
+{
+public:
+	RefuserApp() : Application( "application/x-vnd.pyro-init-test-refuser" ) {}
+	virtual bool OkToQuit()
+	{
+		write_text( REFUSER_ASKED, "asked\n" );
+		return false;
+	}
+};
+
+static int refuser()
+{
+	RefuserApp *pcApp = new RefuserApp();
+	Window *pcWindow = new Window( Rect( 320, 200, 419, 259 ), "init_test_refuser", "init_test: won't quit" );
+	pcWindow->AddChild( new View( Rect( 0, 0, 99, 59 ), "refuser" ) );
+	pcWindow->Show();
+	pcApp->Run();
+	return 0;
+}
+
+/* Starts init_test with pzArg in a process group of its own (so it can be
+   killed whole without killing us); its pid */
+static pid_t spawn_self( const char *pzArg )
+{
+	pid_t nPid = fork();
+	if( nPid == 0 )
+	{
+		setpgid( 0, 0 );
+		execl( SELF, SELF, pzArg, (char *)NULL );
+		_exit( 127 );
+	}
+	return nPid;
+}
+
+/* Is the process still there? */
+static bool alive( pid_t nPid )
+{
+	return nPid > 0 && kill( nPid, 0 ) == 0;
+}
+
+/* init_test --stuck: the test-stuck service.  It tells init it is ready
+   (with a port), then ignores M_SERVER_QUIT and SIGTERM, saying so, until
+   init's SIGKILL. */
+static void stuck_sigterm( int )
+{
+	static const char zLine[] = "PYRO-TEST-NOTE: test-stuck: got SIGTERM, ignoring it\n";
+	if( write( 1, zLine, sizeof( zLine ) - 1 ) < 0 )
+		return;
+}
+
+static int stuck_service()
+{
+	signal( SIGTERM, stuck_sigterm );
+	port_id hPort = create_port( "test_stuck", DEFAULT_PORT_SIZE );
+	server_notify_ready( NULL, hPort );
+	printf( "PYRO-TEST-NOTE: test-stuck: up (port %d)\n", (int)hPort );
+	fflush( stdout );
+	static char zBuffer[8192];
+	for( ;; )
+	{
+		uint32 nCode = 0;
+		if( get_msg( hPort, &nCode, zBuffer, sizeof( zBuffer ) ) < 0 )
+		{
+			snooze( 100000 );
+			continue;
+		}
+		if( nCode == M_SERVER_QUIT )
+		{
+			printf( "PYRO-TEST-NOTE: test-stuck: got M_SERVER_QUIT, ignoring it\n" );
+			fflush( stdout );
+		}
+	}
+	return 0;
+}
+
+static int set_volume( int nVolume )
+{
+	port_id hPort = find_port( "l:media_server" );
+	if( hPort < 0 )
+		return -ENOENT;
+	Message cSet( MEDIA_SERVER_SET_MASTER_VOLUME );
+	cSet.AddInt32( "volume", nVolume );
+	return Messenger( hPort ).SendMessage( &cSet ) < 0 ? -EIO : 0;
+}
+
+static int get_volume()
+{
+	port_id hPort = find_port( "l:media_server" );
+	if( hPort < 0 )
+		return -ENOENT;
+	Message cGet( MEDIA_SERVER_GET_MASTER_VOLUME ), cReply;
+	if( Messenger( hPort ).SendMessage( &cGet, &cReply, INFINITE_TIMEOUT, 5 * SEC ) < 0 )
+		return -ETIMEDOUT;
+	int32 nVolume = -1;
+	cReply.FindInt32( "volume", &nVolume );
+	return nVolume;
+}
+
+/* os::Settings file dlogin reads at start (appsettings.cpp) */
+static void write_autologin( bool bOn, const char *pzUser )
+{
+	unlink( AUTOLOGIN );
+	if( !bOn )
+		return;
+	try
+	{
+		Settings *pcSettings = new Settings( new File( AUTOLOGIN, O_RDWR | O_CREAT ) );
+		pcSettings->SetBool( "auto_login", true );
+		pcSettings->SetString( "auto_login_user", pzUser );
+		pcSettings->Save();
+		delete pcSettings;
+	}
+	catch( ... )
+	{
+		note( "can't write %s", AUTOLOGIN );
+	}
+}
+
+static void test_shutdown_refusals()
+{
+	ServiceManager *pcManager = ServiceManager::Get();
+	std::string cWhy;
+	int nError = pcManager->Shutdown( 7, &cWhy );
+	result( "shutdown-bad-action-einval", nError == -EINVAL, "error %d (%s)", nError, cWhy.c_str() );
+	std::string cUser;
+	int nShutdown;
+	nError = get_session( &cUser, &nShutdown );
+	result( "shutdown-none-under-way", nError == 0 && nShutdown == -1, "error %d, shutdown %d", nError, nShutdown );
+	pcManager->Put();
+}
+
+/* A real session (dlogin's autologin as root), then a logout through init:
+   the applications close (one that won't is left after the timeout), the
+   desktop goes, dlogin shows the login window again, every service keeps
+   running, and a libserver server gets the user's config saved */
+static void test_logout()
+{
+	ServiceManager *pcManager = ServiceManager::Get();
+	std::string cWhy;
+	struct passwd *psRoot = getpwnam( "root" );
+	std::string cRootHome = psRoot != NULL ? psRoot->pw_dir : "/home/root";
+
+	/* the example server, to see the user config saved */
+	pcManager->Start( EXAMPLE_SERVICE, &cWhy );
+	Svc sExample;
+	bool bExample = wait_for( EXAMPLE_SERVICE, StateIs( INIT_STATE_READY ), 10 * SEC, &sExample );
+
+	ask( "screendump logout-before" );
+	snooze( 2 * SEC );
+
+	/* log in: dlogin's autologin, by restarting it */
+	Svc sLogin;
+	get_svc( "dlogin", &sLogin );
+	write_autologin( true, "root" );
+	int nError = pcManager->Restart( "dlogin", &cWhy );
+	Svc sLoginNew;
+	bool bLoginBack = wait_for( "dlogin", BackWithNewPid( sLogin.m_nPid ), 20 * SEC, &sLoginNew );
+	bigtime_t nEnd = get_system_time() + 40 * SEC;
+	std::string cUser;
+	int nShutdown = -2;
+	while( get_system_time() < nEnd && !( process_named( "desktop" ) >= 0 && get_session( &cUser, &nShutdown ) == 0 && cUser == "root" ) )
+		snooze( 250000 );
+	write_autologin( false, NULL );
+	bool bDesktop = process_named( "desktop" ) >= 0;
+	result( "session-dlogin-tells-init", nError == 0 && bLoginBack && bDesktop && cUser == "root",
+			"restart %d (%s), %s, desktop %d, init's session user \"%s\"", nError, cWhy.c_str(), describe( sLoginNew ).c_str(),
+			(int)bDesktop, cUser.c_str() );
+	if( !bDesktop )
+	{
+		pcManager->Put();
+		return;
+	}
+	snooze( 5 * SEC );		/* the Dock and the rest of the desktop */
+
+	/* two applications: one quits when asked, one won't */
+	unlink( APP_PROBE_UP );
+	unlink( APP_PROBE_QUIT );
+	unlink( REFUSER_ASKED );
+	pid_t nProbe = spawn_self( "--app-probe" );
+	pid_t nRefuser = spawn_self( "--refuser" );
+	nEnd = get_system_time() + 10 * SEC;
+	while( !file_exists( APP_PROBE_UP ) && get_system_time() < nEnd )
+		snooze( 100000 );
+	snooze( 2 * SEC );
+	ask( "screendump logout-desktop" );
+	snooze( 2 * SEC );
+
+	std::vector<Svc> cBefore;
+	list_svcs( &cBefore );
+
+	/* service logout, waiting, with 5 s for the applications; a second
+	   logout while it runs is refused */
+	const char *pzOut = "/tmp/init_test_logout.out";
+	unlink( pzOut );
+	bigtime_t nStart = get_system_time();
+	pid_t nLogout = fork();
+	if( nLogout == 0 )
+	{
+		int hOut = open( pzOut, O_WRONLY | O_CREAT | O_TRUNC, 0644 );
+		dup2( hOut, 1 );
+		dup2( hOut, 2 );
+		execl( SERVICE_CMD, SERVICE_CMD, "logout", "--close-timeout", "5", (char *)NULL );
+		_exit( 127 );
+	}
+	snooze( SEC );
+	int nUnder = -2;
+	get_session( &cUser, &nUnder );
+	int nSecond = -1;
+	std::string cSecondWhy;
+	if( nUnder == INIT_SHUTDOWN_LOGOUT )
+		nSecond = pcManager->Shutdown( ServiceManager::LOGOUT, &cSecondWhy );
+	result( "logout-second-request-ealready", nUnder == INIT_SHUTDOWN_LOGOUT && nSecond == -EALREADY,
+			"under way %d; second logout %d (%s)", nUnder, nSecond, cSecondWhy.c_str() );
+	int nStatus = -1;
+	waitpid( nLogout, &nStatus, 0 );
+	int nTook = (int)( ( get_system_time() - nStart ) / 1000 );
+	std::string cOut = read_text( pzOut );
+	note( "service logout took %d ms: %s", nTook, cOut.c_str() );
+	result( "logout-command-ok", WIFEXITED( nStatus ) && WEXITSTATUS( nStatus ) == 0, "status %d: %s", nStatus, cOut.c_str() );
+	result( "logout-closes-applications-via-init", file_exists( APP_PROBE_QUIT ), "the probe wasn't asked to quit" );
+	result( "logout-refuser-asked", file_exists( REFUSER_ASKED ), "the refuser wasn't asked to quit" );
+	result( "logout-refuser-left-after-timeout", cOut.find( "x-vnd.pyro-init-test-refuser" ) != std::string::npos && nTook < 16000,
+			"took %d ms (5 s for the applications, 5 for the desktop): %s", nTook, cOut.c_str() );
+	result( "logout-desktop-gone", process_named( "desktop" ) < 0, "the desktop is still running" );
+	get_session( &cUser, &nShutdown );
+	result( "logout-session-over", cUser.empty() && nShutdown == -1, "init's session user \"%s\", shutdown %d", cUser.c_str(), nShutdown );
+
+	/* every service as it was: same pid, still up */
+	std::vector<Svc> cAfter;
+	list_svcs( &cAfter );
+	std::vector<std::string> cChanged;
+	for( size_t i = 0; i < cBefore.size(); i++ )
+	{
+		const Svc &b = cBefore[i];
+		if( b.m_nPid < 0 )
+			continue;
+		bool bSame = false;
+		for( size_t j = 0; j < cAfter.size(); j++ )
+			if( cAfter[j].m_cName == b.m_cName )
+				bSame = cAfter[j].m_nPid == b.m_nPid && cAfter[j].m_nState == b.m_nState;
+		if( !bSame )
+			cChanged.push_back( b.m_cName );
+	}
+	result( "logout-services-keep-running", cChanged.empty(), "changed: %s", join( cChanged ).c_str() );
+
+	ExampleLink cLink;
+	ExampleStatus sStatus;
+	int nStat = example_status( &cLink, &sStatus );
+	result( "logout-saves-user-config", bExample && nStat == 0 && sStatus.m_cLastHook == "save" && sStatus.m_cUser == "root" &&
+			sStatus.m_cHome == cRootHome && sStatus.m_nUid == ( psRoot != NULL ? (int)psRoot->pw_uid : 0 ),
+			"example %d, status %d: last hook \"%s\", user \"%s\", home \"%s\" (want %s), uid %d", (int)bExample, nStat,
+			sStatus.m_cLastHook.c_str(), sStatus.m_cUser.c_str(), sStatus.m_cHome.c_str(), cRootHome.c_str(), sStatus.m_nUid );
+
+	/* the login window again (the runner compares the screens) */
+	if( alive( nRefuser ) )
+		kill( -nRefuser, SIGKILL );
+	if( alive( nProbe ) )
+		kill( -nProbe, SIGKILL );
+	snooze( 3 * SEC );
+	ask( "screendump logout-after" );
+	snooze( 2 * SEC );
+
+	/* nobody logged in: a logout closes nothing, saves nothing, and is quick */
+	nStart = get_system_time();
+	int nRun = run( std::string( SERVICE_CMD ) + " logout --close-timeout 3" );
+	nTook = (int)( ( get_system_time() - nStart ) / 1000 );
+	result( "logout-nobody-quick", nRun == 0 && nTook < 8000, "status %d, %d ms", nRun, nTook );
+	Svc sLoginAfter;
+	get_svc( "dlogin", &sLoginAfter );
+	result( "logout-dlogin-same", sLoginAfter.m_nPid == sLoginNew.m_nPid && sLoginAfter.m_nState == INIT_STATE_READY,
+			"before %s; now %s", describe( sLoginNew ).c_str(), describe( sLoginAfter ).c_str() );
+	pcManager->Stop( EXAMPLE_SERVICE, false, &cWhy );
+	wait_for( EXAMPLE_SERVICE, StateIs( INIT_STATE_STOPPED ), 10 * SEC, &sExample );
+	pcManager->Put();
+}
+
+/* Boot 1, last: set up what the reboot is checked by, and ask for it */
+static bool start_reboot()
+{
+	ServiceManager *pcManager = ServiceManager::Get();
+	std::string cWhy;
+	int nSet = set_volume( 37 );
+	snooze( 500000 );
+	int nVolume = get_volume();
+	result( "mediaserver-volume-set", nSet == 0 && nVolume == 37, "set %d, volume now %d", nSet, nVolume );
+
+	int nError = pcManager->Start( STUCK_SERVICE, &cWhy );
+	Svc sStuck;
+	bool bStuck = wait_for( STUCK_SERVICE, StateIs( INIT_STATE_READY ), 10 * SEC, &sStuck );
+	result( "stuck-service-ready", nError == 0 && bStuck, "error %d (%s), %s", nError, cWhy.c_str(), describe( sStuck ).c_str() );
+
+	/* an application that won't quit: the reboot goes on after 5 s */
+	unlink( REFUSER_ASKED );
+	spawn_self( "--refuser" );
+	snooze( 3 * SEC );
+	pcManager->Put();
+
+	set_boot_number( 2 );
+	boot_done( 1 );
+	note( "asking for: service reboot --close-timeout 5" );
+	int nStatus = run( std::string( SERVICE_CMD ) + " reboot --close-timeout 5" );
+	note( "service reboot: status %d", nStatus );
+	return true;
+}
+
+/* Boot 2: the media server's volume survived; then reboot through the
+   shutdown program into a bootmode=legacy boot */
+static bool boot_2()
+{
+	std::string cWhy;
+	bool bUp = wait_all_up( g_cShipped, 60 * SEC, &cWhy );
+	result( "boot2-services-up", bUp, "%s", cWhy.c_str() );
+	int nVolume = get_volume();
+	result( "reboot-mediaserver-volume-kept", nVolume == 37, "volume %d after the reboot (set to 37 before it)", nVolume );
+
+	std::string cGrub = read_text( GRUB_CUSTOM );
+	write_text( GRUB_CUSTOM_SAVED, cGrub );
+	write_text( GRUB_CUSTOM, cGrub + "\n# init test: one boot without init_server\n"
+				"set pyro_serial=\"debug_port=1 debug_baudrate=115200 debug_plaintext=true bootmode=legacy\"\n" );
+	std::string cNew = read_text( GRUB_CUSTOM );
+	result( "grub-set-legacy", cNew.find( "bootmode=legacy" ) != std::string::npos, "%s: \"%s\"", GRUB_CUSTOM, cNew.c_str() );
+
+	set_boot_number( 3 );
+	boot_done( 2 );
+	note( "asking for: shutdown -r (through init)" );
+	int nStatus = system( "/system/programs/shutdown -r" );
+	note( "shutdown -r: status %d", nStatus );
+	return true;
+}
+
+/* Boot 3, bootmode=legacy (started by tasks/start/zz-init-test): no init;
+   the shutdown program falls back to the appserver */
+static int boot_3_legacy()
+{
+	g_bKernelLog = true;
+	put_linef( "PYRO-TEST: start legacy (pid %d)", (int)getpid() );
+	result( "legacy-no-init-server", find_port( INIT_SERVER_PORT ) < 0, "%s is there", INIT_SERVER_PORT );
+	bigtime_t nEnd = get_system_time() + 60 * SEC;
+	while( find_port( "l:media_server" ) < 0 && get_system_time() < nEnd )
+		snooze( 500000 );
+	result( "legacy-mediaserver-started-by-start-sh", find_port( "l:media_server" ) >= 0, "no l:media_server" );
+	int nVolume = get_volume();
+	result( "legacy-mediaserver-volume-kept", nVolume == 37, "volume %d", nVolume );
+	snooze( 5 * SEC );		/* the login screen */
+
+	std::string cSaved = read_text( GRUB_CUSTOM_SAVED );
+	if( !cSaved.empty() )
+		write_text( GRUB_CUSTOM, cSaved );
+	result( "grub-restored", read_text( GRUB_CUSTOM ).find( "bootmode=legacy" ) == std::string::npos, "%s still boots legacy", GRUB_CUSTOM );
+	set_boot_number( 4 );
+	boot_done( 3 );
+	note( "asking for: shutdown -r (no init: the appserver)" );
+	/* Its output into the kernel log too, for the runner, as it comes: the
+	   appserver reboots as soon as it has the request, and the kernel's
+	   SIGTERM (ignored) and SIGKILL (2 s later) sweep may come before
+	   shutdown has even exited */
+	signal( SIGTERM, SIG_IGN );
+	const char *pzOut = "/tmp/init_test_shutdown.out";
+	unlink( pzOut );
+	pid_t nShutdown = fork();
+	if( nShutdown == 0 )
+	{
+		int hOut = open( pzOut, O_WRONLY | O_CREAT | O_TRUNC, 0644 );
+		dup2( hOut, 1 );
+		dup2( hOut, 2 );
+		execl( "/system/programs/shutdown", "shutdown", "-r", (char *)NULL );
+		_exit( 127 );
+	}
+	size_t nShown = 0;
+	for( int i = 0; i < 600; i++ )
+	{
+		std::vector<std::string> cLines = split_lines( read_text( pzOut ) );
+		for( ; nShown < cLines.size(); nShown++ )
+			put_linef( "PYRO-TEST-NOTE: shutdown -r: %s", cLines[nShown].c_str() );
+		snooze( 50000 );
+	}
+	for( ;; )
+		snooze( SEC );
+	return 0;
+}
+
+/* Boot 4: init again, then power off */
+static bool boot_4()
+{
+	std::string cWhy;
+	bool bUp = wait_all_up( g_cShipped, 60 * SEC, &cWhy );
+	result( "boot4-services-up", bUp, "%s", cWhy.c_str() );
+	result( "legacy-reboot-came-back", find_port( INIT_SERVER_PORT ) >= 0, "no %s", INIT_SERVER_PORT );
+	int nVolume = get_volume();
+	result( "boot4-mediaserver-volume-kept", nVolume == 37, "volume %d", nVolume );
+	unlink( BOOT_FILE );
+	unlink( GRUB_CUSTOM_SAVED );
+	sync();
+	boot_done( 4 );
+	note( "asking for: service shutdown --close-timeout 5" );
+	int nStatus = run( std::string( SERVICE_CMD ) + " shutdown --close-timeout 5" );
+	note( "service shutdown: status %d", nStatus );
+	return true;
+}
+
 int main( int argc, char **argv )
 {
 	if( argc == 3 && strcmp( argv[1], "--mouse-moves" ) == 0 )
@@ -1661,15 +2196,29 @@ int main( int argc, char **argv )
 		return event_probe( argv[2] );
 	if( argc == 2 && strcmp( argv[1], "--app-probe" ) == 0 )
 		return app_probe();
+	if( argc == 2 && strcmp( argv[1], "--refuser" ) == 0 )
+		return refuser();
+	if( argc == 2 && strcmp( argv[1], "--stuck" ) == 0 )
+		return stuck_service();
+	if( argc == 2 && strcmp( argv[1], "--legacy" ) == 0 )
+		return boot_3_legacy();
 
 	g_cShipped = split( SHIPPED_ORDER );
-	printf( "PYRO-TEST: start (pid %d)\n", (int)getpid() );
+	int nBoot = boot_number();
+	printf( "PYRO-TEST: start (pid %d, boot %d)\n", (int)getpid(), nBoot );
 	fflush( stdout );
 
+	bool bAsked = false;		/* for a reboot or power off: init stops us soon */
 	if( find_port( INIT_SERVER_PORT ) < 0 )
 	{
 		result( "init-server-running", false, "no %s port", INIT_SERVER_PORT );
 	}
+	else if( nBoot == 2 )
+		bAsked = boot_2();
+	else if( nBoot == 4 )
+		bAsked = boot_4();
+	else if( nBoot != 1 )
+		result( "unexpected-boot", false, "%s says boot %d", BOOT_FILE, nBoot );
 	else
 	{
 		test_boot();
@@ -1691,9 +2240,16 @@ int main( int argc, char **argv )
 		test_input_server_restart();
 		test_pipeline_watchdog();
 		test_gui_server_logout();
+		test_shutdown_refusals();
+		test_logout();
 		test_appserver_restart();
+		bAsked = start_reboot();
 	}
-	printf( "PYRO-TEST: done %d passed %d failed %d skipped\n", g_nPassed, g_nFailed, g_nSkipped );
-	fflush( stdout );
+	if( bAsked )
+	{
+		for( ;; )
+			snooze( SEC );
+	}
+	boot_done( nBoot );
 	return 0;
 }

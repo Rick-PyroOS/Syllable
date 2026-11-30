@@ -55,6 +55,8 @@ struct Service
 	bigtime_t m_nCurrentDelay;
 	std::vector<bigtime_t> m_cRestartTimes;
 	bool m_bKilled;						/* init sent it SIGKILL */
+	int m_nStopStage;					/* while stopping: INIT_STOP_QUIT, _TERM or _KILL sent last (shutdown.h) */
+	bool m_bServerCore;					/* its M_SERVER_READY said "server_core": it takes user config and shutdown notices */
 	bool m_bRan;						/* a oneshot that has run this boot (only a start or restart request runs it again) */
 	bigtime_t m_nOrphanSince;			/* main thread gone, other threads left: since when (0: not seen) */
 	std::string m_cSentKey;				/* what watchers were last told (see InitServer::Flush()) */

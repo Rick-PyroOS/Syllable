@@ -1,0 +1,9 @@
+# Test images only (sb init-test): a bootmode=legacy boot has no init_server
+# to start init_test, so this does it (start.sh sources every tasks/start
+# script, with its own arguments: $1 is the boot mode).  It does nothing in
+# any other boot.  init_test --legacy writes to the kernel log itself:
+# start.sh's output is a pipe the kernel stops reading when start.sh ends.
+if [ "$1" = legacy ] && [ -x /system/tests/init_test ]
+then
+	/system/tests/init_test --legacy > /dev/null 2>&1 &
+fi

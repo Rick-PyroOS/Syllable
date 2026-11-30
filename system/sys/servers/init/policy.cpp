@@ -19,7 +19,8 @@ Service::Service()
 	  m_nStopTimeout( 5 ), m_bEnabled( true ), m_bDisplayServer( false ), m_bProfile( false ), m_bOverride( false ),
 	  m_nState( INIT_STATE_STOPPED ), m_bWanted( false ), m_nPid( -1 ), m_hPort( -1 ),
 	  m_nRestarts( 0 ), m_nLastExit( 0 ), m_nStartedAt( 0 ), m_nNextStart( 0 ), m_nDeadline( 0 ),
-	  m_nCurrentDelay( 0 ), m_bKilled( false ), m_bRan( false ), m_nOrphanSince( 0 )
+	  m_nCurrentDelay( 0 ), m_bKilled( false ), m_nStopStage( 0 ), m_bServerCore( false ), m_bRan( false ),
+	  m_nOrphanSince( 0 )
 {
 }
 
