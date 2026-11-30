@@ -72,7 +72,8 @@ int server_main( ServerCore *pcServer, Looper *pcLooper );
 bool server_main_args( const char *pzProgram, int argc, char **argv );
 
 /* Sends M_SERVER_READY for a ServerCore: the INIT_SERVICE name, the port,
-   the pid.  Nothing when it isn't under init. */
+   the pid, and "server_core" (init then sends it the user config and
+   shutdown messages).  Nothing when it isn't under init. */
 status_t server_ready( ServerCore *pcServer, port_id hPort );
 
 }

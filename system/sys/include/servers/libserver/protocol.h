@@ -26,7 +26,11 @@
 enum
 {
 	/* A service to init: "I'm up."  Fields: "name" (string), "port" (int32,
-	   the port the service answers on, or -1), "pid" (int32). No reply. */
+	   the port the service answers on, or -1), "pid" (int32), and from
+	   libserver's os::Server and os::GuiServer "server_core" (bool, true):
+	   it handles every control message (os::ServerCore), so init sends it
+	   M_SERVER_SAVE_USER_CONFIG and M_SYSTEM_SHUTDOWN at a logout or
+	   shutdown.  No reply. */
 	M_SERVER_READY = 2000000100,
 
 	/* Requests to l:init_server.  Every reply has "error" (int32, 0 or a
@@ -57,8 +61,44 @@ enum
 	   per changed service; "snapshot" (bool) on the first one */
 	INIT_SERVICE_CHANGED,
 
+	/* Who is logged in, from the program that runs the session (dlogin now,
+	   loginserver later): "user" (string; "" or none: nobody), "uid", "gid"
+	   (int32), "home" (string).  init sends them with
+	   M_SERVER_SAVE_USER_CONFIG at a logout or shutdown.  Reply: none but
+	   "error". */
+	INIT_SET_SESSION,
+	/* Reply: "user" ("" for nobody), "uid", "gid", "home", and "shutdown"
+	   (int32): the logout or shutdown under way (INIT_SHUTDOWN_*), or -1 */
+	INIT_GET_SESSION,
+
 	/* init's own internal timer and child messages (not for clients) */
 	INIT_PRIVATE_FIRST = 2000000300
+};
+
+/* M_SYSTEM_SHUTDOWN (<syllable/messages.h>) to l:init_server ends the session
+   and, for a power off or reboot, stops every service in reverse dependency
+   order, syncs and powers off or reboots.  Fields:
+     "action" (int32): one of these (the numbers shutdown.cpp and the Dock
+       have always sent the appserver in DR_CLOSE_WINDOWS);
+     "close_timeout" (int32, seconds, optional, 1-300, default
+       INIT_CLOSE_TIMEOUT): how long the applications get to close;
+     "wait" (bool, optional, logout only): reply when the session has ended,
+       with "still_open" (strings: the applications that hadn't closed in
+       time).  Otherwise init replies at once.
+   Reply "error": 0, -EINVAL (no such action) or -EALREADY (a shutdown or
+   logout is already under way: the first one goes on as asked).
+   init sends M_SYSTEM_SHUTDOWN with the same "action" on to the services
+   that handle it (M_SERVER_READY's "server_core"), as a notice. */
+enum
+{
+	INIT_SHUTDOWN_LOGOUT = 0,
+	INIT_SHUTDOWN_POWEROFF = 1,
+	INIT_SHUTDOWN_REBOOT = 2
+};
+enum
+{
+	INIT_CLOSE_TIMEOUT = 30,			/* seconds the applications get by default */
+	INIT_SHUTDOWN_DEADLINE = 60			/* seconds after which init powers off or reboots anyway */
 };
 
 /* The service fields in INIT_LIST_SERVICES, INIT_GET_SERVICE and

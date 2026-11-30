@@ -70,6 +70,31 @@ public:
 	status_t SetOption( const std::string &cName, const std::string &cKey, const std::string &cValue,
 						std::string *pcNote = NULL, std::string *pcFile = NULL, std::string *pcReason = NULL );
 
+	/* What Shutdown() asks for (the numbers the appserver's DR_CLOSE_WINDOWS
+	   has always taken) */
+	enum ShutdownMode { LOGOUT = 0, POWEROFF = 1, REBOOT = 2 };
+
+	/* Ends the session (init asks the appserver to close the applications
+	   and the servers to save the user's config) and, for POWEROFF and
+	   REBOOT, stops every service in reverse order and powers off or
+	   reboots.  Returns once init has taken it on (0), or -EALREADY (a
+	   logout or shutdown is under way), -EINVAL, or -ENOENT when init isn't
+	   running: then the caller should do what it did before init
+	   (DR_CLOSE_WINDOWS to the appserver).  nCloseTimeout: seconds the
+	   applications get to close (0: init's default).  pcStillOpen, with
+	   LOGOUT only: wait until the session has ended, and get the
+	   applications that hadn't closed in time.  Anyone may ask: init can't
+	   yet tell who sent a message. */
+	status_t Shutdown( int nMode, std::string *pcReason = NULL, std::vector<std::string> *pcStillOpen = NULL,
+					   int nCloseTimeout = 0 );
+
+	/* Who is logged in, for init to pass on at logout and shutdown: from the
+	   program that runs the session (dlogin).  cUser "": nobody. */
+	status_t SetSession( const std::string &cUser, int nUid, int nGid, const std::string &cHome,
+						 std::string *pcReason = NULL );
+	status_t GetSession( std::string *pcUser, int *pnUid = NULL, int *pnGid = NULL, std::string *pcHome = NULL,
+						 std::string *pcReason = NULL );
+
 	/* Live updates to pcHandler: of service cName, or of every service
 	   (""). Watching again replaces the handler's name. */
 	status_t Watch( Handler *pcHandler, const std::string &cName = "", std::string *pcReason = NULL );

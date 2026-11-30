@@ -18,6 +18,9 @@
 using namespace os;
 
 typedef char services_changed_matches[ (int)ServiceManager::M_SERVICES_CHANGED == (int)INIT_SERVICE_CHANGED ? 1 : -1 ];
+typedef char logout_matches[ (int)ServiceManager::LOGOUT == (int)INIT_SHUTDOWN_LOGOUT ? 1 : -1 ];
+typedef char poweroff_matches[ (int)ServiceManager::POWEROFF == (int)INIT_SHUTDOWN_POWEROFF ? 1 : -1 ];
+typedef char reboot_matches[ (int)ServiceManager::REBOOT == (int)INIT_SHUTDOWN_REBOOT ? 1 : -1 ];
 
 static Locker g_cInstanceLock( "service_manager_instance" );
 static ServiceManager *g_pcInstance = NULL;
@@ -187,6 +190,67 @@ status_t ServiceManager::SetOption( const std::string &cName, const std::string 
 
 /* ---------------------------------------------------------------------- */
 /* Watching                                                                */
+
+status_t ServiceManager::Shutdown( int nMode, std::string *pcReason, std::vector<std::string> *pcStillOpen,
+								   int nCloseTimeout )
+{
+	Message cReq( M_SYSTEM_SHUTDOWN ), cReply;
+	cReq.AddInt32( "action", nMode );
+	if( nCloseTimeout > 0 )
+		cReq.AddInt32( "close_timeout", nCloseTimeout );
+	bool bWait = pcStillOpen != NULL && nMode == LOGOUT;
+	if( bWait )
+		cReq.AddBool( "wait", true );
+	/* A waited-for logout lasts as long as the applications take to close */
+	bigtime_t nTimeout = -1;
+	if( bWait )
+		nTimeout = (bigtime_t)( ( nCloseTimeout > 0 ? nCloseTimeout : INIT_CLOSE_TIMEOUT ) + 30 ) * 1000000;
+	status_t nError = SendRequest( &cReq, &cReply, pcReason, nTimeout );
+	if( pcStillOpen != NULL )
+	{
+		pcStillOpen->clear();
+		std::string cName;
+		for( int i = 0; nError == 0 && cReply.FindString( "still_open", &cName, i ) == 0; i++ )
+			pcStillOpen->push_back( cName );
+	}
+	return nError;
+}
+
+status_t ServiceManager::SetSession( const std::string &cUser, int nUid, int nGid, const std::string &cHome,
+									 std::string *pcReason )
+{
+	Message cReq( INIT_SET_SESSION ), cReply;
+	cReq.AddString( "user", cUser );
+	cReq.AddInt32( "uid", nUid );
+	cReq.AddInt32( "gid", nGid );
+	cReq.AddString( "home", cHome );
+	return SendRequest( &cReq, &cReply, pcReason );
+}
+
+status_t ServiceManager::GetSession( std::string *pcUser, int *pnUid, int *pnGid, std::string *pcHome,
+									 std::string *pcReason )
+{
+	Message cReq( INIT_GET_SESSION ), cReply;
+	status_t nError = SendRequest( &cReq, &cReply, pcReason );
+	int32 nUid = -1, nGid = -1;
+	std::string cUser, cHome;
+	if( nError == 0 )
+	{
+		cReply.FindString( "user", &cUser );
+		cReply.FindInt32( "uid", &nUid );
+		cReply.FindInt32( "gid", &nGid );
+		cReply.FindString( "home", &cHome );
+	}
+	if( pcUser != NULL )
+		*pcUser = cUser;
+	if( pnUid != NULL )
+		*pnUid = nUid;
+	if( pnGid != NULL )
+		*pnGid = nGid;
+	if( pcHome != NULL )
+		*pcHome = cHome;
+	return nError;
+}
 
 status_t ServiceManager::Watch( Handler *pcHandler, const std::string &cName, std::string *pcReason )
 {

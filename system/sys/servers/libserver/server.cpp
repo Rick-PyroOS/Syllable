@@ -20,9 +20,11 @@ bool os::server_started_by_init()
 	return pzName != NULL && pzName[0] != '\0';
 }
 
-status_t os::server_notify_ready( const char *pzName, port_id hPort )
+/* M_SERVER_READY; bCore: "server_core", the sender handles every control
+   message (a ServerCore) */
+static status_t notify_ready( const char *pzName, port_id hPort, bool bCore )
 {
-	if( !server_started_by_init() )
+	if( !os::server_started_by_init() )
 		return 0;
 	if( pzName == NULL )
 		pzName = getenv( INIT_SERVICE_ENV );
@@ -35,7 +37,14 @@ status_t os::server_notify_ready( const char *pzName, port_id hPort )
 	cMsg.AddString( "name", pzName );
 	cMsg.AddInt32( "port", hPort );
 	cMsg.AddInt32( "pid", getpid() );
+	if( bCore )
+		cMsg.AddBool( "server_core", true );
 	return Messenger( hInit ).SendMessage( &cMsg );
+}
+
+status_t os::server_notify_ready( const char *pzName, port_id hPort )
+{
+	return notify_ready( pzName, hPort, false );
 }
 
 bool os::server_handle_control( Message *pcMessage )
@@ -51,7 +60,7 @@ status_t os::server_ready( ServerCore *pcServer, port_id hPort )
 {
 	if( !pcServer->IsUnderInit() )
 		return 0;
-	return server_notify_ready( NULL, hPort );
+	return notify_ready( NULL, hPort, true );
 }
 
 bool os::server_main_args( const char *pzProgram, int argc, char **argv )
