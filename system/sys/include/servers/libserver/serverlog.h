@@ -8,12 +8,15 @@
  *      os::ServerLog::LogFields( SYSLOG_WARNING, &cFields, "no audio device found" );
  *
  *  Each call sends one SYSLOG_WRITE (<servers/libserver/log.h>) to
- *  syslogserver (l:syslog_server): the level, the server's tag (its init
- *  service name; SetTag() changes it), the pid and uid, the text and the
- *  extra fields (strings, written as key=value).  It never waits: when
- *  syslogserver isn't up or its port is full, the line goes to stderr
- *  instead (under init that is init's log pipe, which gets it to
- *  syslogserver later, with the level: "<3>text").
+ *  syslogserver (l:syslog_server): the level, the tag (GetTag()), the pid
+ *  and uid, the text and the extra fields (strings, written as key=value).
+ *  It never waits: when syslogserver isn't up or its port is full, the
+ *  line goes to stderr instead (under init that is init's log pipe, which
+ *  gets it to syslogserver later, with the level: "<3>text").
+ *
+ *  Applications use it too (system/apps/demos/SyslogDemo shows how): their
+ *  tag is "app/<program name>" unless they SetTag() another, and their
+ *  lines are marked "?" in the log, as no init service backs the claim.
  *
  *  A plain printf() or fprintf( stderr ) reaches the log too, through init's
  *  pipes (stdout at info, stderr at warning); ServerLog adds the level and
@@ -35,9 +38,16 @@ class Message;
 class ServerLog
 {
 public:
-	/* The tag records go out with: by default the INIT_SERVICE name init
-	   gives the server, else what SERVER_MAIN() sets (the server's name),
-	   else "server" */
+	/* The tag records go out with:
+	   - a program init started as a service: its service name
+	     (INIT_SERVICE, when INIT_SERVICE_PID is this program's pid),
+	     whatever SetTag() says;
+	   - else what SetTag() set: SERVER_MAIN() sets the server's name, for
+	     a server run by hand; an application can set its own;
+	   - else "app/" and the program's name in lower case
+	     ("app/syslogdemo").  A program a service started (an application
+	     run from dlogin's session) inherits INIT_SERVICE, but isn't that
+	     service, so this is its default too. */
 	static void SetTag( const std::string &cTag );
 	static std::string GetTag();
 

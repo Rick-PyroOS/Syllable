@@ -18,6 +18,12 @@
 
 /* Set by init in every service's environment: the service's name. */
 #define INIT_SERVICE_ENV	"INIT_SERVICE"
+/* ... and the pid init started it with (getpid() in the child, decimal).
+   The environment is inherited, so every program a service starts (every
+   application the user runs from dlogin's session, say) has INIT_SERVICE
+   too; this tells the service itself from its children
+   (os::ServerLog, libsyslog). */
+#define INIT_SERVICE_PID_ENV	"INIT_SERVICE_PID"
 
 /* Where the service files are */
 #define INIT_SERVICE_DIR	"/system/config/services"

@@ -284,6 +284,24 @@ bool InitServer::Start( Service *pcService )
 	{
 		/* The child.  Only async-signal-safe calls from here on. */
 		setenv( INIT_SERVICE_ENV, pcService->m_cName.c_str(), 1 );
+		/* and its pid, so the service can tell itself from the programs
+		   it starts, which inherit INIT_SERVICE (os::ServerLog).  By hand:
+		   snprintf() isn't async-signal-safe. */
+		{
+			char zPid[16];
+			int nLen = 0;
+			unsigned nValue = (unsigned)getpid();
+			char zRev[16];
+			do
+			{
+				zRev[nLen++] = '0' + nValue % 10;
+				nValue /= 10;
+			} while( nValue != 0 && nLen < 15 );
+			for( int i = 0; i < nLen; i++ )
+				zPid[i] = zRev[nLen - 1 - i];
+			zPid[nLen] = '\0';
+			setenv( INIT_SERVICE_PID_ENV, zPid, 1 );
+		}
 		setenv( "BOOTMODE", m_cBootMode.c_str(), 1 );
 		if( !cToken.empty() )
 			setenv( SYSLOG_INIT_TOKEN_ENV, cToken.c_str(), 1 );

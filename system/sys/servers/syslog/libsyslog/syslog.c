@@ -208,7 +208,8 @@ void vsyslog( int nPriority, const char *pzFormat, va_list hArgs )
 	char zFormat[512], zText[SYSLOG_MAX_TEXT];
 	const char *s;
 	size_t n = 0;
-	int bUnderInit;
+	const char *pzService, *pzServicePid;
+	int bUnderInit, bService;
 
 	if( ( LOG_MASK( nLevel ) & g_nMask ) == 0 || pzFormat == NULL )
 		return;
@@ -241,12 +242,22 @@ void vsyslog( int nPriority, const char *pzFormat, va_list hArgs )
 	while( n > 0 && zText[n - 1] == '\n' )
 		zText[--n] = '\0';
 
-	bUnderInit = getenv( "INIT_SERVICE" ) != NULL && getenv( "INIT_SERVICE" )[0] != '\0';
+	/* Under init: INIT_SERVICE is set, for the service and for whatever
+	   it starts (they inherit it).  Their stderr is most likely the
+	   service's log pipe, where "<N>" gives the level; a program that
+	   isn't the service itself (INIT_SERVICE_PID isn't its pid) puts its
+	   ident in the text, as the line goes in under the service's tag. */
+	pzService = getenv( "INIT_SERVICE" );
+	pzServicePid = getenv( "INIT_SERVICE_PID" );
+	bUnderInit = pzService != NULL && pzService[0] != '\0' && !isatty( 2 );
+	bService = bUnderInit && ( pzServicePid == NULL || pzServicePid[0] == '\0' || atoi( pzServicePid ) == g_nPid );
 	if( send_record( nLevel, tag(), zText ) < 0 && ( bUnderInit || ( g_nOptions & LOG_CONS ) ) &&
 		!( g_nOptions & LOG_PERROR ) )
 	{
-		if( bUnderInit )
+		if( bService )
 			fprintf( stderr, "<%d>%s\n", nLevel, zText );
+		else if( bUnderInit )
+			fprintf( stderr, "<%d>%s: %s\n", nLevel, tag(), zText );
 		else
 			fprintf( stderr, "%s: %s\n", tag(), zText );
 	}

@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
+#include <errno.h>
 #include <unistd.h>
 #include <atheos/msgport.h>
 #include <atheos/threads.h>
@@ -32,15 +34,40 @@ void ServerLog::SetTag( const std::string &cTag )
 	g_cLock.Unlock();
 }
 
-std::string ServerLog::GetTag()
+/* Is this program the one init started as a service (INIT_SERVICE set, and
+   INIT_SERVICE_PID ours), rather than a program a service started, which
+   inherited INIT_SERVICE (an application the user runs from dlogin's
+   session, a command a script runs)? */
+static bool is_init_service()
 {
 	const char *pzService = getenv( INIT_SERVICE_ENV );
-	if( pzService != NULL && pzService[0] != '\0' )
-		return pzService;
+	if( pzService == NULL || pzService[0] == '\0' )
+		return false;
+	const char *pzPid = getenv( INIT_SERVICE_PID_ENV );
+	if( pzPid == NULL || pzPid[0] == '\0' )
+		return true;			/* an init that doesn't say: as before */
+	return atoi( pzPid ) == g_nPid;
+}
+
+/* "app/" and the program's name in lower case ("app/syslogdemo") */
+static std::string default_app_tag()
+{
+	std::string cName = program_invocation_short_name != NULL ? program_invocation_short_name : "";
+	for( size_t i = 0; i < cName.size(); i++ )
+		cName[i] = tolower( (unsigned char)cName[i] );
+	return "app/" + ( cName.empty() ? std::string( "unknown" ) : cName );
+}
+
+std::string ServerLog::GetTag()
+{
+	/* A service init started: its service name, whatever SetTag() said
+	   (the line is then confirmed, without "?") */
+	if( is_init_service() )
+		return getenv( INIT_SERVICE_ENV );
 	g_cLock.Lock();
-	std::string cTag = g_cTag.empty() ? std::string( "server" ) : g_cTag;
+	std::string cTag = g_cTag;
 	g_cLock.Unlock();
-	return cTag;
+	return cTag.empty() ? default_app_tag() : cTag;
 }
 
 /* syslogserver's port, if it is there and has room (never waits on it) */
@@ -90,10 +117,16 @@ int ServerLog::Write( int nLevel, const std::string &cText, const Message *pcFie
 		g_hPort = -1;
 		g_cLock.Unlock();
 	}
-	/* Under init, stderr is init's pipe: "<N>" carries the level */
+	/* A service's stderr is init's pipe: "<N>" carries the level.  A
+	   program a service started (INIT_SERVICE inherited) most likely
+	   writes into that service's pipe too, unless it's on a terminal: the
+	   level, and its own tag in the text, as the line goes in under the
+	   service's tag. */
 	const char *pzService = getenv( INIT_SERVICE_ENV );
-	if( pzService != NULL && pzService[0] != '\0' )
+	if( is_init_service() )
 		fprintf( stderr, "<%d>%s\n", nLevel, cShort.c_str() );
+	else if( pzService != NULL && pzService[0] != '\0' && !isatty( 2 ) )
+		fprintf( stderr, "<%d>%s: %s\n", nLevel, cTag.c_str(), cShort.c_str() );
 	else
 		fprintf( stderr, "%s: %s: %s\n", cTag.c_str(), log_level_name( nLevel ), cShort.c_str() );
 	fflush( stderr );
