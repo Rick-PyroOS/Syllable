@@ -66,6 +66,7 @@ public:
 	
 	// Messages/Events
 	void					HandleMessage( Message* pcMessage );
+	void					TimerTick( int nID );
 	status_t				EnqueueDeviceMessage( Message* pcMessage );
 	status_t				EnqueueMethodMessage( Message* pcMessage );
 	
@@ -119,6 +120,7 @@ private:
 	static status_t			Pipeline( void *pData );
 	static status_t			KeyRepeat( void *pData );
 	void					Pipe( void );
+	bool					PipelineHealthy( const char** ppzWhy );
 	
 	bool					CleanupEvents( MessageQueue* pcEvents );
 	bool					MethodizeEvents( MessageQueue* pcEvents );
@@ -181,6 +183,10 @@ private:
 	port_id		 			m_hInputServerPort;
 	port_id					m_hAppServerPort;
 	thread_id				m_hPipeline;
+	// Pipeline watchdog: Pipe() counts its passes, a timer checks they go on
+	static volatile uint32	s_nPipelineBeat;
+	uint32					m_nLastBeat;
+	bigtime_t				m_nLastBeatChange;
 	thread_id				m_hKeyRepeat;
 	
 	// Container for add-ons

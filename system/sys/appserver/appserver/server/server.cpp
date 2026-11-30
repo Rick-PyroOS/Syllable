@@ -45,6 +45,7 @@
 #include <util/shortcutkey.h>
 #include <servers/inputserver/inputsettings.h>
 #include <servers/inputserver/protocol.h>
+#include <servers/libserver/server.h>
 
 #include "ddriver.h"
 #include "server.h"
@@ -904,6 +905,9 @@ void AppServer::Run( void )
 	InitInputSystem();
 
 	set_app_server_port( m_hRequestPort );
+
+	// Tell init_server the appserver is up: os::Applications can connect now
+	os::server_notify_ready( NULL, m_hRequestPort );
 
 	int nFile = open( "/system/fonts/", O_RDONLY | O_NOTRAVERSE );
 

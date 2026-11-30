@@ -22,6 +22,7 @@ public:
 	
 private:
 	VoyeurWindow*	m_pcWindow;
+	bool			m_bLCtrl, m_bRCtrl, m_bLAlt, m_bRAlt;	// for Ctrl+Alt+V
 };
 
 

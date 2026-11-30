@@ -24,6 +24,7 @@
 //----------------------------------------------------------------------------
 
 Voyeur::Voyeur( void )
+	: m_bLCtrl( false ), m_bRCtrl( false ), m_bLAlt( false ), m_bRAlt( false )
 {
 	//CALLED();
 	
@@ -42,8 +43,10 @@ Voyeur::~Voyeur()
 {
 	//CALLED();
 	
-	if(m_pcWindow)
-		delete m_pcWindow;
+	/* A window is a looper: it is quit, not deleted (it deletes itself) */
+	if(m_pcWindow && m_pcWindow->Lock() == 0)
+		m_pcWindow->Quit();
+	m_pcWindow = NULL;
 }
 
 //----------------------------------------------------------------------------
@@ -152,9 +155,9 @@ static void InsertKeyEvent( VoyeurWindow* pcWindow, Message* pcMessage )
 		( pcMessage->GetCode() == M_KEY_UP ) ? "KEY_UP  " : "KEY_DOWN",
 		(unsigned)( nRaw & 0x7f ), RawKeyName( nRaw & 0x7f ), (unsigned)nRaw,
 		(unsigned)nQual, zQual );
-	pcWindow->Insert( zBuffer );
+	pcWindow->Append( zBuffer );
 	snprintf( zBuffer, sizeof( zBuffer ), "          string %s  raw string %s\n\n", zString, zRawString );
-	pcWindow->Insert( zBuffer );
+	pcWindow->Append( zBuffer );
 }
 
 //----------------------------------------------------------------------------
@@ -168,6 +171,31 @@ MessageFilterResult Voyeur::Filter( Message* pcMessage, MessageList tOutList )
 {
 	//CALLED();
 	
+	/* Ctrl+Alt+V shows or hides the window (it hides when closed).  Filters
+	   run before the key events get their qualifiers, so the Ctrl and Alt
+	   keys are followed here from the raw codes (bit 7: released). */
+	if(pcMessage->GetCode() == M_KEY_DOWN || pcMessage->GetCode() == M_KEY_UP) {
+		int32 nRaw = 0;
+		if(pcMessage->FindInt32("_raw_key", &nRaw) != 0)
+			pcMessage->FindInt32("_key", &nRaw);
+		bool bDown = pcMessage->GetCode() == M_KEY_DOWN && !(nRaw & 0x80);
+		switch(nRaw & 0x7f) {
+			case 0x5c: m_bLCtrl = bDown; break;		// LCtrl
+			case 0x60: m_bRCtrl = bDown; break;		// RCtrl
+			case 0x5d: m_bLAlt = bDown; break;		// LAlt
+			case 0x5f: m_bRAlt = bDown; break;		// RAlt
+			case 0x4f:								// V
+				if((m_bLCtrl || m_bRCtrl) && (m_bLAlt || m_bRAlt)) {
+					if(bDown)
+						m_pcWindow->Toggle();
+					return MF_DISCARD_MESSAGE;
+				}
+				break;
+		}
+	}
+	if(!m_pcWindow->IsShown())
+		return MF_DISPATCH_MESSAGE;
+	
 	switch(pcMessage->GetCode()) {
 		case M_MOUSE_DOWN: {
 			int32 nButton;
@@ -175,10 +203,10 @@ MessageFilterResult Voyeur::Filter( Message* pcMessage, MessageList tOutList )
 						
 			pcMessage->FindInt32("_button", &nButton);
 			
-			m_pcWindow->Insert("****** Voyeur ****** : M_MOUSE_DOWN\n");
+			m_pcWindow->Append("****** Voyeur ****** : M_MOUSE_DOWN\n");
 			snprintf(zBuffer, sizeof(zBuffer), "****** Voyeur ****** : Buttons pressed:  %d\n", nButton);
-			m_pcWindow->Insert(zBuffer);
-			m_pcWindow->Insert("\n");
+			m_pcWindow->Append(zBuffer);
+			m_pcWindow->Append("\n");
 		} break;
 		case M_MOUSE_UP: {
 			int32 nButton;
@@ -186,10 +214,10 @@ MessageFilterResult Voyeur::Filter( Message* pcMessage, MessageList tOutList )
 						
 			pcMessage->FindInt32("_button", &nButton);
 			
-			m_pcWindow->Insert("****** Voyeur ****** : M_MOUSE_UP\n");
+			m_pcWindow->Append("****** Voyeur ****** : M_MOUSE_UP\n");
 			snprintf(zBuffer, sizeof(zBuffer), "****** Voyeur ****** : Buttons pressed:  %d\n", nButton);
-			m_pcWindow->Insert(zBuffer);
-			m_pcWindow->Insert("\n");
+			m_pcWindow->Append(zBuffer);
+			m_pcWindow->Append("\n");
 		} break;
 		case M_MOUSE_MOVED: {
 			Point cDeltaMove;
@@ -197,10 +225,10 @@ MessageFilterResult Voyeur::Filter( Message* pcMessage, MessageList tOutList )
 						
 			pcMessage->FindPoint("delta_move", &cDeltaMove);
 			
-			m_pcWindow->Insert("****** Voyeur ****** : M_MOUSE_MOVED\n");
+			m_pcWindow->Append("****** Voyeur ****** : M_MOUSE_MOVED\n");
 			snprintf(zBuffer, sizeof(zBuffer), "****** Voyeur ****** : X:  %f, Y:  %f\n", cDeltaMove.x, cDeltaMove.y);
-			m_pcWindow->Insert(zBuffer);
-			m_pcWindow->Insert("\n");
+			m_pcWindow->Append(zBuffer);
+			m_pcWindow->Append("\n");
 		} break;
 		case M_WHEEL_MOVED: {
 			Point cDeltaMove;
@@ -208,10 +236,10 @@ MessageFilterResult Voyeur::Filter( Message* pcMessage, MessageList tOutList )
 						
 			pcMessage->FindPoint("delta_move", &cDeltaMove);
 			
-			m_pcWindow->Insert("****** Voyeur ****** : M_WHEEL_MOVED\n");
+			m_pcWindow->Append("****** Voyeur ****** : M_WHEEL_MOVED\n");
 			snprintf(zBuffer, sizeof(zBuffer), "****** Voyeur ****** : X:  %f, Y:  %f\n", cDeltaMove.x, cDeltaMove.y);
-			m_pcWindow->Insert(zBuffer);
-			m_pcWindow->Insert("\n");
+			m_pcWindow->Append(zBuffer);
+			m_pcWindow->Append("\n");
 		} break;
 		case M_KEY_DOWN:
 		case M_KEY_UP:

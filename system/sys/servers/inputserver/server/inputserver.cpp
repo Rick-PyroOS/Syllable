@@ -27,6 +27,7 @@
 
 #include <util/locker.h>
 #include <util/string.h>
+#include <servers/libserver/server.h>
 
 
 #include <servers/inputserver/protocol.h>
@@ -51,6 +52,17 @@ InputServer* g_pcInServ;
 bool InputServer::s_bRestart = false;
 bool InputServer::s_bQuit = false;
 bool InputServer::s_bInputMethodAware = false;
+volatile uint32 InputServer::s_nPipelineBeat = 0;
+
+/* The pipeline watchdog.  Pipe() wakes at least every 0.5 s and counts each
+   pass; the main thread checks every 2 s that the thread is still there and
+   the count still moves.  If the pipeline thread died (a filter crashed it:
+   a signal ends only the thread it hit) or is stuck, no event reaches the
+   appserver while the process looks alive, so the input server exits with
+   status 1 and init restarts it (restart = on-failure). */
+enum { PIPELINE_WATCHDOG_TIMER = 0x77646f67 };
+static const bigtime_t PIPELINE_CHECK_INTERVAL = 2000000;
+static const bigtime_t PIPELINE_STUCK_AFTER = 10000000;
 
 os::Settings *InputServer::s_pcSettings = NULL;
 keymap* InputServer::s_psKeymap = NULL;
@@ -75,6 +87,9 @@ InputServer::InputServer()
 	
 	// Initialize port to useless value
 	m_hAppServerPort = -1;
+	m_hPipeline = -1;
+	m_nLastBeat = 0;
+	m_nLastBeatChange = 0;
 	
 	// ****** Make sure that the maps, queue & sets are empty
 	
@@ -118,7 +133,8 @@ InputServer::~InputServer()
 bool InputServer::OkToQuit()
 {
 	//CALLED();
-	return false;
+	/* Only M_SERVER_QUIT or M_SERVER_RESTART end the server */
+	return s_bQuit || s_bRestart;
 }
 
 
@@ -171,10 +187,16 @@ thread_id InputServer::Start( void )
 	m_hPipeline = spawn_thread( "__pipeline__", (void*)InputServer::Pipeline, URGENT_DISPLAY_PRIORITY, 0, this );
 	
 	resume_thread(m_hPipeline);
+	m_nLastBeat = s_nPipelineBeat;
+	m_nLastBeatChange = get_system_time();
+	AddTimer( this, PIPELINE_WATCHDOG_TIMER, PIPELINE_CHECK_INTERVAL, false );
 
 	// Key repeat thread
 	m_hKeyRepeat = spawn_thread( "__key_repeat__", ( void * )InputServer::KeyRepeat, URGENT_DISPLAY_PRIORITY, 0, this );
 	resume_thread( m_hKeyRepeat );
+
+	// Tell init_server we're up (does nothing when it didn't start us)
+	os::server_notify_ready( NULL, m_hInputServerPort );
 
 	return Application::Run();
 }
@@ -539,6 +561,7 @@ void InputServer::Pipe( void )
 	//CALLED();
 	
 	while(!s_bRestart && !s_bQuit) {
+		s_nPipelineBeat++;		// the watchdog's sign of life
 		/* Sleep until an event is queued.  The timeout only lets the loop
 		 * notice s_bRestart / s_bQuit; one pass drains the whole queue, so
 		 * the passes left over in the count just find it empty. */
@@ -808,6 +831,44 @@ void InputServer::PrepareEvent( Message *pcEvent )
 	pcEvent->AddInt64( INPUTSERVER_EVENT_TIMESTAMP, get_system_time() );
 }
 
+/* Is the pipeline thread alive and making passes?  *ppzWhy says why not. */
+bool InputServer::PipelineHealthy( const char** ppzWhy )
+{
+	thread_info sInfo;
+	bigtime_t nNow = get_system_time();
+
+	if( s_bRestart || s_bQuit )
+		return true;		// it's meant to be ending
+	if( m_hPipeline < 0 || get_thread_info( m_hPipeline, &sInfo ) < 0 ) {
+		*ppzWhy = "the pipeline thread is gone";
+		return false;
+	}
+	if( s_nPipelineBeat != m_nLastBeat ) {
+		m_nLastBeat = s_nPipelineBeat;
+		m_nLastBeatChange = nNow;
+	} else if( nNow - m_nLastBeatChange > PIPELINE_STUCK_AFTER ) {
+		*ppzWhy = "the pipeline thread is stuck";
+		return false;
+	}
+	return true;
+}
+
+void InputServer::TimerTick( int nID )
+{
+	const char* pzWhy = "";
+
+	if( nID != PIPELINE_WATCHDOG_TIMER ) {
+		Application::TimerTick( nID );
+		return;
+	}
+	if( PipelineHealthy( &pzWhy ) )
+		return;
+	dbprintf( "inputserver: %s; exiting so it can be restarted\n", pzWhy );
+	// Not exit(): its destructors would wait on the dead pipeline.  init
+	// sees status 1 and restarts us; any thread left is in our process group.
+	_exit( 1 );
+}
+
 status_t InputServer::HandleServerMessage( Message* pcMessage )
 {
 	//CALLED();
@@ -815,16 +876,26 @@ status_t InputServer::HandleServerMessage( Message* pcMessage )
 	switch(pcMessage->GetCode()) {
 		// server messages
 		case M_SERVER_PING: {
+			// Answer only while input actually flows (see PipelineHealthy())
+			const char* pzWhy = "";
+			if( PipelineHealthy( &pzWhy ) )
+				os::server_handle_control( pcMessage );
 		} break;
 		case M_SERVER_RESTART: {
 			s_bRestart = true;
 			wait_for_thread(m_hPipeline);
 			wait_for_thread( m_hKeyRepeat );
+			// Under init_server, exit and let init restart us; otherwise
+			// main() restarts in-process as before
+			if( os::server_started_by_init() )
+				s_bQuit = true;
+			PostMessage( M_QUIT );
 		} break;
 		case M_SERVER_QUIT: {
 			s_bQuit = true;
 			wait_for_thread(m_hPipeline);
 			wait_for_thread( m_hKeyRepeat );
+			PostMessage( M_QUIT );
 		} break;
 		// default for messages we don't handle
 		default: {
@@ -1963,6 +2034,8 @@ int main( int argc, char **argv )
 		
 		g_pcInServ->Start();
 		
+		if(InputServer::IsRestart() && os::server_started_by_init())
+			return ( os::SERVER_EXIT_RESTART );	// init restarts us at once
 		if(InputServer::IsQuit()) {
 			//dbprintf( "WARNING : inputserver shuting down!!!\n" );
 			break;
