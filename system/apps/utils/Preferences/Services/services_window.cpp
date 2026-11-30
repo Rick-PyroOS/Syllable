@@ -16,7 +16,6 @@
 #include <util/application.h>
 #include <util/messenger.h>
 #include <util/invoker.h>
-#include <servers/libserver/protocol.h>
 
 #include "services_window.h"
 
@@ -66,11 +65,11 @@ static StringView *add_field( VLayoutNode *pcParent, const char *pzLabel )
 
 static std::string state_text( const ServiceInfo &cInfo )
 {
-	std::string cText = init_state_name( cInfo.nState );
-	if( cInfo.nState == INIT_STATE_STOPPED && !cInfo.bEnabled )
+	std::string cText = cInfo.GetStateName();
+	if( cInfo.m_nState == ServiceInfo::STOPPED && !cInfo.m_bEnabled )
 		cText += " (disabled)";
-	else if( !cInfo.cReason.empty() && cInfo.nState != INIT_STATE_READY && cInfo.nState != INIT_STATE_STARTING )
-		cText += " (" + cInfo.cReason + ")";
+	else if( !cInfo.m_cReason.empty() && cInfo.m_nState != ServiceInfo::READY && cInfo.m_nState != ServiceInfo::STARTING )
+		cText += " (" + cInfo.m_cReason + ")";
 	return cText;
 }
 
@@ -83,7 +82,7 @@ static std::string exit_text( int nLastExit )
 
 ServicesWindow::ServicesWindow( const Rect &cFrame )
 	: Window( cFrame, "services_window", "Services" ),
-	  m_hInit( -1 ), m_bWatching( false ), m_nLogSize( -1 ), m_nLogTime( 0 )
+	  m_pcManager( ServiceManager::Get() ), m_bInit( false ), m_bWatching( false ), m_nLogSize( -1 ), m_nLogTime( 0 )
 {
 	LayoutView *pcLayout = new LayoutView( GetBounds(), "layout", NULL, CF_FOLLOW_ALL );
 	VLayoutNode *pcRoot = new VLayoutNode( "root" );
@@ -177,16 +176,13 @@ ServicesWindow::ServicesWindow( const Rect &cFrame )
 
 ServicesWindow::~ServicesWindow()
 {
+	m_pcManager->Put();
 }
 
 bool ServicesWindow::OkToQuit()
 {
-	if( m_bWatching && find_port( INIT_SERVER_PORT ) == m_hInit )
-	{
-		Message cUnwatch( INIT_UNWATCH );
-		cUnwatch.AddInt32( "port", GetMsgPort() );
-		Messenger( m_hInit ).SendMessage( &cUnwatch, this );
-	}
+	if( m_bWatching )
+		m_pcManager->Unwatch( this );
 	Application::GetInstance()->PostMessage( M_QUIT );
 	return true;
 }
@@ -199,48 +195,26 @@ void ServicesWindow::SetStatus( const std::string &cText )
 /* Finds init and asks it for live updates */
 void ServicesWindow::Connect()
 {
-	m_hInit = find_port( INIT_SERVER_PORT );
-	if( m_hInit < 0 )
+	std::string cReason;
+	m_bInit = m_pcManager->Connect( &cReason ) == 0;
+	if( !m_bInit )
 	{
 		m_pcStart->SetEnable( false );
 		m_pcStop->SetEnable( false );
 		m_pcRestart->SetEnable( false );
 		m_pcLogFile->SetString( "" );
-		m_pcLog->Set( "init_server isn't running (there is no " INIT_SERVER_PORT " port).\n\n"
+		m_pcLog->Set( "init_server isn't running (there is no l:init_server port).\n\n"
 					  "This system was started by the old boot (init --legacy), which\n"
 					  "doesn't manage services, so there is nothing to show here." );
 		SetStatus( "init_server isn't running: services can't be managed" );
 		return;
 	}
-	Message cWatch( INIT_WATCH );
-	cWatch.AddInt32( "port", GetMsgPort() );
-	if( Messenger( m_hInit ).SendMessage( &cWatch, this ) < 0 )
+	if( m_pcManager->Watch( this, "", &cReason ) < 0 )
 	{
-		SetStatus( "Can't send to init_server" );
+		SetStatus( "init_server refused live updates: " + cReason );
 		return;
 	}
 	m_bWatching = true;
-}
-
-/* A request to init, waiting for the answer.  Returns 0 or init's (negative)
-   error, with its reason in *pcReason. */
-int ServicesWindow::Request( Message *pcRequest, Message *pcReply, std::string *pcReason )
-{
-	*pcReason = "";
-	if( m_hInit < 0 || Messenger( m_hInit ).SendMessage( pcRequest, pcReply, 2000000, 5000000 ) < 0 )
-	{
-		*pcReason = "init_server didn't answer";
-		return -EIO;
-	}
-	int32 nError = 0;
-	pcReply->FindInt32( "error", &nError );
-	if( nError < 0 )
-	{
-		std::string cReason;
-		pcReply->FindString( "reason", &cReason );
-		*pcReason = cReason.empty() ? strerror( -nError ) : cReason;
-	}
-	return nError;
 }
 
 void ServicesWindow::ServicesChanged( Message *pcMessage )
@@ -249,27 +223,7 @@ void ServicesWindow::ServicesChanged( Message *pcMessage )
 	for( int i = 0; pcMessage->FindString( "name", &cName, i ) == 0; i++ )
 	{
 		ServiceInfo &cInfo = m_cServices[cName];
-		int32 nValue;
-		cInfo.cName = cName;
-		pcMessage->FindString( "description", &cInfo.cDescription, i );
-		pcMessage->FindString( "type", &cInfo.cType, i );
-		pcMessage->FindString( "control", &cInfo.cControl, i );
-		pcMessage->FindString( "restart", &cInfo.cRestart, i );
-		pcMessage->FindString( "log", &cInfo.cLog, i );
-		pcMessage->FindString( "requires", &cInfo.cRequires, i );
-		pcMessage->FindString( "wants", &cInfo.cWants, i );
-		pcMessage->FindString( "reason", &cInfo.cReason, i );
-		if( pcMessage->FindInt32( "state", &nValue, i ) == 0 )
-			cInfo.nState = nValue;
-		if( pcMessage->FindInt32( "pid", &nValue, i ) == 0 )
-			cInfo.nPid = nValue;
-		if( pcMessage->FindInt32( "restarts", &nValue, i ) == 0 )
-			cInfo.nRestarts = nValue;
-		if( pcMessage->FindInt32( "last_exit", &nValue, i ) == 0 )
-			cInfo.nLastExit = nValue;
-		pcMessage->FindBool( "enabled", &cInfo.bEnabled, i );
-		pcMessage->FindBool( "wanted", &cInfo.bWanted, i );
-		pcMessage->FindBool( "override", &cInfo.bOverride, i );
+		cInfo.FromMessage( *pcMessage, i );		/* the fields that came; the rest stay */
 		UpdateRow( cInfo );
 	}
 	if( m_cSelected.empty() && m_pcList->GetRowCount() > 0 )
@@ -280,23 +234,23 @@ void ServicesWindow::ServicesChanged( Message *pcMessage )
 
 void ServicesWindow::UpdateRow( const ServiceInfo &cInfo )
 {
-	std::string cPid = cInfo.nPid >= 0 ? to_string( cInfo.nPid ) : "-";
-	std::map<std::string, int>::iterator i = m_cRows.find( cInfo.cName );
+	std::string cPid = cInfo.m_nPid >= 0 ? to_string( cInfo.m_nPid ) : "-";
+	std::map<std::string, int>::iterator i = m_cRows.find( cInfo.m_cName );
 	if( i == m_cRows.end() )
 	{
 		ListViewStringRow *pcRow = new ListViewStringRow();
-		pcRow->AppendString( cInfo.cName );
+		pcRow->AppendString( cInfo.m_cName );
 		pcRow->AppendString( state_text( cInfo ) );
 		pcRow->AppendString( cPid );
-		pcRow->AppendString( to_string( cInfo.nRestarts ) );
-		m_cRows[cInfo.cName] = m_pcList->GetRowCount();
+		pcRow->AppendString( to_string( cInfo.m_nRestarts ) );
+		m_cRows[cInfo.m_cName] = m_pcList->GetRowCount();
 		m_pcList->InsertRow( pcRow );
 		return;
 	}
 	ListViewStringRow *pcRow = static_cast<ListViewStringRow *>( m_pcList->GetRow( i->second ) );
 	pcRow->SetString( 1, state_text( cInfo ) );
 	pcRow->SetString( 2, cPid );
-	pcRow->SetString( 3, to_string( cInfo.nRestarts ) );
+	pcRow->SetString( 3, to_string( cInfo.m_nRestarts ) );
 	m_pcList->InvalidateRow( i->second, ListView::INV_VISUAL );
 }
 
@@ -315,7 +269,7 @@ void ServicesWindow::ShowSelection()
 	if( pcInfo == NULL )
 	{
 		m_pcName->SetString( "" );
-		m_pcDescription->SetString( m_hInit < 0 ? "" : "Select a service" );
+		m_pcDescription->SetString( m_bInit ? "Select a service" : "" );
 		m_pcType->SetString( "" );
 		m_pcControl->SetString( "" );
 		m_pcRequires->SetString( "" );
@@ -329,27 +283,27 @@ void ServicesWindow::ShowSelection()
 		ShowLog( false );
 		return;
 	}
-	bool bSystem = pcInfo->cControl == "system";
-	bool bRunning = pcInfo->nPid >= 0;
-	m_pcName->SetString( pcInfo->cName + "  (" + state_text( *pcInfo ) + ")" );
-	m_pcDescription->SetString( pcInfo->cDescription );
-	m_pcType->SetString( pcInfo->cType );
-	m_pcControl->SetString( pcInfo->cControl + ( bSystem ? ": can't be stopped or changed here" : "" ) +
-							( pcInfo->bOverride ? "  (has a local override)" : "" ) );
-	m_pcRequires->SetString( pcInfo->cRequires.empty() ? "-" : pcInfo->cRequires );
-	m_pcWants->SetString( pcInfo->cWants.empty() ? "-" : pcInfo->cWants );
-	m_pcLastExit->SetString( pcInfo->nRestarts == 0 && pcInfo->nLastExit == 0 && bRunning ? "-" : exit_text( pcInfo->nLastExit ) );
+	bool bSystem = pcInfo->m_cControl == "system";
+	bool bRunning = pcInfo->m_nPid >= 0;
+	m_pcName->SetString( pcInfo->m_cName + "  (" + state_text( *pcInfo ) + ")" );
+	m_pcDescription->SetString( pcInfo->m_cDescription );
+	m_pcType->SetString( pcInfo->m_cType );
+	m_pcControl->SetString( pcInfo->m_cControl + ( bSystem ? ": can't be stopped or changed here" : "" ) +
+							( pcInfo->m_bOverride ? "  (has a local override)" : "" ) );
+	m_pcRequires->SetString( pcInfo->m_cRequires.empty() ? "-" : pcInfo->m_cRequires );
+	m_pcWants->SetString( pcInfo->m_cWants.empty() ? "-" : pcInfo->m_cWants );
+	m_pcLastExit->SetString( pcInfo->m_nRestarts == 0 && pcInfo->m_nLastExit == 0 && bRunning ? "-" : exit_text( pcInfo->m_nLastExit ) );
 
 	/* control = system: init refuses stop and option changes.  Start is for
 	   a stopped service; restart is allowed (it asks first). */
 	m_pcStart->SetEnable( !bSystem && !bRunning );
-	m_pcStop->SetEnable( !bSystem && ( bRunning || pcInfo->bWanted ) );
+	m_pcStop->SetEnable( !bSystem && ( bRunning || pcInfo->m_bWanted ) );
 	m_pcRestart->SetEnable( true );
 
-	m_pcEnabled->SetValue( pcInfo->bEnabled, false );
+	m_pcEnabled->SetValue( pcInfo->m_bEnabled, false );
 	int nPolicy = 1;
 	for( int i = 0; i < 3; i++ )
-		if( pcInfo->cRestart == g_apzRestart[i] )
+		if( pcInfo->m_cRestart == g_apzRestart[i] )
 			nPolicy = i;
 	m_pcRestartPolicy->SetSelection( nPolicy, false );
 	m_pcEnabled->SetEnable( !bSystem );
@@ -363,10 +317,10 @@ void ServicesWindow::ShowLog( bool bForce )
 {
 	ServiceInfo *pcInfo = Selected();
 	std::string cPath;
-	if( pcInfo != NULL && pcInfo->cLog.compare( 0, 5, "file:" ) == 0 )
-		cPath = pcInfo->cLog.substr( 5 );
+	if( pcInfo != NULL && pcInfo->m_cLog.compare( 0, 5, "file:" ) == 0 )
+		cPath = pcInfo->m_cLog.substr( 5 );
 
-	std::string cFor = pcInfo == NULL ? "" : pcInfo->cName;
+	std::string cFor = pcInfo == NULL ? "" : pcInfo->m_cName;
 	if( cPath != m_cLogPath || cFor != m_cLogFor )
 	{
 		m_cLogPath = cPath;
@@ -380,7 +334,7 @@ void ServicesWindow::ShowLog( bool bForce )
 	}
 	if( cPath.empty() )
 	{
-		if( bForce && m_hInit >= 0 )
+		if( bForce && m_bInit )
 		{
 			m_pcLogFile->SetString( "" );
 			m_pcLog->Set( pcInfo == NULL ? "" : "This service has no log file" );
@@ -438,26 +392,30 @@ void ServicesWindow::TimerTick( int nID )
 }
 
 /* Start, stop or restart the selected service */
-void ServicesWindow::Act( int nCode, bool bWithDependents )
+void ServicesWindow::Act( Action eAction, bool bWithDependents )
 {
 	ServiceInfo *pcInfo = Selected();
 	if( pcInfo == NULL )
 		return;
-	std::string cName = pcInfo->cName;
-	Message cRequest( nCode ), cReply;
-	cRequest.AddString( "name", cName );
-	if( bWithDependents )
-		cRequest.AddBool( "with_dependents", true );
+	std::string cName = pcInfo->m_cName;
 	std::string cReason;
-	int nError = Request( &cRequest, &cReply, &cReason );
+	std::vector<std::string> cDependents;
+	int nError;
+	if( eAction == START )
+		nError = m_pcManager->Start( cName, &cReason );
+	else if( eAction == STOP )
+		nError = m_pcManager->Stop( cName, bWithDependents, &cReason, &cDependents );
+	else
+		nError = m_pcManager->Restart( cName, &cReason );
 
-	const char *pzVerb = nCode == INIT_START_SERVICE ? "start" : nCode == INIT_STOP_SERVICE ? "stop" : "restart";
-	if( nError == -EBUSY && nCode == INIT_STOP_SERVICE )
+	const char *pzVerb = eAction == START ? "start" : eAction == STOP ? "stop" : "restart";
+	if( nError == -EBUSY && eAction == STOP )
 	{
 		/* Others require it: ask before stopping them too */
-		std::string cDependents;
-		cReply.FindString( "dependents", &cDependents );
-		std::string cText = "These services require " + cName + " and will stop with it:\n\n    " + cDependents +
+		std::string cList;
+		for( size_t i = 0; i < cDependents.size(); i++ )
+			cList += ( i > 0 ? " " : "" ) + cDependents[i];
+		std::string cText = "These services require " + cName + " and will stop with it:\n\n    " + cList +
 							"\n\nThey start again when " + cName + " is started.";
 		Alert *pcAlert = new Alert( "Stop " + cName + "?", cText, Alert::ALERT_QUESTION, 0, "Stop all", "Cancel", NULL );
 		Message *pcAnswer = new Message( M_STOP_ANSWER );
@@ -483,42 +441,28 @@ void ServicesWindow::SetOption( bool bEnabled, bool bSetEnabled, const std::stri
 	ServiceInfo *pcInfo = Selected();
 	if( pcInfo == NULL )
 		return;
-	Message cRequest( INIT_SET_SERVICE_OPTION ), cReply;
-	cRequest.AddString( "name", pcInfo->cName );
+	std::string cReason, cNote, cFile;
+	int nError;
 	if( bSetEnabled )
-		cRequest.AddBool( "enabled", bEnabled );
-	if( !cRestart.empty() )
-		cRequest.AddString( "restart", cRestart );
-	std::string cReason;
-	if( Request( &cRequest, &cReply, &cReason ) < 0 )
+		nError = m_pcManager->SetOption( pcInfo->m_cName, "enabled", bEnabled ? "yes" : "no", &cNote, &cFile, &cReason );
+	else
+		nError = m_pcManager->SetOption( pcInfo->m_cName, "restart", cRestart, &cNote, &cFile, &cReason );
+	if( nError < 0 )
 	{
-		SetStatus( "Can't change " + pcInfo->cName + ": " + cReason );
+		SetStatus( "Can't change " + pcInfo->m_cName + ": " + cReason );
 		ShowSelection();		/* put the controls back as init has them */
 		return;
 	}
-	std::string cNote, cFile;
-	cReply.FindString( "note", &cNote );
-	cReply.FindString( "file", &cFile );
-	SetStatus( pcInfo->cName + ": " + cNote + " (saved in " + cFile + ")" );
+	SetStatus( pcInfo->m_cName + ": " + cNote + " (saved in " + cFile + ")" );
 }
 
 void ServicesWindow::HandleMessage( Message *pcMessage )
 {
 	switch( pcMessage->GetCode() )
 	{
-		case INIT_SERVICE_CHANGED:
+		case ServiceManager::M_SERVICES_CHANGED:
 			ServicesChanged( pcMessage );
 			break;
-
-		case INIT_WATCH:		/* init's answer to the watch request */
-		case INIT_UNWATCH:
-		{
-			int32 nError = 0;
-			pcMessage->FindInt32( "error", &nError );
-			if( nError < 0 )
-				SetStatus( std::string( "init_server refused live updates: " ) + strerror( -nError ) );
-			break;
-		}
 
 		case M_SELECTION:
 		{
@@ -535,25 +479,25 @@ void ServicesWindow::HandleMessage( Message *pcMessage )
 		}
 
 		case M_START:
-			Act( INIT_START_SERVICE );
+			Act( START );
 			break;
 		case M_STOP:
-			Act( INIT_STOP_SERVICE );
+			Act( STOP );
 			break;
 		case M_RESTART:
 		{
 			ServiceInfo *pcInfo = Selected();
-			if( pcInfo != NULL && pcInfo->cControl == "system" )
+			if( pcInfo != NULL && pcInfo->m_cControl == "system" )
 			{
-				std::string cText = pcInfo->cName + " is a system service. Restarting it stops everything that requires it";
-				cText += pcInfo->cName == "appserver" ? ", including this desktop session" : "";
+				std::string cText = pcInfo->m_cName + " is a system service. Restarting it stops everything that requires it";
+				cText += pcInfo->m_cName == "appserver" ? ", including this desktop session" : "";
 				cText += ", and starts it all again.";
-				Alert *pcAlert = new Alert( "Restart " + pcInfo->cName + "?", cText, Alert::ALERT_QUESTION, 0, "Restart", "Cancel", NULL );
+				Alert *pcAlert = new Alert( "Restart " + pcInfo->m_cName + "?", cText, Alert::ALERT_QUESTION, 0, "Restart", "Cancel", NULL );
 				pcAlert->CenterInWindow( this );
 				pcAlert->Go( new Invoker( new Message( M_RESTART_ANSWER ), this ) );
 				break;
 			}
-			Act( INIT_RESTART_SERVICE );
+			Act( RESTART );
 			break;
 		}
 
@@ -564,7 +508,7 @@ void ServicesWindow::HandleMessage( Message *pcMessage )
 			pcMessage->FindInt32( "which", &nWhich );
 			pcMessage->FindString( "name", &cName );
 			if( nWhich == 0 && cName == m_cSelected )
-				Act( INIT_STOP_SERVICE, true );
+				Act( STOP, true );
 			break;
 		}
 		case M_RESTART_ANSWER:
@@ -572,7 +516,7 @@ void ServicesWindow::HandleMessage( Message *pcMessage )
 			int32 nWhich = 1;
 			pcMessage->FindInt32( "which", &nWhich );
 			if( nWhich == 0 )
-				Act( INIT_RESTART_SERVICE );
+				Act( RESTART );
 			break;
 		}
 

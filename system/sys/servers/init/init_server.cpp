@@ -24,6 +24,7 @@
 #include <atheos/threads.h>
 #include <atheos/time.h>
 #include <util/messenger.h>
+#include <appserver/protocol.h>
 #include <servers/libserver/protocol.h>
 #include <servers/libserver/config.h>
 #include <servers/libserver/server.h>
@@ -35,6 +36,12 @@
 using namespace os;
 
 enum { TICK_TIMER = 1 };
+
+/* The os::Event init posts a change to (os::Event::SetToRemote() and
+   SetMonitorEnabled() to follow it): the INIT_SERVICE_CHANGED fields */
+#define INIT_EVENT_ID		"os/Init/ServiceChanged"
+/* What the appserver sends init if a program posts to the event (ignored) */
+enum { INIT_EVENT_CALLED = INIT_PRIVATE_FIRST + 1 };
 static const bigtime_t TICK = 100000;			/* 100 ms */
 
 /* policy.cpp can't include <servers/libserver/server.h> (the unit tests
@@ -78,7 +85,7 @@ static std::vector<std::string> split_command( const std::string &cLine )
 
 InitServer::InitServer( const std::string &cBootMode, const std::string &cAppserverPath )
 	: Looper( INIT_SERVER_NAME, NORMAL_PRIORITY, DEFAULT_PORT_SIZE ),
-	  m_cBootMode( cBootMode ), m_cAppserverPath( cAppserverPath )
+	  m_cBootMode( cBootMode ), m_cAppserverPath( cAppserverPath ), m_hEventPort( -1 ), m_bEventFullLogged( false )
 {
 }
 
@@ -299,6 +306,8 @@ void InitServer::MarkReady( Service *pcService, port_id hPort )
 	if( hPort >= 0 )
 		pcService->m_hPort = hPort;
 	SetState( pcService, INIT_STATE_READY );
+	if( pcService->m_bDisplayServer )
+		RegisterEvent( pcService );
 	Evaluate();
 }
 
@@ -355,6 +364,7 @@ void InitServer::Exited( Service *pcService, int nStatus )
 		/* New os::Applications must wait for the next appserver instead of
 		   getting the dead one's port (kernel.c never clears it). */
 		set_app_server_port( -1 );
+		m_hEventPort = -1;		/* the next appserver has no events: register again when it's ready */
 	}
 	StopDependents( pcService, ( pcService->m_cName + " exited" ).c_str() );
 
@@ -626,6 +636,8 @@ void InitServer::HandleMessage( Message *pcMessage )
 		server_handle_control( pcMessage );
 		return;
 	}
+	if( nCode == INIT_EVENT_CALLED )
+		return;			/* someone posted to os/Init/ServiceChanged: only init does */
 	if( nCode >= INIT_LIST_SERVICES && nCode < INIT_PRIVATE_FIRST && nCode != INIT_SERVICE_CHANGED )
 	{
 		HandleRequest( pcMessage );
@@ -723,6 +735,8 @@ void InitServer::Flush()
 		AddFields( &cChanged, pcService, false );
 		nChanged++;
 	}
+	if( nChanged > 0 )
+		PostEvent( &cChanged );
 
 	bigtime_t nNow = get_system_time();
 	Message cSnapshot( INIT_SERVICE_CHANGED );
@@ -801,6 +815,64 @@ void InitServer::HandleWatch( Message *pcMessage )
 		sWatcher.m_nBehindSince = get_system_time();		/* the next Flush() tries again */
 	m_cWatchers.push_back( sWatcher );
 	LOG( "watcher added (port %d), %d now", (int)hPort, (int)m_cWatchers.size() );
+}
+
+/* A message to the appserver, without ever waiting on it (as Send() does
+   for watchers): false when its port is gone or full */
+bool InitServer::SendToAppserver( Message *pcMsg )
+{
+	port_info sInfo;
+	if( m_hEventPort < 0 || get_port_info( m_hEventPort, &sInfo ) < 0 )
+	{
+		m_hEventPort = -1;
+		return false;
+	}
+	if( sInfo.pi_cur_count >= sInfo.pi_max_count )
+	{
+		if( !m_bEventFullLogged )
+			LOG( "the appserver's port is full: not posting %s", INIT_EVENT_ID );
+		m_bEventFullLogged = true;
+		return false;
+	}
+	m_bEventFullLogged = false;
+	return Messenger( m_hEventPort ).SendMessage( pcMsg ) >= 0;
+}
+
+/* The appserver is ready: register os/Init/ServiceChanged with it (what
+   os::Event::Register() sends; init is no os::Application, so it can't use
+   os::Event itself) */
+void InitServer::RegisterEvent( Service *pcAppserver )
+{
+	m_hEventPort = pcAppserver->m_hPort >= 0 ? pcAppserver->m_hPort : get_app_server_port();
+	Message cReg( EV_REGISTER );
+	cReg.AddString( "id", INIT_EVENT_ID );
+	cReg.AddInt64( "process", get_process_id( NULL ) );
+	cReg.AddString( "description", "init_server: services changed (the fields of INIT_SERVICE_CHANGED)" );
+	cReg.AddInt64( "target", GetMsgPort() );
+	cReg.AddInt64( "token", GetToken() );
+	cReg.AddInt64( "message_code", INIT_EVENT_CALLED );
+	port_id hPort = m_hEventPort;
+	if( SendToAppserver( &cReg ) )
+		LOG( "registered the %s event with the appserver (port %d)", INIT_EVENT_ID, (int)hPort );
+	else
+	{
+		LOG( "can't register the %s event with the appserver (port %d)", INIT_EVENT_ID, (int)hPort );
+		m_hEventPort = -1;
+	}
+}
+
+/* What changed, to the event's monitors (through the appserver).  Nothing
+   while the appserver isn't up. */
+void InitServer::PostEvent( Message *pcChanged )
+{
+	if( m_hEventPort < 0 )
+		return;
+	Message cCall( EV_CALL );
+	cCall.AddString( "id", INIT_EVENT_ID );
+	cCall.AddInt64( "process", get_process_id( NULL ) );
+	cCall.AddMessage( "data", pcChanged );
+	cCall.AddInt64( "target", GetMsgPort() );
+	SendToAppserver( &cCall );
 }
 
 /* INIT_SET_SERVICE_OPTION: "enabled" and "restart", into the override file */

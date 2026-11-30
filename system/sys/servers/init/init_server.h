@@ -69,11 +69,19 @@ private:
 	enum { SENT, PORT_FULL, GONE };
 	int Send( const Watcher &sWatcher, os::Message *pcMsg );
 
+	/* The os/Init/ServiceChanged os::Event (the appserver's): registered
+	   when the appserver is ready, posted on every change while it is up */
+	void RegisterEvent( Service *pcAppserver );
+	void PostEvent( os::Message *pcChanged );
+	bool SendToAppserver( os::Message *pcMsg );
+
 	std::string m_cBootMode;
 	std::string m_cAppserverPath;
 	ServiceMap m_cServices;
 	std::vector<std::string> m_cOrder;
 	std::vector<Watcher> m_cWatchers;
+	port_id m_hEventPort;				/* the appserver the event is registered with (-1: none) */
+	bool m_bEventFullLogged;
 };
 
 #endif /* __F_INIT_SERVER_H__ */

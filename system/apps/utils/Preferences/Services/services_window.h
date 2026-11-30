@@ -1,10 +1,11 @@
 /*
  *  Services: start, stop and configure the services init_server runs.
  *
- *  A client of l:init_server (<servers/libserver/protocol.h>).  The list is
- *  kept up to date by INIT_WATCH: init sends INIT_SERVICE_CHANGED to this
- *  window whenever a service changes, so nothing polls init.  Only the log
- *  pane uses a timer, to notice when the log file grows.
+ *  A client of init_server through os::ServiceManager (libsyllable), as the
+ *  service command is.  The list is kept up to date by
+ *  ServiceManager::Watch(): this window gets M_SERVICES_CHANGED whenever a
+ *  service changes, so nothing polls init.  Only the log pane uses a timer,
+ *  to notice when the log file grows.
  */
 #ifndef __F_SERVICES_WINDOW_H__
 #define __F_SERVICES_WINDOW_H__
@@ -20,15 +21,7 @@
 #include <gui/textview.h>
 #include <gui/stringview.h>
 #include <util/message.h>
-
-struct ServiceInfo
-{
-	ServiceInfo() : nState( 0 ), nPid( -1 ), nRestarts( 0 ), nLastExit( 0 ), bEnabled( true ), bWanted( false ), bOverride( false ) {}
-
-	std::string cName, cDescription, cType, cControl, cRestart, cLog, cRequires, cWants, cReason;
-	int nState, nPid, nRestarts, nLastExit;
-	bool bEnabled, bWanted, bOverride;
-};
+#include <util/servicemanager.h>
 
 class ServicesWindow : public os::Window
 {
@@ -42,19 +35,20 @@ public:
 
 private:
 	void Connect();
-	int Request( os::Message *pcRequest, os::Message *pcReply, std::string *pcReason );
 	void ServicesChanged( os::Message *pcMessage );
-	void UpdateRow( const ServiceInfo &cInfo );
-	ServiceInfo *Selected();
+	void UpdateRow( const os::ServiceInfo &cInfo );
+	os::ServiceInfo *Selected();
 	void ShowSelection();
 	void ShowLog( bool bForce );
-	void Act( int nCode, bool bWithDependents = false );
+	enum Action { START, STOP, RESTART };
+	void Act( Action eAction, bool bWithDependents = false );
 	void SetOption( bool bEnabled, bool bSetEnabled, const std::string &cRestart );
 	void SetStatus( const std::string &cText );
 
-	port_id m_hInit;
+	os::ServiceManager *m_pcManager;
+	bool m_bInit;							/* init_server is running */
 	bool m_bWatching;
-	std::map<std::string, ServiceInfo> m_cServices;
+	std::map<std::string, os::ServiceInfo> m_cServices;
 	std::map<std::string, int> m_cRows;			/* name -> list row */
 	std::string m_cSelected;
 

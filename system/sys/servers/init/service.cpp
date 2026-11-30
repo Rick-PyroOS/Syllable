@@ -9,17 +9,20 @@
  *      service enable NAME / service disable NAME
  *      service order
  *      service watch
+ *
+ *  A client of init_server through os::ServiceManager (libsyllable), as the
+ *  Services preferences are.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <string>
-#include <atheos/msgport.h>
+#include <vector>
 #include <util/message.h>
-#include <util/messenger.h>
 #include <util/looper.h>
+#include <util/servicemanager.h>
 #include <atheos/threads.h>
-#include <servers/libserver/protocol.h>
 
 using namespace os;
 
@@ -37,32 +40,19 @@ static void usage()
 		"       service watch              (print state changes until interrupted)\n" );
 }
 
-static int request( Message *pcRequest, Message *pcReply )
+/* What a ServiceManager call returned: 0, or the error printed and -1 */
+static int check( status_t nError, const std::string &cReason )
 {
-	port_id hPort = find_port( INIT_SERVER_PORT );
-	if( hPort < 0 )
-	{
-		fprintf( stderr, "service: init_server isn't running (no %s port)\n", INIT_SERVER_PORT );
-		return -1;
-	}
-	if( Messenger( hPort ).SendMessage( pcRequest, pcReply, 5000000, 5000000 ) < 0 )
-	{
+	if( nError >= 0 )
+		return 0;
+	if( nError == -ETIMEDOUT && cReason.compare( 0, 25, "init_server didn't answer" ) == 0 )
 		fprintf( stderr, "service: init_server didn't answer\n" );
-		return -1;
-	}
-	int32 nError = 0;
-	pcReply->FindInt32( "error", &nError );
-	if( nError < 0 )
-	{
-		std::string cReason;
-		pcReply->FindString( "reason", &cReason );
+	else
 		fprintf( stderr, "service: %s\n", cReason.empty() ? strerror( -nError ) : cReason.c_str() );
-		return -1;
-	}
-	return 0;
+	return -1;
 }
 
-/* service watch: a looper that prints init's INIT_SERVICE_CHANGED messages */
+/* service watch: a looper that prints what ServiceManager::Watch() sends */
 class Watcher : public Looper
 {
 public:
@@ -70,67 +60,137 @@ public:
 	virtual bool OkToQuit() { return true; }
 	virtual void HandleMessage( Message *pcMessage )
 	{
-		if( pcMessage->GetCode() == INIT_WATCH )
-		{
-			int32 nError = 0;
-			pcMessage->FindInt32( "error", &nError );
-			if( nError < 0 )
-			{
-				fprintf( stderr, "service: init_server refused the watch (%s)\n", strerror( -nError ) );
-				exit( 1 );
-			}
-			return;
-		}
-		if( pcMessage->GetCode() != INIT_SERVICE_CHANGED )
+		if( pcMessage->GetCode() != ServiceManager::M_SERVICES_CHANGED )
 		{
 			Looper::HandleMessage( pcMessage );
 			return;
 		}
 		bool bSnapshot = false;
 		pcMessage->FindBool( "snapshot", &bSnapshot );
-		std::string cName;
-		for( int i = 0; pcMessage->FindString( "name", &cName, i ) == 0; i++ )
+		std::vector<ServiceInfo> cList = ServiceInfo::ListFromMessage( *pcMessage );
+		for( size_t i = 0; i < cList.size(); i++ )
 		{
-			int32 nState = 0, nPid = -1, nRestarts = 0, nLastExit = 0;
-			bool bEnabled = true;
-			std::string cReason, cRestart;
-			pcMessage->FindInt32( "state", &nState, i );
-			pcMessage->FindInt32( "pid", &nPid, i );
-			pcMessage->FindInt32( "restarts", &nRestarts, i );
-			pcMessage->FindInt32( "last_exit", &nLastExit, i );
-			pcMessage->FindBool( "enabled", &bEnabled, i );
-			pcMessage->FindString( "reason", &cReason, i );
-			pcMessage->FindString( "restart", &cRestart, i );
+			const ServiceInfo &s = cList[i];
 			printf( "%s %-14s %-9s pid %-5d restarts %-3d last exit %-4d %s restart=%s%s%s%s\n",
-				bSnapshot ? "=" : "*", cName.c_str(), init_state_name( nState ), (int)nPid, (int)nRestarts,
-				(int)nLastExit, bEnabled ? "enabled" : "disabled", cRestart.c_str(),
-				cReason.empty() ? "" : " (", cReason.c_str(), cReason.empty() ? "" : ")" );
+				bSnapshot ? "=" : "*", s.m_cName.c_str(), s.GetStateName(), s.m_nPid, s.m_nRestarts,
+				s.m_nLastExit, s.m_bEnabled ? "enabled" : "disabled", s.m_cRestart.c_str(),
+				s.m_cReason.empty() ? "" : " (", s.m_cReason.c_str(), s.m_cReason.empty() ? "" : ")" );
 		}
 		fflush( stdout );
 	}
 };
 
-static int watch()
+static int watch( ServiceManager *pcManager )
 {
-	port_id hInit = find_port( INIT_SERVER_PORT );
-	if( hInit < 0 )
-	{
-		fprintf( stderr, "service: init_server isn't running (no %s port)\n", INIT_SERVER_PORT );
+	std::string cReason;
+	if( check( pcManager->Connect( &cReason ), cReason ) < 0 )
 		return 1;
-	}
 	Watcher *pcWatcher = new Watcher();
 	thread_id hThread = pcWatcher->Run();
-	Message cReq( INIT_WATCH );
-	cReq.AddInt32( "port", pcWatcher->GetMsgPort() );
-	if( Messenger( hInit ).SendMessage( &cReq, pcWatcher ) < 0 )
-	{
-		fprintf( stderr, "service: can't send to init_server\n" );
-		return 1;
-	}
 	printf( "watching (= the current state, * a change; Ctrl-C to stop)\n" );
 	fflush( stdout );
+	status_t nError = pcManager->Watch( pcWatcher, "", &cReason );
+	if( nError < 0 )
+	{
+		fprintf( stderr, "service: init_server refused the watch (%s)\n", cReason.c_str() );
+		return 1;
+	}
 	wait_for_thread( hThread );
 	return 0;
+}
+
+static void print_status( const ServiceInfo &s )
+{
+	printf( "%s: %s\n", s.m_cName.c_str(), s.m_cDescription.c_str() );
+	printf( "  state:     %s%s%s%s\n", s.GetStateName(), s.m_cReason.empty() ? "" : " (", s.m_cReason.c_str(), s.m_cReason.empty() ? "" : ")" );
+	printf( "  pid:       %d\n", s.m_nPid );
+	printf( "  port:      %d\n", s.m_nPort );
+	printf( "  restarts:  %d\n", s.m_nRestarts );
+	if( s.m_nLastExit < 0 )
+		printf( "  last exit: signal %d\n", -s.m_nLastExit );
+	else
+		printf( "  last exit: %d\n", s.m_nLastExit );
+	printf( "  exec:      %s\n", s.m_cExec.c_str() );
+	printf( "  requires:  %s\n", s.m_cRequires.c_str() );
+	printf( "  wants:     %s\n", s.m_cWants.c_str() );
+	printf( "  type:      %s\n", s.m_cType.c_str() );
+	printf( "  enabled:   %s\n", s.m_bEnabled ? "yes" : "no" );
+	printf( "  restart:   %s\n", s.m_cRestart.c_str() );
+	printf( "  log:       %s\n", s.m_cLog.c_str() );
+	printf( "  control:   %s\n", s.m_cControl.c_str() );
+	printf( "  file:      %s\n", s.m_cFile.c_str() );
+	if( s.m_bOverride )
+		printf( "  override:  %s\n", s.m_cOverrideFile.c_str() );
+}
+
+static int run( ServiceManager *pcManager, int argc, char **argv )
+{
+	std::string cCmd = argv[1];
+	std::string cReason;
+
+	if( cCmd == "list" )
+	{
+		std::vector<ServiceInfo> cList;
+		if( check( pcManager->ListServices( &cList, &cReason ), cReason ) < 0 )
+			return 1;
+		printf( "%-18s %-9s %6s %8s  %s\n", "SERVICE", "STATE", "PID", "RESTARTS", "" );
+		for( size_t i = 0; i < cList.size(); i++ )
+		{
+			const ServiceInfo &s = cList[i];
+			char zPid[16] = "-";
+			if( s.m_nPid >= 0 )
+				sprintf( zPid, "%d", s.m_nPid );
+			printf( "%-18s %-9s %6s %8d  %s\n", s.m_cName.c_str(), s.GetStateName(), zPid, s.m_nRestarts, s.m_cReason.c_str() );
+		}
+		return 0;
+	}
+	if( cCmd == "watch" )
+		return watch( pcManager );
+	if( cCmd == "order" )
+	{
+		std::vector<std::string> cOrder;
+		if( check( pcManager->GetOrder( &cOrder, &cReason ), cReason ) < 0 )
+			return 1;
+		for( size_t i = 0; i < cOrder.size(); i++ )
+			printf( "%d. %s\n", (int)i + 1, cOrder[i].c_str() );
+		return 0;
+	}
+
+	if( argc < 3 )
+	{
+		usage();
+		return 1;
+	}
+	std::string cName = argv[2];
+	status_t nError;
+	if( cCmd == "status" )
+	{
+		ServiceInfo cInfo;
+		if( check( pcManager->GetService( cName, &cInfo, &cReason ), cReason ) < 0 )
+			return 1;
+		cInfo.m_cName = cName;
+		print_status( cInfo );
+		return 0;
+	}
+	else if( cCmd == "start" )
+		nError = pcManager->Start( cName, &cReason );
+	else if( cCmd == "stop" )
+		nError = pcManager->Stop( cName, argc > 3 && strcmp( argv[3], "--with-dependents" ) == 0, &cReason );
+	else if( cCmd == "restart" )
+		nError = pcManager->Restart( cName, &cReason );
+	else if( cCmd == "enable" || cCmd == "disable" )
+	{
+		std::string cNote, cFile;
+		nError = pcManager->SetOption( cName, "enabled", cCmd == "enable" ? "yes" : "no", &cNote, &cFile, &cReason );
+		if( nError == 0 )
+			printf( "%s: %s (wrote %s)\n", cName.c_str(), cNote.c_str(), cFile.c_str() );
+	}
+	else
+	{
+		usage();
+		return 1;
+	}
+	return check( nError, cReason ) < 0 ? 1 : 0;
 }
 
 int main( int argc, char **argv )
@@ -140,127 +200,8 @@ int main( int argc, char **argv )
 		usage();
 		return 1;
 	}
-	std::string cCmd = argv[1];
-	Message cReply;
-
-	if( cCmd == "list" )
-	{
-		Message cReq( INIT_LIST_SERVICES );
-		if( request( &cReq, &cReply ) < 0 )
-			return 1;
-		printf( "%-18s %-9s %6s %8s  %s\n", "SERVICE", "STATE", "PID", "RESTARTS", "" );
-		std::string cName, cReason;
-		for( int i = 0; cReply.FindString( "name", &cName, i ) == 0; i++ )
-		{
-			int32 nState = 0, nPid = -1, nRestarts = 0;
-			cReply.FindInt32( "state", &nState, i );
-			cReply.FindInt32( "pid", &nPid, i );
-			cReply.FindInt32( "restarts", &nRestarts, i );
-			cReason = "";
-			cReply.FindString( "reason", &cReason, i );
-			char zPid[16] = "-";
-			if( nPid >= 0 )
-				sprintf( zPid, "%d", (int)nPid );
-			printf( "%-18s %-9s %6s %8d  %s\n", cName.c_str(), init_state_name( nState ), zPid, (int)nRestarts, cReason.c_str() );
-		}
-		return 0;
-	}
-	if( cCmd == "watch" )
-		return watch();
-	if( cCmd == "order" )
-	{
-		Message cReq( INIT_GET_ORDER );
-		if( request( &cReq, &cReply ) < 0 )
-			return 1;
-		std::string cName;
-		for( int i = 0; cReply.FindString( "name", &cName, i ) == 0; i++ )
-			printf( "%d. %s\n", i + 1, cName.c_str() );
-		return 0;
-	}
-
-	if( argc < 3 )
-	{
-		usage();
-		return 1;
-	}
-	const char *pzName = argv[2];
-	int nCode;
-	if( cCmd == "status" )
-		nCode = INIT_GET_SERVICE;
-	else if( cCmd == "start" )
-		nCode = INIT_START_SERVICE;
-	else if( cCmd == "stop" )
-		nCode = INIT_STOP_SERVICE;
-	else if( cCmd == "restart" )
-		nCode = INIT_RESTART_SERVICE;
-	else if( cCmd == "enable" || cCmd == "disable" )
-		nCode = INIT_SET_SERVICE_OPTION;
-	else
-	{
-		usage();
-		return 1;
-	}
-
-	Message cReq( nCode );
-	cReq.AddString( "name", pzName );
-	if( nCode == INIT_STOP_SERVICE && argc > 3 && strcmp( argv[3], "--with-dependents" ) == 0 )
-		cReq.AddBool( "with_dependents", true );
-	if( nCode == INIT_SET_SERVICE_OPTION )
-		cReq.AddBool( "enabled", cCmd == "enable" );
-	if( request( &cReq, &cReply ) < 0 )
-		return 1;
-
-	if( nCode == INIT_SET_SERVICE_OPTION )
-	{
-		std::string cFile, cNote;
-		cReply.FindString( "file", &cFile );
-		cReply.FindString( "note", &cNote );
-		printf( "%s: %s (wrote %s)\n", pzName, cNote.c_str(), cFile.c_str() );
-	}
-
-	if( nCode == INIT_GET_SERVICE )
-	{
-		std::string cDesc, cExec, cReq2, cWants, cReason, cControl, cFile, cType, cRestart, cLog, cOverride;
-		bool bEnabled = true, bOverride = false;
-		int32 nState = 0, nPid = -1, nPort = -1, nRestarts = 0, nLastExit = 0;
-		cReply.FindInt32( "state", &nState );
-		cReply.FindInt32( "pid", &nPid );
-		cReply.FindInt32( "port", &nPort );
-		cReply.FindInt32( "restarts", &nRestarts );
-		cReply.FindInt32( "last_exit", &nLastExit );
-		cReply.FindString( "description", &cDesc );
-		cReply.FindString( "exec", &cExec );
-		cReply.FindString( "requires", &cReq2 );
-		cReply.FindString( "wants", &cWants );
-		cReply.FindString( "reason", &cReason );
-		cReply.FindString( "control", &cControl );
-		cReply.FindString( "file", &cFile );
-		cReply.FindString( "type", &cType );
-		cReply.FindString( "restart", &cRestart );
-		cReply.FindString( "log", &cLog );
-		cReply.FindString( "override_file", &cOverride );
-		cReply.FindBool( "enabled", &bEnabled );
-		cReply.FindBool( "override", &bOverride );
-		printf( "%s: %s\n", pzName, cDesc.c_str() );
-		printf( "  state:     %s%s%s%s\n", init_state_name( nState ), cReason.empty() ? "" : " (", cReason.c_str(), cReason.empty() ? "" : ")" );
-		printf( "  pid:       %d\n", (int)nPid );
-		printf( "  port:      %d\n", (int)nPort );
-		printf( "  restarts:  %d\n", (int)nRestarts );
-		if( nLastExit < 0 )
-			printf( "  last exit: signal %d\n", (int)-nLastExit );
-		else
-			printf( "  last exit: %d\n", (int)nLastExit );
-		printf( "  exec:      %s\n", cExec.c_str() );
-		printf( "  requires:  %s\n", cReq2.c_str() );
-		printf( "  wants:     %s\n", cWants.c_str() );
-		printf( "  type:      %s\n", cType.c_str() );
-		printf( "  enabled:   %s\n", bEnabled ? "yes" : "no" );
-		printf( "  restart:   %s\n", cRestart.c_str() );
-		printf( "  log:       %s\n", cLog.c_str() );
-		printf( "  control:   %s\n", cControl.c_str() );
-		printf( "  file:      %s\n", cFile.c_str() );
-		if( bOverride )
-			printf( "  override:  %s\n", cOverride.c_str() );
-	}
-	return 0;
+	ServiceManager *pcManager = ServiceManager::Get();
+	int nStatus = run( pcManager, argc, argv );
+	pcManager->Put();
+	return nStatus;
 }
