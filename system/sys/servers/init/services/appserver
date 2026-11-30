@@ -1,0 +1,12 @@
+# The appserver: windows, drawing, fonts.  Everything graphical needs it.
+description    = Graphics, windows and the desktop
+exec           = /system/appserver
+display_server = true
+ready          = message
+ready_timeout  = 60
+restart        = always
+control        = system
+stop           = signal
+# The appserver doesn't exit on SIGTERM, so a stop always ends in SIGKILL:
+# wait 2 s for it, not the default 5, so a restart brings the desktop back sooner.
+stop_timeout   = 2

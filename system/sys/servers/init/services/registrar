@@ -1,0 +1,9 @@
+description = File types, their icons and handlers, and the application list
+exec        = /system/registrar
+requires    = appserver
+ready       = port:l:registrar
+restart     = always
+stop        = signal
+log         = none
+control     = system
+profile     = true

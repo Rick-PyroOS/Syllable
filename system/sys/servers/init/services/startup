@@ -1,0 +1,10 @@
+# The rest of the old boot: /system/start.sh does the Unix setup (/etc/profile,
+# network, inetd, the tasks/start scripts, user-start.sh).  Under init it
+# leaves the servers above to init (it checks $INIT_SERVICE).
+description = Unix setup, network and the tasks/start scripts (start.sh)
+exec        = /system/start.sh $BOOTMODE
+type        = oneshot
+requires    = appserver
+wants       = mediaserver registrar
+ready       = started
+restart     = never

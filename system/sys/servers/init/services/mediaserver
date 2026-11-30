@@ -1,0 +1,8 @@
+description = Audio and video mixing and routing
+exec        = /system/mediaserver
+requires    = appserver
+ready       = port:l:media_server
+restart     = always
+stop        = signal
+log         = none
+profile     = true
