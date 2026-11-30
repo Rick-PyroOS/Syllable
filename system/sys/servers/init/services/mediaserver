@@ -1,8 +1,10 @@
+# stop = message: init sends M_SERVER_QUIT, and the media server saves its
+# settings (the master volume too) before it exits.
 description = Audio and video mixing and routing
 exec        = /system/mediaserver
 requires    = appserver
 ready       = port:l:media_server
 restart     = always
-stop        = signal
+stop        = message
 log         = none
 profile     = true
