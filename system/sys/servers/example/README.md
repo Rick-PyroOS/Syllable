@@ -37,12 +37,33 @@ an `os::Application` that the appserver leaves alone when a user logs out.
   and follows it when init restarts it.
 - `Init()`, `SaveState()`: the ECHO count survives a restart in its state
   file.
-- LOG: a line in the system log with `os::ServerLog`
-  (`<servers/libserver/serverlog.h>`): `ServerLog::Log( SYSLOG_WARNING,
-  "...", ... )` sends it to syslogserver with its level, tag (the service
-  name) and extra fields, and falls back to stderr when syslogserver isn't
-  up. A plain `printf()` reaches the log too (init reads every service's
-  stdout and stderr), at info, and stderr at warning.
+- LOG: a line in the system log at the level a client asks for, with
+  `os::ServerLog`.
+- Logging, all three ways a server can (see the comment at the top of
+  `example_server.cpp`, and `system/apps/demos/SyslogDemo/README.md` for
+  the whole story):
+  1. **`os::ServerLog`** (`<servers/libserver/serverlog.h>`), the usual
+     way: `ServerLog::Log( SYSLOG_NOTICE, "up (config %s ...)", ... )` in
+     `Init()`, info in `SaveState()`, err when it can't write the state
+     file, notice in `ConfigLoaded()`, `LogFields()` with the user as
+     fields in the user config hooks, debug for each ECHO, warning for a
+     bad SET. Tagged with the service name, and confirmed by syslogserver:
+     `example[296] notice: up (...)`.
+  2. **stdout and stderr**: init reads them through pipes, stdout at info,
+     stderr at warning, and `<N>` at the start of a line sets the level
+     (`Init()` writes one of each). init's word, so never a `?`:
+     `example[296] warning: pipe stderr: ...`.
+  3. **`syslog()`** (libsyslog, `LIBS libsyslog` in `CMakeLists.txt`):
+     one line in `Init()`, with `openlog()`'s ident set to the service
+     name, so it is confirmed too: `example[296] info: syslog: up, count 0`.
+     Without `openlog()` the tag would be `example_server`, not a service
+     init runs, and the line would be marked `example_server[296]?`, the
+     sender's claim only.
+
+  Read them with `log --tag example`, `service log example`, or
+  `/var/log/services/example.log`. ServerLog and `syslog()` never wait:
+  without syslogserver the line goes to stderr, init's pipe, and reaches
+  the log when syslogserver is back.
 - `example.service`: its init service file
   (`/system/config/services/example`).
 - `CMakeLists.txt`: `syllable_server( example_server SOURCES ... SERVICE
@@ -60,4 +81,5 @@ an `os::Application` that the appserver leaves alone when a user logs out.
 
 The init tests (`system/sys/servers/init/tests/image/init_test.cpp`)
 exercise it: ready, ping, QUIT and the state file, RESTART, the user
-config hooks, reloading the config, `--standalone`, and ServerLog.
+config hooks, reloading the config, `--standalone`, and its lines in the
+log from each of the three ways, with their levels and tags.
