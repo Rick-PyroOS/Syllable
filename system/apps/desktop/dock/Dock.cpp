@@ -22,6 +22,8 @@
 #include <appserver/protocol.h>
 #include <gui/requesters.h>
 #include <util/settings.h>
+#include <util/servicemanager.h>
+#include <errno.h>
 #include <iostream>
 #include <unistd.h>
 #include <signal.h>
@@ -519,6 +521,21 @@ void DockWin::Quit( int nAction )
 		m_pcManager = NULL;
 	}
 	
+	/* init_server ends the session (and powers off or reboots, with the
+	   services stopped in order); the appserver only when there is no
+	   init_server (an old init, bootmode=legacy) or it doesn't answer */
+	os::ServiceManager* pcInit = os::ServiceManager::Get();
+	std::string cReason;
+	status_t nError = pcInit->Shutdown( nAction, &cReason );
+	pcInit->Put();
+	if( nError != -ENOENT && nError != -ETIMEDOUT )
+	{
+		if( nError < 0 )
+			dbprintf( "Dock: init_server refused the %s: %s\n", nAction == 0 ? "logout" : ( nAction == 1 ? "shutdown" : "reboot" ),
+					  cReason.c_str() );
+		return;
+	}
+
 	/* Close all windows */
 	os::Messenger cMsg( os::Application::GetInstance()->GetServerPort() );
 	os::Message cMessage( os::DR_CLOSE_WINDOWS );
