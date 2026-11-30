@@ -1581,17 +1581,20 @@ status_t InputServer::UnloadAllDevices( void )
 {
 	//CALLED();
 	
-	InputServerDevice *pcISD = m_tDevices.GetFirstObj();
+	InputServerDevice *pcISD;
 	int32 nLib;
 	
-	while(pcISD != m_tDevices.End()) {
+	/* Always the first one: GetNextObj() of one that was just removed is
+	 * NULL (which crashed here on every quit), and Begin()/End() of an empty
+	 * container dereference end() */
+	while(!m_tDevices.IsEmpty()) {
+		pcISD = m_tDevices.GetFirstObj();
 		pcISD->StopAll();
 		m_tDevices.Remove(pcISD);
 		nLib = pcISD->GetLibHandle();
 		delete pcISD;
 		
 		unload_library(nLib);
-		pcISD = m_tDevices.GetNextObj(pcISD);
 	}
 	
 	return EOK;
@@ -1757,17 +1760,17 @@ status_t InputServer::UnloadAllMethods( void )
 {
 	//CALLED();
 	
-	InputServerMethod *pcISM = m_tMethods.GetFirstObj();
+	InputServerMethod *pcISM;
 	int32 nLib;
 	
-	while(pcISM != m_tMethods.End()) {
+	while(!m_tMethods.IsEmpty()) {
+		pcISM = m_tMethods.GetFirstObj();
 		pcISM->Activate(false);
 		m_tMethods.Remove(pcISM);
 		nLib = pcISM->GetLibHandle();
 		delete pcISM;
 		
 		unload_library(nLib);
-		pcISM = m_tMethods.GetFirstObj();
 	}
 	
 	return EOK;
@@ -1913,16 +1916,16 @@ status_t InputServer::UnloadAllFilters( void )
 {
 	//CALLED();
 	
-	InputServerFilter *pcISF = m_tFilters.GetFirstObj();
+	InputServerFilter *pcISF;
 	int32 nLib;
 	
-	while(pcISF != m_tFilters.End()) {
+	while(!m_tFilters.IsEmpty()) {
+		pcISF = m_tFilters.GetFirstObj();
 		m_tFilters.Remove(pcISF);
 		nLib = pcISF->GetLibHandle();
 		delete pcISF;
 		
 		unload_library(nLib);
-		pcISF = m_tFilters.GetFirstObj();
 	}
 	
 	return EOK;

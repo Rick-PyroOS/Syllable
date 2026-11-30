@@ -43,9 +43,12 @@ Voyeur::~Voyeur()
 {
 	//CALLED();
 	
-	/* A window is a looper: it is quit, not deleted (it deletes itself) */
-	if(m_pcWindow && m_pcWindow->Lock() == 0)
-		m_pcWindow->Quit();
+	/* A window is a looper: it is terminated, not deleted (it deletes
+	   itself).  Not locked first: Terminate() waits for the window thread
+	   to end, and that thread can't while we hold its lock (the input
+	   server hung here on every quit and restart). */
+	if(m_pcWindow)
+		m_pcWindow->Terminate();
 	m_pcWindow = NULL;
 }
 
