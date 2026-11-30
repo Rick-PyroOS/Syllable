@@ -18,52 +18,7 @@
 #include <util/message.h>
 #include <util/messenger.h>
 
-struct Service
-{
-	Service();
-
-	/* From the service file */
-	std::string m_cName;
-	std::string m_cPath;				/* the file it came from */
-	std::string m_cDescription;
-	std::string m_cExec;
-	std::vector<std::string> m_cRequires;
-	std::vector<std::string> m_cWants;
-	std::string m_cType;				/* simple, oneshot */
-	std::string m_cReady;				/* message, started, port:<name> */
-	std::string m_cRestart;				/* always, on-failure, never: what applies to this run */
-	std::string m_cRestartSetting;		/* the configured one, applied at the next start */
-	std::string m_cStop;				/* message, signal */
-	std::string m_cControl;				/* system, admin, user */
-	std::string m_cLog;					/* inherit, none, file:<path> */
-	int m_nReadyTimeout;				/* seconds */
-	int m_nRestartDelay;				/* seconds, the first delay */
-	int m_nRestartLimit;				/* restarts ... */
-	int m_nRestartWindow;				/* ... in this many seconds */
-	int m_nStopTimeout;					/* seconds */
-	bool m_bEnabled;
-	bool m_bDisplayServer;				/* the appserver: reset the kernel's port when it exits */
-	bool m_bProfile;					/* run it with /etc/profile's environment */
-	bool m_bOverride;					/* has a file in the local services dir */
-
-	/* Run-time state */
-	int m_nState;
-	bool m_bWanted;						/* should be running */
-	pid_t m_nPid;
-	port_id m_hPort;
-	int m_nRestarts;
-	int m_nLastExit;					/* exit status, or -signal */
-	std::string m_cReason;				/* why it's waiting or failed */
-	bigtime_t m_nStartedAt;
-	bigtime_t m_nNextStart;				/* restart delay: not before this */
-	bigtime_t m_nDeadline;				/* ready or stop timeout */
-	bigtime_t m_nCurrentDelay;
-	std::vector<bigtime_t> m_cRestartTimes;
-	bool m_bKilled;						/* init sent it SIGKILL */
-	bool m_bRan;						/* a oneshot that has run this boot (only a start or restart request runs it again) */
-	bigtime_t m_nOrphanSince;			/* main thread gone, other threads left: since when (0: not seen) */
-	std::string m_cSentKey;				/* what watchers were last told (see InitServer::Flush()) */
-};
+#include "service_state.h"
 
 class InitServer : public os::Looper
 {
@@ -96,8 +51,6 @@ private:
 	void Exited( Service *pcService, int nStatus );
 	void MarkReady( Service *pcService, port_id hPort );
 	void StopDependents( Service *pcService, const char *pzWhy );
-	bool DependencyReady( const std::string &cName, std::string *pcWhy, bool bRequired );
-	std::vector<Service *> RunningDependents( Service *pcService );
 	Service *Find( const std::string &cName );
 	Service *FindPid( pid_t nPid );
 	void SetState( Service *pcService, int nState, const std::string &cReason = "" );
@@ -118,7 +71,7 @@ private:
 
 	std::string m_cBootMode;
 	std::string m_cAppserverPath;
-	std::map<std::string, Service *> m_cServices;
+	ServiceMap m_cServices;
 	std::vector<std::string> m_cOrder;
 	std::vector<Watcher> m_cWatchers;
 };

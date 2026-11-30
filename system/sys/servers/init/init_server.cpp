@@ -29,35 +29,20 @@
 #include <servers/libserver/server.h>
 
 #include "init_server.h"
+#include "graph.h"
+#include "policy.h"
 
 using namespace os;
 
 enum { TICK_TIMER = 1 };
 static const bigtime_t TICK = 100000;			/* 100 ms */
-static const bigtime_t MAX_DELAY = 30000000;	/* restart backoff cap */
+
+/* policy.cpp can't include <servers/libserver/server.h> (the unit tests
+   build it on the host), so it has its own copy of the restart status */
+typedef char init_exit_restart_matches[ (int)INIT_EXIT_RESTART == (int)SERVER_EXIT_RESTART ? 1 : -1 ];
 
 #define LOG( ... ) do { printf( "init_server: " __VA_ARGS__ ); printf( "\n" ); fflush( stdout ); } while( 0 )
 #define MARK( ... ) do { printf( "PYRO-INIT: " __VA_ARGS__ ); printf( "\n" ); fflush( stdout ); } while( 0 )
-
-static bool contains( const std::vector<std::string> &cList, const std::string &cItem )
-{
-	for( size_t i = 0; i < cList.size(); i++ )
-		if( cList[i] == cItem )
-			return true;
-	return false;
-}
-
-static std::string join( const std::vector<std::string> &cList )
-{
-	std::string cResult;
-	for( size_t i = 0; i < cList.size(); i++ )
-	{
-		if( i > 0 )
-			cResult += " ";
-		cResult += cList[i];
-	}
-	return cResult;
-}
 
 /* Splits a command line on spaces; "double quotes" keep spaces in one argument */
 static std::vector<std::string> split_command( const std::string &cLine )
@@ -91,15 +76,6 @@ static std::vector<std::string> split_command( const std::string &cLine )
 	return cArgs;
 }
 
-Service::Service()
-	: m_nReadyTimeout( 15 ), m_nRestartDelay( 1 ), m_nRestartLimit( 5 ), m_nRestartWindow( 60 ),
-	  m_nStopTimeout( 5 ), m_bEnabled( true ), m_bDisplayServer( false ), m_bProfile( false ), m_bOverride( false ),
-	  m_nState( INIT_STATE_STOPPED ), m_bWanted( false ), m_nPid( -1 ), m_hPort( -1 ),
-	  m_nRestarts( 0 ), m_nLastExit( 0 ), m_nStartedAt( 0 ), m_nNextStart( 0 ), m_nDeadline( 0 ),
-	  m_nCurrentDelay( 0 ), m_bKilled( false ), m_bRan( false ), m_nOrphanSince( 0 )
-{
-}
-
 InitServer::InitServer( const std::string &cBootMode, const std::string &cAppserverPath )
 	: Looper( INIT_SERVER_NAME, NORMAL_PRIORITY, DEFAULT_PORT_SIZE ),
 	  m_cBootMode( cBootMode ), m_cAppserverPath( cAppserverPath )
@@ -118,159 +94,48 @@ bool InitServer::OkToQuit()
 /* ---------------------------------------------------------------------- */
 /* Service files                                                           */
 
-static void read_dir( const char *pzDir, std::vector<std::string> *pcNames )
-{
-	DIR *pDir = opendir( pzDir );
-	if( pDir == NULL )
-		return;
-	struct dirent *psEntry;
-	while( ( psEntry = readdir( pDir ) ) != NULL )
-	{
-		if( psEntry->d_name[0] == '.' )
-			continue;
-		std::string cPath = std::string( pzDir ) + "/" + psEntry->d_name;
-		struct stat sStat;
-		if( stat( cPath.c_str(), &sStat ) == 0 && S_ISREG( sStat.st_mode ) )
-			pcNames->push_back( psEntry->d_name );
-	}
-	closedir( pDir );
-}
-
 int InitServer::LoadServices()
 {
-	std::vector<std::string> cNames;
-	read_dir( INIT_SERVICE_DIR, &cNames );
-	std::vector<std::string> cLocal;
-	read_dir( INIT_SERVICE_LOCAL_DIR, &cLocal );
-	for( size_t i = 0; i < cLocal.size(); i++ )
-		if( !contains( cNames, cLocal[i] ) )
-			cNames.push_back( cLocal[i] );
-
-	for( size_t i = 0; i < cNames.size(); i++ )
+	std::vector<std::string> cErrors;
+	std::vector<Service *> cLoaded = init_load_services( INIT_SERVICE_DIR, INIT_SERVICE_LOCAL_DIR, m_cBootMode,
+														 m_cAppserverPath, &cErrors );
+	for( size_t i = 0; i < cErrors.size(); i++ )
+		LOG( "%s", cErrors[i].c_str() );
+	for( size_t i = 0; i < cLoaded.size(); i++ )
 	{
-		const std::string &cName = cNames[i];
-		ServerConfig cConfig;
-		std::string cPath = std::string( INIT_SERVICE_DIR ) + "/" + cName;
-		std::string cLocalPath = std::string( INIT_SERVICE_LOCAL_DIR ) + "/" + cName;
-		bool bShipped = access( cPath.c_str(), R_OK ) == 0, bLocal = access( cLocalPath.c_str(), R_OK ) == 0;
-		if( bShipped && cConfig.Load( cPath ) < 0 )
-			LOG( "%s line %d: %s", cPath.c_str(), cConfig.GetErrorLine(), cConfig.GetError().c_str() );
-		if( bLocal && cConfig.Load( cLocalPath ) < 0 )
-			LOG( "%s line %d: %s", cLocalPath.c_str(), cConfig.GetErrorLine(), cConfig.GetError().c_str() );
-
-		std::vector<std::string> cBoot = cConfig.GetList( "boot" );
-		if( cBoot.empty() )
-			cBoot.push_back( "normal" );
-		if( !contains( cBoot, m_cBootMode ) )
-			continue;
-
-		Service *pcService = new Service();
-		pcService->m_cName = cName;
-		pcService->m_cPath = bShipped ? cPath : cLocalPath;
-		pcService->m_bOverride = bLocal;
-		pcService->m_cDescription = cConfig.GetString( "description" );
-		pcService->m_cExec = cConfig.GetString( "exec" );
-		pcService->m_cRequires = cConfig.GetList( "requires" );
-		pcService->m_cWants = cConfig.GetList( "wants" );
-		pcService->m_cType = cConfig.GetString( "type", "simple" );
-		pcService->m_cReady = cConfig.GetString( "ready", "message" );
-		pcService->m_cRestartSetting = cConfig.GetString( "restart", "on-failure" );
-		pcService->m_cRestart = pcService->m_cRestartSetting;
-		pcService->m_cStop = cConfig.GetString( "stop", "message" );
-		pcService->m_cControl = cConfig.GetString( "control", "admin" );
-		pcService->m_cLog = cConfig.GetString( "log", "inherit" );
-		pcService->m_nReadyTimeout = cConfig.GetInt( "ready_timeout", 15 );
-		pcService->m_nRestartDelay = cConfig.GetInt( "restart_delay", 1 );
-		pcService->m_nStopTimeout = cConfig.GetInt( "stop_timeout", 5 );
-		pcService->m_bEnabled = cConfig.GetBool( "enabled", true );
-		pcService->m_bDisplayServer = cConfig.GetBool( "display_server", false );
-		pcService->m_bProfile = cConfig.GetBool( "profile", false );
-		std::string cLimit = cConfig.GetString( "restart_limit", "5/60" );
-		int nCount = 5, nWindow = 60;
-		if( sscanf( cLimit.c_str(), "%d/%d", &nCount, &nWindow ) == 2 )
-		{
-			pcService->m_nRestartLimit = nCount;
-			pcService->m_nRestartWindow = nWindow;
-		}
-		if( pcService->m_bDisplayServer && !m_cAppserverPath.empty() )
-			pcService->m_cExec = m_cAppserverPath;	/* the kernel's appserver= argument */
-
+		Service *pcService = cLoaded[i];
 		pcService->m_bWanted = pcService->m_bEnabled;
 		if( pcService->m_cExec.empty() )
 			SetState( pcService, INIT_STATE_FAILED, "no exec in the service file" );
 		else if( pcService->m_bEnabled )
 			SetState( pcService, INIT_STATE_WAITING );
-		m_cServices[cName] = pcService;
+		m_cServices[pcService->m_cName] = pcService;
 	}
 	ComputeOrder();
 	return m_cServices.size();
 }
 
-/* Depth-first topological sort over requires and wants.  Services in a
-   cycle are marked failed; the rest still boot. */
+/* The start order (init_compute_order()).  Services in a cycle are marked
+   failed; the rest still boot. */
 void InitServer::ComputeOrder()
 {
-	m_cOrder.clear();
-	std::map<std::string, int> cMark;	/* 0 new, 1 visiting, 2 done */
-
-	struct Visitor
+	std::vector<std::vector<std::string> > cCycles;
+	init_compute_order( m_cServices, &m_cOrder, &cCycles );
+	for( size_t i = 0; i < cCycles.size(); i++ )
 	{
-		static bool Visit( InitServer *pcInit, std::map<std::string, Service *> &cServices,
-						   std::map<std::string, int> &cMark, std::vector<std::string> &cOrder,
-						   const std::string &cName, std::vector<std::string> &cPath )
+		std::string cCycle = init_join( cCycles[i] );
+		LOG( "dependency cycle: %s", cCycle.c_str() );
+		for( size_t j = 0; j < cCycles[i].size(); j++ )
 		{
-			std::map<std::string, Service *>::iterator i = cServices.find( cName );
-			if( i == cServices.end() )
-				return true;		/* missing: handled when it's needed */
-			int &nMark = cMark[cName];
-			if( nMark == 2 )
-				return true;
-			if( nMark == 1 )
+			Service *pcService = Find( cCycles[i][j] );
+			if( pcService != NULL )
 			{
-				cPath.push_back( cName );
-				return false;
-			}
-			nMark = 1;
-			cPath.push_back( cName );
-			std::vector<std::string> cDeps = i->second->m_cRequires;
-			cDeps.insert( cDeps.end(), i->second->m_cWants.begin(), i->second->m_cWants.end() );
-			for( size_t j = 0; j < cDeps.size(); j++ )
-			{
-				if( !Visit( pcInit, cServices, cMark, cOrder, cDeps[j], cPath ) )
-					return false;
-			}
-			cPath.pop_back();
-			nMark = 2;
-			cOrder.push_back( cName );
-			return true;
-		}
-	};
-
-	for( std::map<std::string, Service *>::iterator i = m_cServices.begin(); i != m_cServices.end(); ++i )
-	{
-		std::vector<std::string> cPath;
-		if( !Visitor::Visit( this, m_cServices, cMark, m_cOrder, i->first, cPath ) )
-		{
-			std::string cCycle = join( cPath );
-			LOG( "dependency cycle: %s", cCycle.c_str() );
-			for( size_t j = 0; j < cPath.size(); j++ )
-			{
-				Service *pcService = Find( cPath[j] );
-				if( pcService != NULL )
-				{
-					pcService->m_bWanted = false;
-					SetState( pcService, INIT_STATE_FAILED, "dependency cycle: " + cCycle );
-				}
-				if( cMark[cPath[j]] == 1 )
-				{
-					cMark[cPath[j]] = 2;
-					if( !contains( m_cOrder, cPath[j] ) )
-						m_cOrder.push_back( cPath[j] );
-				}
+				pcService->m_bWanted = false;
+				SetState( pcService, INIT_STATE_FAILED, "dependency cycle: " + cCycle );
 			}
 		}
 	}
-	MARK( "order: %s", join( m_cOrder ).c_str() );
+	MARK( "order: %s", init_join( m_cOrder ).c_str() );
 }
 
 Service *InitServer::Find( const std::string &cName )
@@ -304,36 +169,6 @@ void InitServer::SetState( Service *pcService, int nState, const std::string &cR
 /* ---------------------------------------------------------------------- */
 /* Starting, stopping, exits                                               */
 
-bool InitServer::DependencyReady( const std::string &cName, std::string *pcWhy, bool bRequired )
-{
-	Service *pcDep = Find( cName );
-	if( pcDep == NULL )
-	{
-		if( bRequired )
-			*pcWhy = "requires " + cName + ", which has no service file";
-		return !bRequired;
-	}
-	switch( pcDep->m_nState )
-	{
-		case INIT_STATE_READY:
-		case INIT_STATE_DONE:
-			return true;
-		case INIT_STATE_FAILED:
-			*pcWhy = cName + " failed";
-			return !bRequired;
-		case INIT_STATE_STOPPED:
-			if( !pcDep->m_bWanted )
-			{
-				*pcWhy = cName + " is stopped";
-				return !bRequired;
-			}
-			/* fall through */
-		default:
-			*pcWhy = "waiting for " + cName;
-			return false;
-	}
-}
-
 void InitServer::Evaluate()
 {
 	bigtime_t nNow = get_system_time();
@@ -354,12 +189,7 @@ void InitServer::Evaluate()
 			continue;
 
 		std::string cWhy;
-		bool bGo = true;
-		for( size_t j = 0; j < pcService->m_cRequires.size() && bGo; j++ )
-			bGo = DependencyReady( pcService->m_cRequires[j], &cWhy, true );
-		for( size_t j = 0; j < pcService->m_cWants.size() && bGo; j++ )
-			bGo = DependencyReady( pcService->m_cWants[j], &cWhy, false );
-		if( !bGo )
+		if( !init_dependencies_ready( m_cServices, pcService, &cWhy ) )
 		{
 			pcService->m_cReason = cWhy;
 			continue;
@@ -498,28 +328,13 @@ void InitServer::Stop( Service *pcService, const char *pzWhy )
 	SetState( pcService, INIT_STATE_STOPPING, pzWhy );
 }
 
-std::vector<Service *> InitServer::RunningDependents( Service *pcService )
-{
-	std::vector<Service *> cList;
-	for( std::map<std::string, Service *>::iterator i = m_cServices.begin(); i != m_cServices.end(); ++i )
-	{
-		Service *pcDep = i->second;
-		if( pcDep->m_nPid >= 0 && contains( pcDep->m_cRequires, pcService->m_cName ) )
-			cList.push_back( pcDep );
-	}
-	return cList;
-}
-
-/* Stops everything that requires this service.  They stay wanted, so they
-   start again once it's back.  Not a oneshot: its requires only order its
-   start (start.sh needs the appserver up, not kept up), and running it again
-   would start its daemons twice. */
+/* Stops everything that requires this service (init_dependents_to_stop():
+   not a oneshot).  They stay wanted, so they start again once it's back. */
 void InitServer::StopDependents( Service *pcService, const char *pzWhy )
 {
-	std::vector<Service *> cList = RunningDependents( pcService );
+	std::vector<Service *> cList = init_dependents_to_stop( m_cServices, pcService->m_cName );
 	for( size_t i = 0; i < cList.size(); i++ )
-		if( cList[i]->m_cType != "oneshot" )
-			Stop( cList[i], pzWhy );
+		Stop( cList[i], pzWhy );
 }
 
 void InitServer::Exited( Service *pcService, int nStatus )
@@ -543,65 +358,10 @@ void InitServer::Exited( Service *pcService, int nStatus )
 	}
 	StopDependents( pcService, ( pcService->m_cName + " exited" ).c_str() );
 
-	if( bWasStopping )
-	{
-		pcService->m_nNextStart = 0;
-		SetState( pcService, pcService->m_bWanted ? INIT_STATE_WAITING : INIT_STATE_STOPPED );
-		return;
-	}
-	if( pcService->m_cType == "oneshot" && nExit == 0 )
-	{
-		SetState( pcService, INIT_STATE_DONE );
-		return;
-	}
-
-	bool bRestart = pcService->m_cRestart == "always" || ( pcService->m_cRestart == "on-failure" && nExit != 0 );
-	if( !bRestart || !pcService->m_bWanted )
-	{
-		pcService->m_bWanted = false;
-		char zWhy[64];
-		sprintf( zWhy, nExit >= 0 ? "exit %d" : "signal %d", nExit >= 0 ? nExit : -nExit );
-		SetState( pcService, nExit == 0 ? INIT_STATE_STOPPED : INIT_STATE_FAILED, nExit == 0 ? "" : zWhy );
-		return;
-	}
-
-	/* Restart limit */
-	bigtime_t nNow = get_system_time();
-	bigtime_t nWindow = (bigtime_t)pcService->m_nRestartWindow * 1000000;
-	std::vector<bigtime_t> cRecent;
-	for( size_t i = 0; i < pcService->m_cRestartTimes.size(); i++ )
-		if( nNow - pcService->m_cRestartTimes[i] < nWindow )
-			cRecent.push_back( pcService->m_cRestartTimes[i] );
-	cRecent.push_back( nNow );
-	pcService->m_cRestartTimes = cRecent;
-	if( (int)cRecent.size() > pcService->m_nRestartLimit )
-	{
-		pcService->m_bWanted = false;
-		char zWhy[96];
-		sprintf( zWhy, "restarted %d times in %d s", pcService->m_nRestartLimit, pcService->m_nRestartWindow );
-		SetState( pcService, INIT_STATE_FAILED, zWhy );
-		return;
-	}
-
-	/* Backoff: the first delay, doubling, up to 30 s.  An unexpected signal
-	   on a service that was up, or SERVER_EXIT_RESTART, restarts at once. */
-	bigtime_t nDelay;
-	if( nExit == SERVER_EXIT_RESTART || ( bWasReady && nExit < 0 && pcService->m_nCurrentDelay == 0 ) )
-		nDelay = 0;
-	else
-	{
-		if( pcService->m_nCurrentDelay == 0 )
-			pcService->m_nCurrentDelay = (bigtime_t)pcService->m_nRestartDelay * 1000000;
-		else
-			pcService->m_nCurrentDelay *= 2;
-		if( pcService->m_nCurrentDelay > MAX_DELAY )
-			pcService->m_nCurrentDelay = MAX_DELAY;
-		nDelay = pcService->m_nCurrentDelay;
-	}
-	pcService->m_nRestarts++;
-	pcService->m_nNextStart = nNow + nDelay;
-	MARK( "%s restarting in %d ms (restart %d)", pcService->m_cName.c_str(), (int)( nDelay / 1000 ), pcService->m_nRestarts );
-	SetState( pcService, INIT_STATE_WAITING, "restart delay" );
+	ExitDecision sDecision = init_decide_exit( pcService, nExit, bWasStopping, bWasReady, get_system_time() );
+	if( sDecision.m_bRestart )
+		MARK( "%s restarting in %d ms (restart %d)", pcService->m_cName.c_str(), (int)( sDecision.m_nDelay / 1000 ), pcService->m_nRestarts );
+	SetState( pcService, sDecision.m_nState, sDecision.m_cReason );
 }
 
 void InitServer::Reap()
@@ -703,11 +463,8 @@ void InitServer::CheckTimers()
 			pcService->m_bKilled = true;
 			pcService->m_nDeadline = nNow + 5000000;
 		}
-		else if( pcService->m_nState == INIT_STATE_READY && pcService->m_nCurrentDelay != 0 &&
-				 nNow - pcService->m_nStartedAt > 60000000 )
-		{
-			pcService->m_nCurrentDelay = 0;		/* up for a minute: the backoff starts over */
-		}
+		else
+			init_reset_backoff( pcService, nNow );		/* up for a minute: the backoff starts over */
 	}
 }
 
@@ -785,41 +542,37 @@ void InitServer::HandleRequest( Message *pcMessage )
 			break;
 
 		case INIT_START_SERVICE:
-			if( pcService->m_nPid >= 0 && pcService->m_nState != INIT_STATE_STOPPING )
+		{
+			std::string cWhy;
+			int nError = init_check_start( pcService, &cWhy );
+			if( nError < 0 )
 			{
-				Reply( pcMessage, &cReply, -EALREADY, cName + " is already running" );
+				Reply( pcMessage, &cReply, nError, cWhy );
 				break;
 			}
-			pcService->m_bWanted = true;
-			pcService->m_bRan = false;		/* asked for: a oneshot may run again */
-			pcService->m_cRestartTimes.clear();
-			pcService->m_nCurrentDelay = 0;
-			pcService->m_nNextStart = 0;
+			init_reset_for_start( pcService );
 			if( pcService->m_nState != INIT_STATE_STOPPING )
 				SetState( pcService, INIT_STATE_WAITING );
 			LOG( "start %s requested", cName.c_str() );
 			Evaluate();
 			Reply( pcMessage, &cReply, 0 );
 			break;
+		}
 
 		case INIT_STOP_SERVICE:
 		{
-			if( pcService->m_cControl == "system" )
-			{
-				LOG( "refused to stop %s (control = system)", cName.c_str() );
-				Reply( pcMessage, &cReply, -EPERM, cName + " is a system service (control = system): it can be restarted, not stopped" );
-				break;
-			}
 			bool bWithDependents = false;
 			pcMessage->FindBool( "with_dependents", &bWithDependents );
-			std::vector<Service *> cDeps = RunningDependents( pcService );
-			if( !cDeps.empty() && !bWithDependents )
+			std::vector<std::string> cNames;
+			std::string cWhy;
+			int nError = init_check_stop( m_cServices, pcService, bWithDependents, &cNames, &cWhy );
+			if( nError == -EPERM )
+				LOG( "refused to stop %s (control = system)", cName.c_str() );
+			if( nError == -EBUSY )
+				cReply.AddString( "dependents", init_join( cNames ) );
+			if( nError < 0 )
 			{
-				std::vector<std::string> cNames;
-				for( size_t i = 0; i < cDeps.size(); i++ )
-					cNames.push_back( cDeps[i]->m_cName );
-				cReply.AddString( "dependents", join( cNames ) );
-				Reply( pcMessage, &cReply, -EBUSY, "these require " + cName + " and would stop too: " + join( cNames ) );
+				Reply( pcMessage, &cReply, nError, cWhy );
 				break;
 			}
 			LOG( "stop %s requested", cName.c_str() );
@@ -831,11 +584,7 @@ void InitServer::HandleRequest( Message *pcMessage )
 
 		case INIT_RESTART_SERVICE:
 			LOG( "restart %s requested", cName.c_str() );
-			pcService->m_bWanted = true;
-			pcService->m_bRan = false;		/* asked for: a oneshot may run again */
-			pcService->m_cRestartTimes.clear();
-			pcService->m_nCurrentDelay = 0;
-			pcService->m_nNextStart = 0;
+			init_reset_for_start( pcService );
 			if( pcService->m_nPid >= 0 )
 				Stop( pcService, "restart requested" );
 			else
@@ -902,8 +651,8 @@ void InitServer::AddFields( Message *pcMsg, Service *pcService, bool bFull )
 	pcMsg->AddString( "control", pcService->m_cControl );
 	pcMsg->AddString( "restart", pcService->m_cRestartSetting );
 	pcMsg->AddString( "log", pcService->m_cLog );
-	pcMsg->AddString( "requires", join( pcService->m_cRequires ) );
-	pcMsg->AddString( "wants", join( pcService->m_cWants ) );
+	pcMsg->AddString( "requires", init_join( pcService->m_cRequires ) );
+	pcMsg->AddString( "wants", init_join( pcService->m_cWants ) );
 	pcMsg->AddBool( "enabled", pcService->m_bEnabled );
 	pcMsg->AddBool( "wanted", pcService->m_bWanted );
 	pcMsg->AddBool( "override", pcService->m_bOverride );
@@ -1059,44 +808,30 @@ void InitServer::SetOption( Message *pcMessage, Service *pcService )
 {
 	Message cReply( INIT_SET_SERVICE_OPTION );
 	const std::string &cName = pcService->m_cName;
-	if( pcService->m_cControl == "system" )
-	{
-		LOG( "refused to change %s's options (control = system)", cName.c_str() );
-		Reply( pcMessage, &cReply, -EPERM, cName + " is a system service (control = system): its options can't be changed here" );
-		return;
-	}
 	bool bEnabled = pcService->m_bEnabled;
 	bool bHaveEnabled = pcMessage->FindBool( "enabled", &bEnabled ) == 0;
 	std::string cRestart;
 	bool bHaveRestart = pcMessage->FindString( "restart", &cRestart ) == 0;
-	if( !bHaveEnabled && !bHaveRestart )
+	std::string cWhy;
+	int nError = init_check_option( pcService, bHaveEnabled, bHaveRestart, cRestart, &cWhy );
+	if( nError == -EPERM )
+		LOG( "refused to change %s's options (control = system)", cName.c_str() );
+	if( nError < 0 )
 	{
-		Reply( pcMessage, &cReply, -EINVAL, "no \"enabled\" or \"restart\"" );
-		return;
-	}
-	if( bHaveRestart && cRestart != "always" && cRestart != "on-failure" && cRestart != "never" )
-	{
-		Reply( pcMessage, &cReply, -EINVAL, "restart must be always, on-failure or never, not \"" + cRestart + "\"" );
+		Reply( pcMessage, &cReply, nError, cWhy );
 		return;
 	}
 
-	/* The override file holds only what was changed: the shipped file is
-	   read first and this on top of it (LoadServices()) */
 	std::string cPath = std::string( INIT_SERVICE_LOCAL_DIR ) + "/" + cName;
 	mkdir( INIT_SERVICE_LOCAL_DIR, 0755 );
-	ServerConfig cConfig;
-	if( access( cPath.c_str(), R_OK ) == 0 && cConfig.Load( cPath ) < 0 )
-		LOG( "%s line %d: %s (kept the lines that parsed)", cPath.c_str(), cConfig.GetErrorLine(), cConfig.GetError().c_str() );
-	if( bHaveEnabled )
-		cConfig.Set( "enabled", bEnabled ? "true" : "false" );
-	if( bHaveRestart )
-		cConfig.Set( "restart", cRestart );
-	if( cConfig.Save( cPath ) < 0 )
+	nError = init_write_override( cPath, bHaveEnabled, bEnabled, bHaveRestart, cRestart, &cWhy );
+	if( nError < 0 )
 	{
-		int nError = errno;
-		Reply( pcMessage, &cReply, -nError, "can't write " + cPath + ": " + strerror( nError ) );
+		Reply( pcMessage, &cReply, nError, cWhy );
 		return;
 	}
+	if( !cWhy.empty() )
+		LOG( "%s", cWhy.c_str() );
 
 	std::string cNote;
 	if( bHaveEnabled )
