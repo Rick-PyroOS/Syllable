@@ -12,8 +12,14 @@
 # user-start.sh  If you wish to modify your configuration or initialisation
 # process you should edit these files instead.
 
-# Log local kernel output into /var/log/kernel
-/system/programs/dbterm 8 >> /var/log/kernel &
+# Log local kernel output into /var/log/kernel.  Under init_server
+# (INIT_SERVICE is set) syslogserver reads the kernel log instead, into
+# /var/log/kernel.log (and /var/log/kernel links to it): only one program
+# can read it.
+if [ -z "$INIT_SERVICE" ] || [ ! -x /system/servers/syslogserver ]
+then
+	/system/programs/dbterm 8 >> /var/log/kernel &
+fi
 
 # Add a few additional symlinks which simplify navigation around the filesystem
 ln -s boot/applications/ /
