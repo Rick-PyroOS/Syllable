@@ -482,12 +482,15 @@ void AppServer::DispatchMessage( Message * pcReq )
 			pcReq->FindInt( "process_id", &hOwner );
 			pcReq->FindInt( "event_port", &hEventPort );
 			pcReq->FindString( "app_name", &pzName );
+			int32 nAppType = 0;		/* os::Application::APP_NORMAL; older libsyllables send none */
+			pcReq->FindInt32( "app_type", &nAppType );
 
 			SrvApplication *pcApp;
 
 			try
 			{
 				pcApp = new SrvApplication( pzName, hOwner, hEventPort );
+				pcApp->SetServer( nAppType == 2 );	/* os::Application::APP_SERVER */
 			} catch( ... )
 			{
 				Message cReply;
@@ -1103,7 +1106,10 @@ int32 AppServer::CloseWindows( void *pData )
 	/* Close all applications */
 	while( pcApp )
 	{
-		if( !( pcApp->GetName() == "application/syllable-Desktop" ||
+		/* Servers (os::Application::APP_SERVER: the input server, an
+		   os::GuiServer) stay; init_server runs them, not the session */
+		if( !( pcApp->IsServer() ||
+			   pcApp->GetName() == "application/syllable-Desktop" ||
 			   pcApp->GetName() == "media_server" ||
 			   pcApp->GetName() == "registrar" ||
 			   pcApp->GetName() == "application/x-vnd.syllable-login_application" ) )

@@ -77,6 +77,9 @@ Application::Application( const char *pzName, enum AppType_e type ):Looper( pzNa
 	cReq.AddInt32( "process_id", get_process_id( NULL ) );
 	cReq.AddInt32( "event_port", GetMsgPort() );
 	cReq.AddString( "app_name", pzName );
+	/* An APP_SERVER application (a server, such as the input server) isn't
+	   closed when a user logs out (DR_CLOSE_WINDOWS) */
+	cReq.AddInt32( "app_type", type );
 
 	Message cReply;
 

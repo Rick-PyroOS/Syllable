@@ -52,6 +52,9 @@ public:
     bool		 IsLocked()	{ return( m_cLocker.IsLocked() ); }
 	bool		 IsClosing() { return( m_bClosing ); }
 	void		 SetClosing( bool bClosing ) { m_bClosing = bClosing; }
+	/* An APP_SERVER application: logging out (CloseWindows()) leaves it */
+	bool		 IsServer() { return( m_bServer ); }
+	void		 SetServer( bool bServer ) { m_bServer = bServer; }
     port_id		 GetReqPort() const { return( m_hReqPort ); }
     proc_id		 GetOwner() const { return( m_hOwner ); }
     FontNode*	 GetFont( uint32 nID );
@@ -87,6 +90,7 @@ private:
     port_id				m_hReqPort;
     os::Messenger*		m_pcAppTarget;
 	bool				m_bClosing;
+	bool				m_bServer;
 
     struct Cursor
     {
