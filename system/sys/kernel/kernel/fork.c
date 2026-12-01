@@ -503,6 +503,7 @@ thread_id sys_Fork( const char *const pzName )
 	psNewThread->tr_nSysTraceMask = psParentThread->tr_nSysTraceMask;
 	psNewThread->tr_nUMask = psParentThread->tr_nUMask;
 	psNewThread->tr_pThreadData = psParentThread->tr_pThreadData;
+	psNewThread->tr_nTLSBase = psParentThread->tr_nTLSBase;	/* The TCB is at the same address in the copy */
 	psNewThread->tr_nUStackSize = psParentThread->tr_nUStackSize;
 
 	if ( psParentThread->tr_nStackArea != -1 )
@@ -538,6 +539,8 @@ thread_id sys_Fork( const char *const pzName )
 	memcpy( psProc->pr_anGroups, psParent->pr_anGroups, sizeof( psProc->pr_anGroups ) );
 	memcpy( psProc->pr_anTLDBitmap, psParent->pr_anTLDBitmap, sizeof( psProc->pr_anTLDBitmap ) );
 
+
+	psProc->pr_bTLSMode = psParent->pr_bTLSMode;
 
 	psProc->pr_hPGroupID = psParent->pr_hPGroupID;
 	psProc->pr_nSession = psParent->pr_nSession;

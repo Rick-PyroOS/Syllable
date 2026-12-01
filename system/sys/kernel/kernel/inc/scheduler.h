@@ -174,6 +174,10 @@ struct _Thread
 
 	/* Block cache */
 	int tr_nNumLockedCacheBlocks;
+
+	/* Native TLS: the thread's TCB (the %gs base) as set by set_thread_area(),
+	   or 0 if the thread has not set one.  Only used in TLS-mode processes. */
+	uint32 tr_nTLSBase;
 };
 
 static const flags_t TF_FPU_USED = 0x0002;	///< thread has used FPU
@@ -220,6 +224,11 @@ struct _Process
 	bool pr_bCanDump;
 
 	AIOContext_s *pr_psAioContext;
+
+	/* Native TLS mode, chosen at exec: true if an image loaded at exec has a
+	   PT_TLS segment.  Such processes get a flat 4 GB %gs limit and may call
+	   set_thread_area(); others keep the TLD_SIZE-limited %gs of tld.h. */
+	bool pr_bTLSMode;
 };
 
 
@@ -241,6 +250,8 @@ int __sched_lock( void );
 void sched_unlock( void );
 
 #define sched_lock() kassertw( __sched_lock() >= 0 );
+
+void set_thread_gs_desc( Thread_s *psThread, uint16 nGS );
 
 void init_processes( void );
 void init_threads( void );

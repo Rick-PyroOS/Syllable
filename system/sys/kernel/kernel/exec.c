@@ -327,6 +327,13 @@ int sys_execve( const char *a_pzPath, char *const *argv, char *const *envv )
 
 	psProc->pr_nHeapArea = -1;
 
+	/* Choose the TLS mode for the new image: native TLS if the program or a
+	   library it was linked against has a PT_TLS segment, the old TLD layout
+	   otherwise.  The static TLS layout is fixed from here on. */
+	psProc->pr_bTLSMode = image_context_has_tls( psProc->pr_psImageContext );
+	freeze_static_tls( psProc->pr_psImageContext );
+	psThread->tr_nTLSBase = 0;
+
 	for ( i = 0; i < psProc->pr_psIoContext->ic_nCount; ++i )
 	{
 		if ( GETBIT( psProc->pr_psIoContext->ic_panCloseOnExec, i ) )
@@ -469,7 +476,7 @@ int sys_execve( const char *a_pzPath, char *const *argv, char *const *envv )
 		}
 		nFlg = cli();
 		psRegs->gs = g_asProcessorDescs[get_processor_id()].pi_nGS;
-		set_gdt_desc_base( psRegs->gs, ( uint32 )psThread->tr_pThreadData );
+		set_thread_gs_desc( psThread, psRegs->gs );
 
 		g_bKernelInitialized = true;
 

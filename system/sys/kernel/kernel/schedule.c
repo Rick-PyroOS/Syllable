@@ -1824,6 +1824,36 @@ found:
  * \return Nothing, but returns into new thread.
  * \sa
  ****************************************************************************/
+/**
+ * Point a CPU's %gs descriptor at a thread's thread-local data.
+ * \internal
+ * \ingroup Scheduler
+ * \param psThread	The thread about to run on the CPU.
+ * \param nGS		The CPU's GS selector (pi_nGS).
+ * \par Description:
+ *	Old-style processes get the TLD area of tld.h as the %gs base, limited to
+ *	TLD_SIZE bytes, exactly as before native TLS.  A TLS-mode process (see
+ *	Process_s::pr_bTLSMode) gets a flat 4 GB limit, so that the negative
+ *	offsets of the i386 TLS ABI (variant II, the static TLS blocks lie below
+ *	the TCB) wrap around to addresses below the base, and the base is the TCB
+ *	the thread set with set_thread_area(), or its TLD area until it sets one.
+ *	The caller must reload %gs afterwards for the change to take effect, and
+ *	must not be preempted in between (interrupts off).
+ *****************************************************************************/
+void set_thread_gs_desc( Thread_s *psThread, uint16 nGS )
+{
+	if ( psThread->tr_psProcess != NULL && psThread->tr_psProcess->pr_bTLSMode )
+	{
+		set_gdt_desc_base( nGS, ( psThread->tr_nTLSBase != 0 ) ? psThread->tr_nTLSBase : ( uint32 )psThread->tr_pThreadData );
+		set_gdt_desc_limit( nGS, 0xffffffff );
+	}
+	else
+	{
+		set_gdt_desc_base( nGS, ( uint32 )psThread->tr_pThreadData );
+		set_gdt_desc_limit( nGS, TLD_SIZE );
+	}
+}
+
 void DoSchedule( SysCallRegs_s* psRegs )
 {
 	Thread_s *psPrev;
@@ -1971,7 +2001,7 @@ void DoSchedule( SysCallRegs_s* psRegs )
 	__asm__ __volatile__( "movl %0,%%cr2"::"r"( psNext->tr_nCR2 ) );
 
 	psNext->tr_nCurrentCPU = nThisProc;
-	set_gdt_desc_base( g_asProcessorDescs[psNext->tr_nCurrentCPU].pi_nGS, ( uint32 )psNext->tr_pThreadData );
+	set_thread_gs_desc( psNext, g_asProcessorDescs[psNext->tr_nCurrentCPU].pi_nGS );
 
 	if ( atomic_read( &g_sSchedSpinLock.sl_nNest ) != 1 )
 	{

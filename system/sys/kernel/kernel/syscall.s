@@ -821,3 +821,7 @@ SysCallTable:
 
 .long	_C_SYM( sys_aio_worker )
 .long	_C_SYM( sys_aio_request )	/* 227 */
+
+.long	_C_SYM( sys_set_thread_area )	/* 228 */
+.long	_C_SYM( sys_get_thread_area )
+.long	_C_SYM( sys_get_image_tls_info )	/* 230 */

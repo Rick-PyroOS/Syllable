@@ -38,6 +38,11 @@ extern "C" {
 
 #ifndef __KERNEL__
 int   alloc_tld( void* pDestructor );
+
+/* Native (ELF) TLS: set or read the calling thread's TCB, the %gs base.  Only
+   for processes that had a PT_TLS segment at exec; see <syllable/image.h>. */
+int   set_thread_area( void* pTCB );
+int   get_thread_area( void** ppTCB );
 #endif /* __KERNEL__ */
 
 void* get_tld_addr( int nHandle );

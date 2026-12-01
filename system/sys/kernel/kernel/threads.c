@@ -1286,6 +1286,61 @@ void db_list_threads( int argc, char **argv )
 }
 
 /*****************************************************************************
+ * NAME: sys_set_thread_area
+ * DESC: Set the calling thread's TCB, the base of its %gs segment, for
+ *       native (ELF) thread-local storage.  pTCB is the address of the
+ *       thread control block; the i386 TLS ABI wants its first word to point
+ *       to itself, with the static TLS blocks below it (%gs:-N).  NULL goes
+ *       back to the thread's TLD area of tld.h.
+ * NOTE: Only for TLS-mode processes (an image loaded at exec had PT_TLS);
+ *       others get -EINVAL and keep the old TLD-limited %gs.  The kernel
+ *       never reads the TCB: it only loads it as the segment base, and keeps
+ *       it per thread across context switches, signals and fork().
+ * SEE ALSO: sys_get_thread_area(), set_thread_gs_desc()
+ ****************************************************************************/
+
+int sys_set_thread_area( void *pTCB )
+{
+	Thread_s *psThread = CURRENT_THREAD;
+	uint16 nGS;
+	uint32 nFlg;
+
+	if ( psThread->tr_psProcess->pr_bTLSMode == false )
+	{
+		return ( -EINVAL );
+	}
+	if ( pTCB != NULL && ( uint32 )pTCB < AREA_FIRST_USER_ADDRESS )
+	{
+		return ( -EFAULT );
+	}
+
+	/* No preemption between picking this CPU's GS and loading it */
+	nFlg = cli();
+	psThread->tr_nTLSBase = ( uint32 )pTCB;
+	nGS = g_asProcessorDescs[get_processor_id()].pi_nGS;
+	set_thread_gs_desc( psThread, nGS );
+	__asm__ __volatile__( "movl %0,%%gs"::"r"( ( uint32 )nGS ) );
+	put_cpu_flags( nFlg );
+
+	return ( 0 );
+}
+
+/*****************************************************************************
+ * NAME: sys_get_thread_area
+ * DESC: Store the calling thread's TCB address, as set by
+ *       sys_set_thread_area(), in *ppTCB (NULL if it has none).
+ * NOTE:
+ * SEE ALSO: sys_set_thread_area()
+ ****************************************************************************/
+
+int sys_get_thread_area( void **ppTCB )
+{
+	void *pTCB = ( void * )CURRENT_THREAD->tr_nTLSBase;
+
+	return ( memcpy_to_user( ppTCB, &pTCB, sizeof( pTCB ) ) );
+}
+
+/*****************************************************************************
  * NAME:
  * DESC:
  * NOTE:
