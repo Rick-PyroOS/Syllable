@@ -65,6 +65,8 @@ struct _ElfImageInst
 	area_id ii_nTextArea;
 	area_id ii_nDataArea;
 	bool ii_bRelocated;
+	int ii_nTLSModuleID;	/* TLS module id (ii_nHandle + 1), 0 if no PT_TLS  */
+	uint32 ii_nTLSOffset;	/* Static TLS block at TP - offset, 0 if none    */
 };
 
 #define ELF_KERNEL_SYM_HASHTAB_SIZE	(1024)
@@ -99,12 +101,20 @@ struct _ElfImage
 	uint32 im_nFini;	/* Offset to fini routine (d-tors) */
 	File_s *im_psFile;
 	BootModule_s *im_psModule;
+	bool im_bHasTLS;	/* The image has a PT_TLS segment                */
+	uint32 im_nTLSAddress;	/* PT_TLS p_vaddr: the initialisation image      */
+	uint32 im_nTLSFileSize;	/* PT_TLS p_filesz (.tdata)                      */
+	uint32 im_nTLSMemSize;	/* PT_TLS p_memsz (.tdata + .tbss)               */
+	uint32 im_nTLSAlign;	/* PT_TLS p_align                                */
 };
 
 typedef struct
 {
 	ElfImageInst_s *ic_psInstances[MAX_IMAGE_COUNT];
 	sem_id ic_hLock;
+	uint32 ic_nTLSStaticSize;	/* Bytes of static TLS below the thread pointer   */
+	uint32 ic_nTLSStaticAlign;	/* Alignment the thread pointer must have         */
+	bool ic_bTLSStaticFrozen;	/* Set at the end of exec: later images get no static TLS */
 } ImageContext_s;
 
 
@@ -118,6 +128,9 @@ int load_image_inst( ImageContext_s * psCtx, const char *pzPath, BootModule_s * 
 Inode_s *get_image_inode( int nLibrary );
 void init_image_module( void );
 int get_process_image_info( Process_s *psProc, int nIndex, image_info * psInfo );	/* PTRACE_GETIMAGES */
+
+bool image_context_has_tls( ImageContext_s * psCtx );
+void freeze_static_tls( ImageContext_s * psCtx );
 
 
 #ifdef __cplusplus

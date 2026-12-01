@@ -122,12 +122,26 @@ enum
 	PHT_PROGRAM = 1024
 };
 
+/* Program header types (ph_nType) */
+enum
+{
+	PT_NULL,
+	PT_LOAD,
+	PT_DYNAMIC,
+	PT_INTERP,
+	PT_NOTE,
+	PT_SHLIB,
+	PT_PHDR,
+	PT_TLS			/* Thread-local storage template		*/
+};
+
 /* Section attribute flags */
 enum
 {
 	SHF_WRITE	 = 0x01,
 	SHF_ALLOC	 = 0x02,
 	SHF_EXECINST = 0x04,
+	SHF_TLS	 = 0x400,	/* Thread-local storage (.tdata, .tbss)		*/
 	SHF_MASCPROC = 0xf0000000
 };
 
@@ -164,6 +178,8 @@ enum
 	STT_FUNC,
 	STT_SECTION,
 	STT_FILE,
+	STT_COMMON,
+	STT_TLS,		/* Thread-local data object			*/
 	STT_LOPROC	= 13,
 	STT_HIPROC	= 15
 };
@@ -198,7 +214,13 @@ enum
 	R_386_JMP_SLOT,
 	R_386_RELATIVE,
 	R_386_GOTOFF,
-	R_386_GOTPC
+	R_386_GOTPC,
+
+	/* Thread-local storage (the GNU i386 TLS ABI) */
+	R_386_TLS_TPOFF	   = 14,	/* Negative offset in static TLS block		*/
+	R_386_TLS_DTPMOD32 = 35,	/* ID of module containing symbol		*/
+	R_386_TLS_DTPOFF32 = 36,	/* Offset in TLS block				*/
+	R_386_TLS_TPOFF32  = 37		/* Negated offset in static TLS block		*/
 };
 
 typedef struct

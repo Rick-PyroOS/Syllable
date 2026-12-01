@@ -49,6 +49,23 @@ typedef struct
     int		 ii_data_size;			/* size of data segment (including BSS). */
 } image_info;
 
+/* Thread-local storage layout of one image, from get_image_tls_info().  The
+   kernel only lays out the blocks (i386 TLS variant II: the static blocks lie
+   below the thread pointer); the C library allocates them for each thread,
+   copies the initialisation image in, and calls set_thread_area(). */
+typedef struct
+{
+    int		 ti_module_id;			/* TLS module id (DTPMOD32 value), 0 if the image has no PT_TLS. */
+    int		 ti_static_offset;		/* block starts at TP - ti_static_offset, 0 if not in static TLS (loaded after exec). */
+    void*	 ti_init_image;			/* address of the initialisation image (.tdata). */
+    uint32	 ti_init_size;			/* bytes to copy from ti_init_image; the rest of the block is zeroed. */
+    uint32	 ti_block_size;			/* size of the TLS block (.tdata + .tbss). */
+    uint32	 ti_align;				/* alignment of the TLS block. */
+    uint32	 ti_static_size;		/* whole process: bytes of static TLS below the TP. */
+    uint32	 ti_static_align;		/* whole process: alignment the TP must have. */
+    uint32	 ti_reserved[4];
+} image_tls_info;
+
 enum
 {
     IM_KERNEL_SPACE,
@@ -66,6 +83,9 @@ int get_image_info( int nImage, int nSubImage, image_info* psInfo );
 #endif
 
 int get_library_info( int nLibrary, image_info* psInfo );
+#ifndef __KERNEL__
+int get_image_tls_info( int nImage, image_tls_info* psInfo );
+#endif
 int get_symbol_address( int nLibrary, const char* pzName, int nIndex, void** pPtr );
 int find_module_by_address( const void* pAddress );
 

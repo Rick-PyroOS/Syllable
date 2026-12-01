@@ -865,6 +865,63 @@ static ElfImage_s *find_image( File_s *psFile )
  * SEE ALSO:
  ****************************************************************************/
 
+/*****************************************************************************
+ * NAME: read_tls_segment
+ * DESC: Find the image's PT_TLS program header, if it has one, and keep its
+ *       template address, sizes and alignment in the ElfImage_s.  The loader
+ *       otherwise works from the section headers; the TLS template is the one
+ *       thing it needs from the program headers.
+ * NOTE:
+ * SEE ALSO: assign_tls_block()
+ ****************************************************************************/
+
+static int read_tls_segment( ElfImage_s *psImage, Elf32_ElfHdr_s * psHdr )
+{
+	Elf32_PrgHeader_s sPhdr;
+	int nError;
+	int i;
+
+	if ( psHdr->e_nProgHdrOff == 0 || psHdr->e_nProgHdrCount == 0 )
+	{
+		return ( 0 );
+	}
+	if ( psHdr->e_nProgHdrEntrySize < sizeof( Elf32_PrgHeader_s ) )
+	{
+		printk( "Error: load_image() invalid program header size %d\n", psHdr->e_nProgHdrEntrySize );
+		return ( -ENOEXEC );
+	}
+
+	for ( i = 0; i < psHdr->e_nProgHdrCount; ++i )
+	{
+		nError = read_image_data( psImage, &sPhdr, psHdr->e_nProgHdrOff + i * psHdr->e_nProgHdrEntrySize, sizeof( sPhdr ) );
+		if ( nError != sizeof( sPhdr ) )
+		{
+			printk( "Error: load_image() failed to load program header %d\n", i );
+			return ( ( nError < 0 ) ? nError : -ENOEXEC );
+		}
+		if ( sPhdr.ph_nType != PT_TLS || sPhdr.ph_nMemSize == 0 )
+		{
+			continue;
+		}
+		if ( sPhdr.ph_nAlign == 0 )
+		{
+			sPhdr.ph_nAlign = 1;
+		}
+		if ( ( sPhdr.ph_nAlign & ( sPhdr.ph_nAlign - 1 ) ) != 0 || sPhdr.ph_nAlign > PAGE_SIZE || sPhdr.ph_nFileSize > sPhdr.ph_nMemSize )
+		{
+			printk( "Error: load_image() %s: invalid PT_TLS segment (align %u, filesz %u, memsz %u)\n", psImage->im_zName, sPhdr.ph_nAlign, sPhdr.ph_nFileSize, sPhdr.ph_nMemSize );
+			return ( -ENOEXEC );
+		}
+		psImage->im_bHasTLS = true;
+		psImage->im_nTLSAddress = sPhdr.ph_nVirtualAddress;
+		psImage->im_nTLSFileSize = sPhdr.ph_nFileSize;
+		psImage->im_nTLSMemSize = sPhdr.ph_nMemSize;
+		psImage->im_nTLSAlign = sPhdr.ph_nAlign;
+		break;
+	}
+	return ( 0 );
+}
+
 static int load_image( const char *pzImageName, const char *pzPath, int nFile, BootModule_s * psModule, ElfImage_s **ppsRes )
 {
 	int nError;
@@ -995,6 +1052,12 @@ static int load_image( const char *pzImageName, const char *pzPath, int nFile, B
 		goto error;
 	}
 
+	nError = read_tls_segment( psImage, &sElfHdr );
+	if ( nError < 0 )
+	{
+		goto error;
+	}
+
 
 	atomic_inc( &g_sSysBase.ex_nLoadedImageCount );
 	atomic_set( &psImage->im_nOpenCount, 1 );
@@ -1061,6 +1124,12 @@ static status_t memmap_instance( ElfImageInst_s *psInst, int nMode )
 		Elf32_SectionHeader_s *psSection = &psImage->im_pasSections[i];
 
 		if ( psSection->sh_nType == SHT_NULL )
+		{
+			continue;
+		}
+		/* .tbss takes no room in the image: its address range overlaps the
+		   sections after it, and it is not the end of the data segment. */
+		if ( psSection->sh_nType == SHT_NOBITS && ( psSection->sh_nFlags & SHF_TLS ) )
 		{
 			continue;
 		}
@@ -1231,6 +1300,93 @@ static char *get_sym_address( ElfImageInst_s *psInst, ElfSymbol_s *psSym )
  * SEE ALSO:
  ****************************************************************************/
 
+static bool is_tls_reloc( int nRelocType )
+{
+	return ( nRelocType == R_386_TLS_TPOFF || nRelocType == R_386_TLS_TPOFF32 || nRelocType == R_386_TLS_DTPMOD32 || nRelocType == R_386_TLS_DTPOFF32 );
+}
+
+/*****************************************************************************
+ * NAME: do_tls_reloc
+ * DESC: Apply one TLS relocation (the dynamic ones of the GNU i386 TLS ABI),
+ *       following glibc's elf_machine_rel(): DTPMOD32 is the defining
+ *       module's id, DTPOFF32 the symbol's offset in its block, and
+ *       TPOFF/TPOFF32 its (negative/negated) offset from the thread pointer,
+ *       which needs the module in static TLS.
+ * NOTE: Symbol index 0 and local symbols refer to this image's own block.
+ *       STT_TLS symbol values are offsets into the defining PT_TLS segment.
+ * SEE ALSO: assign_tls_block()
+ ****************************************************************************/
+
+static int do_tls_reloc( ImageContext_s * psCtx, ElfImageInst_s *psInst, Elf32_Reloc_s * psReloc, uint32 *pTarget )
+{
+	ElfImage_s *psImage = psInst->ii_psImage;
+	int nSymIndex = ELF32_R_SYM( psReloc->r_nInfo );
+	int nRelocType = ELF32_R_TYPE( psReloc->r_nInfo );
+	ElfImageInst_s *psDefInst = psInst;
+	uint32 nSymValue = 0;
+
+	if ( nSymIndex != 0 )
+	{
+		ElfSymbol_s *psSym = &psImage->im_pasSymbols[nSymIndex];
+
+		if ( ELF32_ST_BIND( psSym->s_nInfo ) == STB_LOCAL )
+		{
+			nSymValue = psSym->s_nAddress;
+		}
+		else
+		{
+			ElfSymbol_s *psDefSym;
+
+			if ( find_symbol( psCtx, psSym->s_pzName, &psDefInst, &psDefSym ) < 0 )
+			{
+				printk( "Error: %s: could not find TLS symbol %s\n", psImage->im_zName, psSym->s_pzName );
+				return ( -ENOSYM );
+			}
+			if ( ELF32_ST_TYPE( psDefSym->s_nInfo ) != STT_TLS )
+			{
+				printk( "Error: %s: TLS relocation against non-TLS symbol %s\n", psImage->im_zName, psSym->s_pzName );
+				return ( -ENOEXEC );
+			}
+			nSymValue = psDefSym->s_nAddress;
+		}
+	}
+	if ( psDefInst->ii_nTLSModuleID == 0 )
+	{
+		printk( "Error: %s: TLS relocation %d against %s, which has no PT_TLS\n", psImage->im_zName, nRelocType, psDefInst->ii_psImage->im_zName );
+		return ( -ENOEXEC );
+	}
+
+	switch ( nRelocType )
+	{
+	case R_386_TLS_DTPMOD32:
+		*pTarget = psDefInst->ii_nTLSModuleID;
+		break;
+	case R_386_TLS_DTPOFF32:
+		if ( nSymIndex != 0 )
+		{
+			*pTarget = nSymValue;
+		}
+		break;
+	case R_386_TLS_TPOFF:
+	case R_386_TLS_TPOFF32:
+		if ( psDefInst->ii_nTLSOffset == 0 )
+		{
+			printk( "Error: %s: needs static TLS in %s, which was loaded after the program started\n", psImage->im_zName, psDefInst->ii_psImage->im_zName );
+			return ( -ENOEXEC );
+		}
+		if ( nRelocType == R_386_TLS_TPOFF )
+		{
+			*pTarget += nSymValue - psDefInst->ii_nTLSOffset;
+		}
+		else
+		{
+			*pTarget += psDefInst->ii_nTLSOffset - nSymValue;
+		}
+		break;
+	}
+	return ( 0 );
+}
+
 static int do_reloc_image( ImageContext_s * psCtx, ElfImageInst_s *psInst, int nMode, ElfImageInst_s *psParent, Elf32_Reloc_s * psRelTab, int nRelCount )
 {
 	ElfImage_s *psImage = psInst->ii_psImage;
@@ -1246,7 +1402,9 @@ static int do_reloc_image( ImageContext_s * psCtx, ElfImageInst_s *psInst, int n
 		int nRelocType = ELF32_R_TYPE( psReloc->r_nInfo );
 		uint32 *pTarget;
 
-		if ( bNeedReloc == false && ( psSym->s_nSection != SHN_UNDEF || nRelocType == R_386_RELATIVE ) )
+		/* TLS relocations depend on the process's TLS layout, not on where
+		   the image was mapped, so they are applied even when it is not moved. */
+		if ( bNeedReloc == false && ( psSym->s_nSection != SHN_UNDEF || nRelocType == R_386_RELATIVE ) && is_tls_reloc( nRelocType ) == false )
 		{
 			continue;
 		}
@@ -1392,6 +1550,12 @@ static int do_reloc_image( ImageContext_s * psCtx, ElfImageInst_s *psInst, int n
 			break;
 		case R_386_GOTPC:
 			printk( "R_386_GOTPC\n" );
+			break;
+		case R_386_TLS_TPOFF:
+		case R_386_TLS_TPOFF32:
+		case R_386_TLS_DTPMOD32:
+		case R_386_TLS_DTPOFF32:
+			nError = do_tls_reloc( psCtx, psInst, psReloc, pTarget );
 			break;
 		default:
 			printk( "Error: Unknown relocation type %d\n", ELF32_R_TYPE( psReloc->r_nInfo ) );
@@ -1549,6 +1713,86 @@ static void close_image_inst( ImageContext_s * psCtx, ElfImageInst_s *psInst )
  * SEE ALSO:
  ****************************************************************************/
 
+/*****************************************************************************
+ * NAME: assign_tls_block
+ * DESC: Give a newly loaded image with a PT_TLS segment its TLS module id
+ *       and, while the program is still being loaded by exec, a place in the
+ *       static TLS area (i386 TLS variant II: the blocks lie below the thread
+ *       pointer, the program's first).  Same formula as glibc's
+ *       _dl_determine_tlsoffset(), so the program's own block lands where
+ *       the linker put it for local-exec code.
+ * NOTE: The module id is the image handle + 1, so the program is module 1.
+ *       Libraries loaded after exec (load_library()) get a module id but no
+ *       static block: they must use the dynamic models (__tls_get_addr).
+ * SEE ALSO: freeze_static_tls(), sys_get_image_tls_info()
+ ****************************************************************************/
+
+static void assign_tls_block( ImageContext_s * psCtx, ElfImageInst_s *psInst )
+{
+	ElfImage_s *psImage = psInst->ii_psImage;
+	uint32 nAlign = psImage->im_nTLSAlign;
+	uint32 nFirstByte = ( -psImage->im_nTLSAddress ) & ( nAlign - 1 );
+	uint32 nOffset;
+
+	psInst->ii_nTLSModuleID = psInst->ii_nHandle + 1;
+	psInst->ii_nTLSOffset = 0;
+
+	if ( psCtx->ic_bTLSStaticFrozen )
+	{
+		return;
+	}
+	nOffset = ( ( psCtx->ic_nTLSStaticSize + psImage->im_nTLSMemSize - nFirstByte + nAlign - 1 ) & ~( nAlign - 1 ) ) + nFirstByte;
+
+	psInst->ii_nTLSOffset = nOffset;
+	psCtx->ic_nTLSStaticSize = nOffset;
+	if ( nAlign > psCtx->ic_nTLSStaticAlign )
+	{
+		psCtx->ic_nTLSStaticAlign = nAlign;
+	}
+	kerndbg( KERN_DEBUG, "%s: TLS module %d, static offset %u, size %u, align %u\n", psImage->im_zName, psInst->ii_nTLSModuleID, nOffset, psImage->im_nTLSMemSize, nAlign );
+}
+
+/*****************************************************************************
+ * NAME: image_context_has_tls
+ * DESC: True if any image loaded in the context has a PT_TLS segment.  exec
+ *       uses it to choose the process's TLS mode.
+ * NOTE:
+ * SEE ALSO: freeze_static_tls()
+ ****************************************************************************/
+
+bool image_context_has_tls( ImageContext_s * psCtx )
+{
+	bool bHasTLS = false;
+	int i;
+
+	LOCK( psCtx->ic_hLock );
+	for ( i = 0; i < MAX_IMAGE_COUNT; ++i )
+	{
+		if ( psCtx->ic_psInstances[i] != NULL && psCtx->ic_psInstances[i]->ii_nTLSModuleID != 0 )
+		{
+			bHasTLS = true;
+			break;
+		}
+	}
+	UNLOCK( psCtx->ic_hLock );
+	return ( bHasTLS );
+}
+
+/*****************************************************************************
+ * NAME: freeze_static_tls
+ * DESC: Called by exec once the program and its libraries are loaded: the
+ *       static TLS layout is final, since threads size their blocks from it.
+ * NOTE:
+ * SEE ALSO: assign_tls_block()
+ ****************************************************************************/
+
+void freeze_static_tls( ImageContext_s * psCtx )
+{
+	LOCK( psCtx->ic_hLock );
+	psCtx->ic_bTLSStaticFrozen = true;
+	UNLOCK( psCtx->ic_hLock );
+}
+
 int load_image_inst( ImageContext_s * psCtx, const char *pzPath, BootModule_s * psModule, int nMode, ElfImageInst_s **ppsInst, const char *pzLibraryPath )
 {
 	ElfImage_s *psImage;
@@ -1671,6 +1915,11 @@ int load_image_inst( ImageContext_s * psCtx, const char *pzPath, BootModule_s * 
 		printk( "load_image_inst(): too many open images\n" );
 		nError = -EMFILE;
 		goto error5;
+	}
+
+	if ( nMode != IM_KERNEL_SPACE && psImage->im_bHasTLS )
+	{
+		assign_tls_block( psCtx, psInst );
 	}
 
 	if ( nMode == IM_APP_SPACE )
@@ -1813,6 +2062,9 @@ void close_all_images( ImageContext_s * psCtx )
 			atomic_dec( &g_sSysBase.ex_nImageInstanceCount );
 		}
 	}
+	psCtx->ic_nTLSStaticSize = 0;
+	psCtx->ic_nTLSStaticAlign = 0;
+	psCtx->ic_bTLSStaticFrozen = false;
 	UNLOCK( psCtx->ic_hLock );
 }
 
@@ -1882,6 +2134,9 @@ ImageContext_s *clone_image_context( ImageContext_s * psOrig, MemContext_s *psNe
 	}
 
 	LOCK( psOrig->ic_hLock );
+	psNewCtx->ic_nTLSStaticSize = psOrig->ic_nTLSStaticSize;
+	psNewCtx->ic_nTLSStaticAlign = psOrig->ic_nTLSStaticAlign;
+	psNewCtx->ic_bTLSStaticFrozen = psOrig->ic_bTLSStaticFrozen;
 	for ( i = 0; i < MAX_IMAGE_COUNT; ++i )
 	{
 		if ( psOrig->ic_psInstances[i] != NULL )
@@ -2520,6 +2775,56 @@ int get_image_info( bool bKernel, int nImage, int nSubImage, image_info * psInfo
       error:
 	UNLOCK( psCtx->ic_hLock );
 	return ( nError );
+}
+
+/*****************************************************************************
+ * NAME: sys_get_image_tls_info
+ * DESC: Report the TLS layout of image nImage (an image handle, as for
+ *       get_image_info()) of the calling process, and the size and alignment
+ *       of the whole static TLS area, so that the C library can build each
+ *       thread's TLS blocks and TCB.  This is a call of its own rather than
+ *       more image_info fields, because image_info's size is fixed by binaries
+ *       already built against it.
+ * NOTE: Returns -EINVAL for an empty or invalid handle.  An image without
+ *       PT_TLS gives ti_module_id 0.
+ * SEE ALSO: assign_tls_block(), sys_set_thread_area()
+ ****************************************************************************/
+
+int sys_get_image_tls_info( int nImage, image_tls_info * psInfo )
+{
+	ImageContext_s *psCtx = CURRENT_PROC->pr_psImageContext;
+	ElfImageInst_s *psInst;
+	ElfImage_s *psImage;
+	image_tls_info sInfo;
+
+	if ( nImage < 0 || nImage >= MAX_IMAGE_COUNT )
+	{
+		return ( -EINVAL );
+	}
+	memset( &sInfo, 0, sizeof( sInfo ) );
+
+	LOCK( psCtx->ic_hLock );
+	psInst = psCtx->ic_psInstances[nImage];
+	if ( psInst == NULL )
+	{
+		UNLOCK( psCtx->ic_hLock );
+		return ( -EINVAL );
+	}
+	psImage = psInst->ii_psImage;
+	if ( psInst->ii_nTLSModuleID != 0 )
+	{
+		sInfo.ti_module_id = psInst->ii_nTLSModuleID;
+		sInfo.ti_static_offset = psInst->ii_nTLSOffset;
+		sInfo.ti_init_image = ( void * )( psInst->ii_nTextAddress + psImage->im_nTLSAddress - psImage->im_nVirtualAddress );
+		sInfo.ti_init_size = psImage->im_nTLSFileSize;
+		sInfo.ti_block_size = psImage->im_nTLSMemSize;
+		sInfo.ti_align = psImage->im_nTLSAlign;
+	}
+	sInfo.ti_static_size = psCtx->ic_nTLSStaticSize;
+	sInfo.ti_static_align = psCtx->ic_nTLSStaticAlign;
+	UNLOCK( psCtx->ic_hLock );
+
+	return ( memcpy_to_user( psInfo, &sInfo, sizeof( sInfo ) ) );
 }
 
 int sys_get_image_info( int nImage, int nSubImage, image_info * psInfo )
