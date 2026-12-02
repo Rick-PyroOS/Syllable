@@ -1,0 +1,165 @@
+/** \file servers/libserver/protocol.h
+ *  \brief init_server's protocol: M_SERVER_READY, the INIT_* requests,
+ *  live updates, shutdown and the service states.
+ *  \ingroup libserver_protocol
+ *
+ *  libserver: the protocol between init_server, the servers it starts and
+ *  the programs that control them (the service command, later the Services
+ *  app).  See docs/init-server-design (project notes) Section 2.7.
+ *
+ *  The server control codes (M_SERVER_PING, M_SERVER_QUIT, ...) are the ones
+ *  in <syllable/messages.h>; this header adds M_SERVER_READY and init's own
+ *  requests.
+ *
+ *  \sa \ref init_protocol, os::ServiceManager (the client side)
+ */
+#ifndef __F_SERVERS_LIBSERVER_PROTOCOL_H__
+#define __F_SERVERS_LIBSERVER_PROTOCOL_H__
+
+#include <syllable/messages.h>
+
+/** init's public port.  os::Looper names its port "l:" + the looper name. */
+#define INIT_SERVER_NAME	"init_server"
+#define INIT_SERVER_PORT	"l:init_server"
+
+/** Set by init in every service's environment: the service's name. */
+#define INIT_SERVICE_ENV	"INIT_SERVICE"
+/** ... and the pid init started it with (getpid() in the child, decimal).
+   The environment is inherited, so every program a service starts (every
+   application the user runs from dlogin's session, say) has INIT_SERVICE
+   too; this tells the service itself from its children
+   (os::ServerLog, libsyslog). */
+#define INIT_SERVICE_PID_ENV	"INIT_SERVICE_PID"
+
+/** Where the service files are */
+#define INIT_SERVICE_DIR	"/system/config/services"
+#define INIT_SERVICE_LOCAL_DIR	"/system/config/services/local"
+
+enum
+{
+	/** A service to init: "I'm up."  Fields: "name" (string), "port" (int32,
+	   the port the service answers on, or -1), "pid" (int32), and from
+	   libserver's os::Server and os::GuiServer "server_core" (bool, true):
+	   it handles every control message (os::ServerCore), so init sends it
+	   M_SERVER_SAVE_USER_CONFIG and M_SYSTEM_SHUTDOWN at a logout or
+	   shutdown.  No reply. */
+	M_SERVER_READY = 2000000100,
+
+	/** Requests to l:init_server.  Every reply has "error" (int32, 0 or a
+	   negative errno) and, on error, "reason" (string). */
+	INIT_LIST_SERVICES = 2000000200,	/**< reply: the service fields below, one of each per service, in start order */
+	INIT_GET_SERVICE,					/**< "name" -> the service fields below, plus "port", "exec", "file" */
+	INIT_START_SERVICE,					/**< "name" */
+	INIT_STOP_SERVICE,					/**< "name", optional "with_dependents" (bool).  -EBUSY when
+										   running services require it: "dependents" (string, space separated) */
+	INIT_RESTART_SERVICE,				/**< "name" */
+	INIT_GET_ORDER,						/**< reply: "name", in start order */
+
+	/** Live updates.  Send INIT_WATCH with a reply handler
+	   (Messenger::SendMessage( &cMsg, pcHandler )): init replies to it, then
+	   sends that handler an INIT_SERVICE_CHANGED with every service (a
+	   snapshot, "snapshot" = true) and one whenever a service's fields change.
+	   Init drops a watcher whose port is gone or full.  INIT_UNWATCH, sent with
+	   the same reply handler, stops it. */
+	INIT_WATCH,
+	INIT_UNWATCH,
+	/** "name", "enabled" (bool) and/or "restart" (string: always, on-failure,
+	   never).  Writes them to the service's override file in
+	   INIT_SERVICE_LOCAL_DIR (never the shipped file).  -EPERM for control =
+	   system.  Reply: "file" (the override written) and "note": what takes
+	   effect when ("enabled" at the next boot, "restart" from the next start). */
+	INIT_SET_SERVICE_OPTION,
+	/** From init to a watcher, no reply: the service fields below, one of each
+	   per changed service; "snapshot" (bool) on the first one */
+	INIT_SERVICE_CHANGED,
+
+	/** Who is logged in, from the program that runs the session (dlogin now,
+	   loginserver later): "user" (string; "" or none: nobody), "uid", "gid"
+	   (int32), "home" (string).  init sends them with
+	   M_SERVER_SAVE_USER_CONFIG at a logout or shutdown.  Reply: none but
+	   "error". */
+	INIT_SET_SESSION,
+	/** Reply: "user" ("" for nobody), "uid", "gid", "home", and "shutdown"
+	   (int32): the logout or shutdown under way (INIT_SHUTDOWN_*), or -1 */
+	INIT_GET_SESSION,
+
+	/** The log records init keeps (the last 64 KB of each service's output,
+	   and its own lines, tag "init"; <servers/libserver/log.h>): "name"
+	   (string: a service or tag; "" for every one), optional "after"
+	   (int64: only records numbered after it), "tail" (int32: only the last
+	   N), "max_bytes" (int32, at most and by default SYSLOG_MAX_BATCH).
+	   Reply, oldest first: per record "seq", "time" (int64), "level", "pid"
+	   (int32), "tag", "text" (strings); "more" (bool: ask again with "after"
+	   the last "seq"), "last_seq" (int64: the newest record of any tag),
+	   "lost" (int64: records that left init's buffer before syslogserver
+	   had them), "reader" ("select" or "polling": how init reads the
+	   pipes), and for a service its "log" setting.  -ENOENT for a name init
+	   has neither a service nor records for. */
+	INIT_GET_LOG,
+
+	/** init's own internal timer and child messages (not for clients) */
+	INIT_PRIVATE_FIRST = 2000000300
+};
+
+/** M_SYSTEM_SHUTDOWN (<syllable/messages.h>) to l:init_server ends the session
+   and, for a power off or reboot, stops every service in reverse dependency
+   order, syncs and powers off or reboots.  Fields:
+     "action" (int32): one of these (the numbers shutdown.cpp and the Dock
+       have always sent the appserver in DR_CLOSE_WINDOWS);
+     "close_timeout" (int32, seconds, optional, 1-300, default
+       INIT_CLOSE_TIMEOUT): how long the applications get to close;
+     "wait" (bool, optional, logout only): reply when the session has ended,
+       with "still_open" (strings: the applications that hadn't closed in
+       time).  Otherwise init replies at once.
+   Reply "error": 0, -EINVAL (no such action) or -EALREADY (a shutdown or
+   logout is already under way: the first one goes on as asked).
+   init sends M_SYSTEM_SHUTDOWN with the same "action" on to the services
+   that handle it (M_SERVER_READY's "server_core"), as a notice. */
+enum
+{
+	INIT_SHUTDOWN_LOGOUT = 0,
+	INIT_SHUTDOWN_POWEROFF = 1,
+	INIT_SHUTDOWN_REBOOT = 2
+};
+enum
+{
+	INIT_CLOSE_TIMEOUT = 30,			/**< seconds the applications get by default */
+	INIT_SHUTDOWN_DEADLINE = 60			/**< seconds after which init powers off or reboots anyway */
+};
+
+/* The service fields in INIT_LIST_SERVICES, INIT_GET_SERVICE and
+   INIT_SERVICE_CHANGED:
+     "name", "description", "type" (simple, oneshot), "control" (system,
+     admin, user), "restart" (the configured policy), "log" (syslog, none,
+     file:PATH; inherit is syslog), "requires", "wants" (space separated:
+     every service wants the log server, syslogserver) and "reason" (why it is
+     waiting or failed): strings;
+     "state" (init_service_state), "pid" (-1: none), "restarts",
+     "last_exit" (exit status, or -signal): int32;
+     "enabled", "wanted" (init is keeping it running), "override" (it has a
+     file in INIT_SERVICE_LOCAL_DIR): bool */
+
+/** Service states, as INIT_LIST_SERVICES and INIT_GET_SERVICE report them */
+enum init_service_state
+{
+	INIT_STATE_STOPPED = 0,		/**< not running, not wanted */
+	INIT_STATE_WAITING,			/**< wanted, waiting for a dependency or a restart delay */
+	INIT_STATE_STARTING,		/**< running, not ready yet */
+	INIT_STATE_READY,			/**< running and ready */
+	INIT_STATE_STOPPING,		/**< asked to stop, not exited yet */
+	INIT_STATE_DONE,			/**< a one-shot service that finished successfully */
+	INIT_STATE_FAILED			/**< gave up: start failed, or too many restarts */
+};
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** The state's name ("ready", "failed", ...) */
+const char *init_state_name( int nState );
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* __F_SERVERS_LIBSERVER_PROTOCOL_H__ */

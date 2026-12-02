@@ -1,0 +1,11 @@
+# Test images only (sb init-test): runs the integration tests once the login
+# screen is up.  Its output goes to init's, the serial log.  A oneshot, so
+# the appserver restart it makes doesn't stop it.
+description = init_server and inputserver integration tests (sb init-test)
+exec        = /system/tests/init_test
+type        = oneshot
+requires    = appserver
+wants       = dlogin inputserver registrar mediaserver startup
+ready       = started
+restart     = never
+log         = inherit

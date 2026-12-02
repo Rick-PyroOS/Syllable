@@ -1,0 +1,9 @@
+# Test images only: a service that writes to stdout and stderr (init_test
+# --logger), for the system log tests.  Off at boot; init_test starts it.
+description = Test: writes lines to stdout and stderr
+exec        = /system/tests/init_test --logger
+ready       = started
+restart     = never
+stop        = signal
+stop_timeout = 2
+enabled     = false

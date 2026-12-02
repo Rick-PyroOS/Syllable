@@ -1,0 +1,13 @@
+# Test images only: a service that ignores M_SERVER_QUIT and SIGTERM (init_test
+# --stuck), so the shutdown has to SIGKILL it.  It requires the mediaserver,
+# so the mediaserver's stop waits for it.  Off at boot; init_test starts it
+# just before the reboot.
+description = Test: ignores M_SERVER_QUIT and SIGTERM
+exec        = /system/tests/init_test --stuck
+requires    = mediaserver
+ready       = message
+restart     = never
+stop        = message
+stop_timeout = 2
+log         = inherit
+enabled     = false

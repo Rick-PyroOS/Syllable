@@ -1,0 +1,12 @@
+# The input server: keyboard and mouse devices, keymaps, filters.  The
+# appserver has no input drivers of its own, so without it there is no
+# keyboard or mouse: init restarts it on failure (up to restart_limit,
+# 5 in 60 s), and the service command and the serial console still work.
+description = Keyboard, mouse and other input devices
+exec        = /system/servers/inputserver
+requires    = appserver
+ready       = message
+restart     = on-failure
+stop        = message
+control     = admin
+profile     = true

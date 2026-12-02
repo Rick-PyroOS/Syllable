@@ -66,6 +66,7 @@ SrvApplication::SrvApplication( const char *pzName, proc_id hOwner, port_id hEve
 {
 	m_hOwner = hOwner;
 	m_bClosing = false;
+	m_bServer = false;
 
 	s_cAppListLock.Lock();
 	m_pcNext = s_pcFirstApp;

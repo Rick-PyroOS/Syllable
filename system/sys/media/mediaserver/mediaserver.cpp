@@ -976,6 +976,17 @@ void MediaServer::HandleMessage( Message* pcMessage )
 			CheckProcess( nProcess );
 		}
 		break;
+		case M_SERVER_QUIT:
+			/* init_server stops us (service file: stop = message): save the
+			   settings, the master volume among them (it isn't saved when it
+			   changes), and exit.  _exit(): the mixer and flush threads
+			   still run, and nothing else needs undoing. */
+			std::cout<<"Media Server: quitting (M_SERVER_QUIT); settings saved"<<std::endl;
+			SaveSettings();
+			if( pcMessage->IsSourceWaiting() )
+				pcMessage->SendReply( M_SERVER_QUIT );
+			_exit( 0 );
+		break;
 		default:
 			Looper::HandleMessage( pcMessage );
 		break;

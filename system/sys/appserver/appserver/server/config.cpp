@@ -23,6 +23,7 @@
 #include <ctype.h>
 #include <malloc.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "config.h"
 #include "server.h"
@@ -170,39 +171,18 @@ void AppserverConfig::GetConfig( Message * pcConfig )
 }
 
 
+/* Only the path: the input server loads the keymap and translates the
+   keys (it sends the path here with DR_SET_INPUTSERVER_SETTINGS) */
 int AppserverConfig::SetKeymapPath( const std::string & cPath )
 {
-	if( SetKeymap( cPath ) )
+	if( access( cPath.c_str(), R_OK ) != 0 )
 	{
-		m_cKeymapPath = cPath;
-		m_bDirty = true;
-		return 0;
+		dbprintf( "Error: keymap %s can't be read\n", cPath.c_str() );
+		return -1;
 	}
-	return -1;
-
-/*    int nError;
-
-    FILE* hFile = fopen( cPath.c_str(), "r" );
-
-    if ( hFile == NULL ) {
-	return( -1 );
-    }
-    
-    g_cKeymapGate.Lock();
-    
-    g_psKeymap = load_keymap( hFile );
-    if ( !g_psKeymap ) {
-	dbprintf( "Error: AppserverConfig::SetKeymapPath() failed to load keymap\n" );
-	g_psKeymap = g_sDefaultKeyMap;
-    } else {
 	m_cKeymapPath = cPath;
 	m_bDirty = true;
-    }
-
-    g_cKeymapGate.Unlock();
-
-    fclose( hFile );
-    return( nError );*/
+	return 0;
 }
 
 std::string AppserverConfig::GetKeymapPath() const

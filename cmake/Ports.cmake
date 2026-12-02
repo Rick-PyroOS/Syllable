@@ -299,6 +299,24 @@ syllable_port(libxml2
   CONFIGURE --without-threads --without-python --with-zlib=${SYLLABLE_STAGING}
   DEST sysroot DEPENDS zlib BYPRODUCTS ${SYLLABLE_STAGING}/lib/libxml2.a)
 
+# libxml2 2.15 for os::XML: a static library of PIC objects linked into
+# libsyllable (its symbols kept private there, as SQLite's and cJSON's), with
+# the parser, output, XPath, DTD validation, XML Schemas and Relax-NG; no
+# threads (os::XML serializes its calls), iconv, zlib or HTML.  Built with the
+# port's own Makefile and config.h (patches/), as cJSON is.  Into the staging
+# sysroot's libxml2-2.15/ (include/libxml2/libxml/*.h, lib/libxml2.a), apart
+# from Webster's 2.6.29 above, which keeps the staging sysroot's include/libxml2
+# and lib/libxml2.a.  The source is the GNOME repository's v2.15.4 tag as the
+# Go module proxy serves it (an immutable zip, checked by sum.golang.org);
+# GNOME's release tarball (download.gnome.org/sources/libxml2/2.15/
+# libxml2-2.15.4.tar.xz) builds the same way, with its own SHA256.
+syllable_port(libxml2_static
+  PORT libxml2-2.15.4
+  URL https://proxy.golang.org/github.com/gnome/libxml2/@v/v2.15.4+incompatible.zip
+  SHA256 66e5c435e126c542e59c955f9d7f106b6d697bddc1012338272ad1e9864a516f
+  STYLE plain MAKE_ARGS ${_cc} DEST sysroot
+  BYPRODUCTS ${SYLLABLE_STAGING}/libxml2-2.15/lib/libxml2.a)
+
 # SQLite: libsqlite3.so.0 in /system/libraries with its headers, for programs
 # built on Syllable, and the sqlite3 shell.  Built from the tarball's
 # amalgamation with the port's own Makefile (patches/Makefile: the Syllable
@@ -333,6 +351,23 @@ syllable_port(cjson
         lib/libcjson_utils.so.1:/system/libraries/libcjson_utils.so.1
         lib/libcjson_utils.so.1:/usr/index/lib/libcjson_utils.so
         include/cjson:/usr/index/include/cjson)
+
+# fzf-native (telescope-fzf-native.nvim): the fzf fuzzy finder's matching
+# in C, for os::FuzzyString.  A static library of PIC objects linked into
+# libsyllable (its symbols kept private there, as cJSON's and libxml2's); C99
+# with a C interface, so GCC 4.1.2's C++ uses it.  Built with the port's own
+# Makefile (patches/Makefile), as cJSON is, into the staging sysroot
+# (include/fzf/fzf.h, lib/libfzf.a).  The project makes no releases: the
+# source is commit b25b749b (2026-05-06) of its main branch as the Go module
+# proxy serves it (an immutable zip, checked by sum.golang.org), as libxml2
+# 2.15's is.  The port's patch fixes two reads before the start of a text
+# and makes pattern parsing thread-safe (fzf-native-20260506.recipe).
+syllable_port(fzf_native
+  PORT fzf-native-20260506
+  URL https://proxy.golang.org/github.com/nvim-telescope/telescope-fzf-native.nvim/@v/v0.0.0-20260506143031-b25b749b9db6.zip
+  SHA256 ae0adc4c6000e4d5530681a352a3eb18a3d41b7f8fc0d0df4506923d6bb8e10b
+  STYLE plain MAKE_ARGS ${_cc} DEST sysroot
+  BYPRODUCTS ${SYLLABLE_STAGING}/lib/libfzf.a)
 
 # Google Test and Google Mock 1.8.1: unit tests for C++ programs, GUI ones
 # included (libguitest, system/libs/guitest).  1.8.1 is the last C++98
@@ -424,6 +459,15 @@ endforeach()
 add_dependencies(syllable_ssl openssl)
 add_dependencies(syllable_crypto openssl)
 add_dependencies(syllable_xml2 libxml2)
+# syllable::libxml2: libxml2 2.15 (os::XML; syllable::xml2 is Webster's 2.6.29).
+# Its include directory exists before the port is built: CMake checks an
+# INTERFACE_INCLUDE_DIRECTORIES path when it configures.
+file(MAKE_DIRECTORY ${SYLLABLE_STAGING}/libxml2-2.15/include/libxml2)
+add_library(syllable_libxml2 INTERFACE)
+target_include_directories(syllable_libxml2 SYSTEM INTERFACE ${SYLLABLE_STAGING}/libxml2-2.15/include/libxml2)
+target_link_libraries(syllable_libxml2 INTERFACE ${SYLLABLE_STAGING}/libxml2-2.15/lib/libxml2.a m)
+add_dependencies(syllable_libxml2 libxml2_static)
+add_library(syllable::libxml2 ALIAS syllable_libxml2)
 add_library(syllable_sqlite3 INTERFACE)
 target_include_directories(syllable_sqlite3 SYSTEM INTERFACE ${SYLLABLE_STAGING}/include)
 target_link_libraries(syllable_sqlite3 INTERFACE ${SYLLABLE_STAGING}/lib/libsqlite3.a)
@@ -435,6 +479,11 @@ target_link_libraries(syllable_cjson INTERFACE ${SYLLABLE_STAGING}/lib/libcjson_
                       ${SYLLABLE_STAGING}/lib/libcjson.a m)
 add_dependencies(syllable_cjson cjson)
 add_library(syllable::cjson ALIAS syllable_cjson)
+add_library(syllable_fzf INTERFACE)
+target_include_directories(syllable_fzf SYSTEM INTERFACE ${SYLLABLE_STAGING}/include)
+target_link_libraries(syllable_fzf INTERFACE ${SYLLABLE_STAGING}/lib/libfzf.a)
+add_dependencies(syllable_fzf fzf_native)
+add_library(syllable::fzf ALIAS syllable_fzf)
 # syllable::gtest: Google Test; syllable::gtest_main adds its main().
 # syllable::gmock carries Google Test as well.  Not SYSTEM: GCC 4.1.2 for
 # Syllable takes -isystem headers as extern "C", which C++ headers can't be.

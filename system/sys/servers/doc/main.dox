@@ -1,0 +1,203 @@
+/*!
+
+\mainpage Syllable's system servers
+
+Syllable's system servers are the long-running programs the desktop is
+built on: the appserver (graphics and windows), the input server, the
+media server, the registrar, the system log, and the login screen.  Since
+the init server work (design doc: `docs/init-server-design-2026-11-08.md`)
+they are all started and supervised by one program, \ref init_server_page
+"init_server", and new ones are written on one small library,
+\ref libserver "libserver".
+
+This documentation covers:
+
+- **libserver**, the base every server is built on: os::Server,
+  os::GuiServer, os::ServerCore, SERVER_MAIN(), os::ServerConfig and
+  os::ServerLog (\ref libserver, \ref libserver_log).
+- **init's protocol** (<servers/libserver/protocol.h>) and its client
+  side in libsyllable: os::ServiceManager, os::ServerLink and
+  os::ServiceInfo (\ref libserver_protocol, \ref libserver_client).
+- **Guides**, with diagrams:
+  - \subpage boot_order : what starts when, and why
+  - \subpage service_files : the files init reads, key by key
+  - \subpage server_lifecycle : a server from main() to exit, and what
+    init does when it ends
+  - \subpage init_protocol : requests, live updates (the ServiceChanged
+    event) and shutdown
+  - \subpage logging : the system log, os::ServerLog and the servers'
+    own dbprintf()
+  - \subpage new_server : writing a new server from example_server
+- **The servers**, one page each: \subpage servers_list
+
+\section main_picture The whole picture
+
+init_server starts every service from its service file, in dependency
+order, and keeps it running.  Each server tells init when it is ready
+(M_SERVER_READY) and answers init's control messages.  Programs reach init
+through os::ServiceManager, and a server through an os::ServerLink, which
+finds it again when init restarts it.  Everything any of them prints ends
+up in the system log.
+
+\mermaid
+flowchart TB
+    kernel["kernel"] -->|"runs /system/programs/init"| initprog["init (program)"]
+    initprog -->|exec| init["init_server<br/>l:init_server"]
+    files[("/system/config/services/")] -.->|"read at boot"| init
+
+    subgraph services["Services init runs"]
+        syslog["syslogserver<br/>l:syslog_server"]
+        app["appserver"]
+        input["inputserver"]
+        media["mediaserver"]
+        reg["registrar"]
+        dlogin["dlogin"]
+        startup["startup (start.sh, oneshot)"]
+    end
+
+    init -->|"fork, exec, pipes for stdout and stderr"| services
+    services -->|"M_SERVER_READY"| init
+    init -->|"M_SERVER_PING, QUIT, RESTART, config, user config"| services
+    init -->|"SYSLOG_WRITE_BATCH (their output)"| syslog
+    syslog -->|"SYSLOG_ACK"| init
+    syslog --> logs[("/var/log/system.log<br/>/var/log/services/")]
+
+    subgraph clients["Programs"]
+        svc["service command"]
+        prefs["Services preferences"]
+        dock["shutdown, Dock"]
+    end
+    clients -->|"os::ServiceManager"| init
+    init -->|"os/Init/ServiceChanged event"| app
+\endmermaid
+
+\section main_build Building this documentation
+
+\code
+cd system/sys/servers && mkdir -p ../../../.cache && doxygen servers.dox
+# into .cache/servers-docs/html at the top of the tree
+\endcode
+
+The build also makes it, with the rest of the developer documentation
+(`cmake/Documentation.cmake`), into `/documentation/developer/servers`, and
+the website's `sb docs` makes it with the site's dark theme, as the
+"Syllable servers" set of the API reference.
+The diagrams are Mermaid: a browser with network access draws them; in
+Webster, or offline, their source shows instead.
+
+*/
+
+/*!
+\defgroup libserver libserver: the server base
+\brief os::Server, os::GuiServer, os::ServerCore, SERVER_MAIN() and os::ServerConfig.
+
+A static library every server links with (`LIBS libserver`, which
+`syllable_server()` in CMake adds).  Headers in
+`system/sys/include/servers/libserver/`, sources in
+`system/sys/servers/libserver/`.
+
+\mermaid
+classDiagram
+    class Looper
+    class Application
+    class ServerCore {
+        +Init() status_t
+        +SaveState()
+        +ConfigLoaded()
+        +LoadUserConfig(user, home) status_t
+        +SaveUserConfig(user, home) status_t
+        +SystemLogin(msg)
+        +SystemShutdown(msg)
+        +HandleServerMessage(msg) bool
+        +Exit(status)
+        +GetConfig() ServerConfig
+        #QuitLooper()*
+    }
+    class Server {
+        +DispatchMessage(msg, handler)
+        +HandleMessage(msg)
+        +OkToQuit() bool
+    }
+    class GuiServer {
+        +DispatchMessage(msg, handler)
+        +HandleMessage(msg)
+        +OkToQuit() bool
+    }
+    class ServerConfig {
+        +Load(path) int
+        +GetString(key) string
+        +GetList(key) vector
+    }
+    Looper <|-- Application
+    Looper <|-- Server
+    ServerCore <|-- Server
+    Application <|-- GuiServer
+    ServerCore <|-- GuiServer
+    ServerCore *-- ServerConfig
+\endmermaid
+
+\sa \ref server_lifecycle, \ref new_server
+*/
+
+/*!
+\defgroup libserver_log The system log
+\brief os::ServerLog, and the record format syslogserver and init share.
+
+\sa \ref logging
+*/
+
+/*!
+\defgroup libserver_protocol init's protocol
+\brief The messages between init_server, its services and the programs that control them.
+
+\sa \ref init_protocol
+*/
+
+/*!
+\defgroup libserver_client The client side (libsyllable)
+\brief os::ServiceManager, os::ServerLink and os::ServiceInfo: how programs talk to init and to the servers.
+
+These are in libsyllable (`<util/servicemanager.h>`, `<util/serverlink.h>`,
+`<util/serviceinfo.h>`), so any program can use them without linking
+libserver.
+
+\mermaid
+classDiagram
+    class ServerLink {
+        +Connect(reason) status_t
+        +SendRequest(request, reply, reason, timeout) status_t
+        +SendMessage(msg, reason) status_t
+        +WatchRestarts() status_t
+        #Reconnected()
+        #ServicesChanged(msg)
+    }
+    class ServiceManager {
+        +Get()$ ServiceManager
+        +Put()
+        +ListServices(list) status_t
+        +Start(name) status_t
+        +Stop(name, withDependents) status_t
+        +Restart(name) status_t
+        +SetOption(name, key, value) status_t
+        +Shutdown(mode) status_t
+        +SetSession(user, uid, gid, home) status_t
+        +GetLog(name, entries) status_t
+        +Watch(handler, name) status_t
+        +Unwatch(handler)
+    }
+    class ServiceInfo {
+        +m_cName
+        +m_nState
+        +m_nPid
+        +FromMessage(msg, index) bool
+        +ListFromMessage(msg)$ vector
+    }
+    ServerLink <|-- ServiceManager
+    ServiceManager ..> ServiceInfo : returns
+\endmermaid
+*/
+
+/*!
+\defgroup util libsyllable utilities
+\brief libsyllable's util classes (its own documentation has the rest).
+*/

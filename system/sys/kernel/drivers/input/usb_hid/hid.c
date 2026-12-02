@@ -363,7 +363,7 @@ void usb_hid_irq( USB_packet_s *psPacket )
 				else if( ( nUsage & ( HID_USAGE_PAGE ) ) == HID_UP_KEYBOARD ) /* Key */
 				{
 					int nCode = nUsage & HID_USAGE;
-					if( nUsage >= 0 && nUsage >= 255 )
+					if( nCode < 256 )	/* g_anHidKeyboard has 256 entries */
 					{
 						if( psField->pLastValues[j] != nVal )
 						{
@@ -391,7 +391,7 @@ void usb_hid_irq( USB_packet_s *psPacket )
 					if( ( nUsage & ( HID_USAGE_PAGE ) ) == HID_UP_KEYBOARD )
 					{
 						int nCode = nUsage & HID_USAGE;
-						if( nUsage >= 0 && nUsage >= 255 )
+						if( nCode < 256 )	/* g_anHidKeyboard has 256 entries */
 						{
 							/* Convert keycode */
 							if( g_anHidKeyboard[nCode] != 0 )
@@ -413,7 +413,7 @@ void usb_hid_irq( USB_packet_s *psPacket )
 					if( ( nUsage & ( HID_USAGE_PAGE ) ) == HID_UP_KEYBOARD )
 					{
 						int nCode = nUsage & HID_USAGE;
-						if( nUsage >= 0 && nUsage >= 255 )
+						if( nCode < 256 )	/* g_anHidKeyboard has 256 entries */
 						{
 							/* Convert keycode */
 							if( g_anHidKeyboard[nCode] != 0 )

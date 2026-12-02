@@ -28,45 +28,33 @@ namespace os {
   class Message;
 };
 
+/* The appserver's input queue and the pointer's state.  Every keyboard and
+   mouse event comes from the input server (servers/inputserver), already
+   translated (keymap, dead keys, repeat) and with mouse speed, acceleration
+   and button swapping applied: EnqueueInputServerEvent() queues it, and the
+   input thread (InitInputSystem()) hands it on to the windows.  The
+   appserver has no input drivers of its own. */
 class InputNode
 {
 public:
-    enum {
-	IN_UNKNOWN,
-	IN_MOUSE,
-	IN_KEYBOARD,
-	IN_JOYSTICK
-    };
-  
-    InputNode();
-    virtual ~InputNode();
-
     static void   SetMousePos( const os::Point& cPos );
     static os::Point GetMousePos();
     static uint32 GetMouseButtons();
-  
-    virtual bool Start() = 0;
-    virtual int  GetType() = 0;
-protected:
-    static void EnqueueEvent( os::Message* pcEvent );
+
+    static void   EnqueueInputServerEvent( os::Message* pcEvent );
 private:
-	static void _CalculateMouseMovement( os::Point& cDeltaMove );
+    static void _EnqueueEvent( os::Message* pcEvent );
     friend void InitInputSystem();
     static int32 EventLoopEntry( void* pData );
     static void EventLoop();
-    static int32 Loop( void* pData );
-  
+
     static os::MessageQueue s_cEventQueue;
     static atomic_t	      s_nMouseMoveEventCount;
     static os::Point	  s_cMousePos;
     static uint32	      s_nMouseButtons;
 };
 
+/* Starts the input thread */
 void InitInputSystem();
-
-typedef bool in_init();
-typedef void in_uninit();
-typedef int in_get_node_count();
-typedef InputNode* in_get_input_node( int nIndex );
 
 #endif // __F_APPSERVER_INPUTNODE_H__

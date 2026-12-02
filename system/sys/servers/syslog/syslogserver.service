@@ -1,0 +1,16 @@
+# syslogserver: the system log (/var/log/system.log, services/, kernel.log).
+# Every service wants it (init adds it to their wants), so it starts first
+# and stops last, and nothing fails without it.  log_server: init gives it
+# the token that marks init's own records, and doesn't send its output back
+# to it until it is up.
+description = The system log (/var/log)
+exec        = /system/servers/syslogserver
+log_server  = true
+ready       = message
+restart     = always
+stop        = message
+stop_timeout = 3
+control     = system
+# Every boot mode has a log (design doc Section 2.4: rescue is init,
+# syslogserver and a shell)
+boot        = normal text rescue

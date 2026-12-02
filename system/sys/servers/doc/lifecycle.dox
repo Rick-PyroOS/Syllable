@@ -1,0 +1,224 @@
+/*!
+
+\page server_lifecycle A server's life
+
+How a server built on libserver (os::Server or os::GuiServer) starts,
+answers init, and ends.  Everything here happens in libserver; the server
+only overrides the os::ServerCore hooks it needs.
+
+\section lifecycle_start Starting: SERVER_MAIN()
+
+`SERVER_MAIN( MyServer )` is the server's main().  It parses the arguments
+(`--standalone`, `--config FILE`), makes the server and runs server_main():
+
+\mermaid
+sequenceDiagram
+    participant M as main (SERVER_MAIN)
+    participant S as MyServer
+    participant C as ServerCore
+    participant I as init_server
+    M->>M: server_main_args(): --standalone, --config FILE
+    M->>S: new MyServer() (an exception: exit 1)
+    M->>C: server_main()
+    C->>C: ServerLog tag = server name
+    C->>C: LoadDefaultConfig() from /system/config/NAME or --config
+    C->>S: Init() (an error or exception: exit 1)
+    C->>C: port l:NAME made public
+    C->>I: M_SERVER_READY name, port, pid, server_core (not with --standalone)
+    C->>S: Run() the looper
+    Note over S: messages before Run() waited in the port
+\endmermaid
+
+The config file is loaded before Init(), so Init() can read GetConfig().
+A config file with errors is logged, and the server starts with the
+defaults.  Init() is the place to fail: return an error (or throw) and the
+program exits 1, and init restarts it as its service file says.  Servers
+never loop in main() to restart themselves.
+
+\section lifecycle_messages Every message: ServerCore first
+
+os::Server::DispatchMessage() (and os::GuiServer's) hands each message for
+the looper itself to os::ServerCore::HandleServerMessage().  The control
+messages stop there; everything else goes on to the server's
+HandleMessage().
+
+\mermaid
+flowchart LR
+    port["port l:NAME"] --> D["DispatchMessage()"]
+    D --> H{"ServerCore::<br/>HandleServerMessage()"}
+    H -->|"PING"| P["reply at once"]
+    H -->|"QUIT, RESTART"| Q["SaveState(), Exit()"]
+    H -->|"LOAD or SAVE_DEFAULT_CONFIG"| CF["reread or write the file,<br/>ConfigLoaded()"]
+    H -->|"LOAD or SAVE_USER_CONFIG"| U["LoadUserConfig(), SaveUserConfig()"]
+    H -->|"M_SYSTEM_LOGIN, M_SYSTEM_SHUTDOWN"| B["SystemLogin(), SystemShutdown()"]
+    H -->|"anything else"| HM["MyServer::HandleMessage()"]
+\endmermaid
+
+| Message | What happens | Hook |
+|---|---|---|
+| M_SERVER_PING | replied to at once (init and `service status` use it) | |
+| M_SERVER_QUIT | exit 0 | SaveState() first |
+| M_SERVER_RESTART | exit SERVER_EXIT_RESTART (75): init starts it again at once.  With `--standalone`: exit 0 | SaveState() first |
+| M_SERVER_LOAD_DEFAULT_CONFIG | reread the config file | ConfigLoaded() |
+| M_SERVER_SAVE_DEFAULT_CONFIG | write GetConfig() to it | |
+| M_SERVER_LOAD_USER_CONFIG | fields `uid`, `gid`, `user`, `home` | LoadUserConfig() |
+| M_SERVER_SAVE_USER_CONFIG | the same fields | SaveUserConfig() |
+| M_SYSTEM_LOGIN | | SystemLogin() |
+| M_SYSTEM_SHUTDOWN | init's notice of a logout, power off or reboot (`action`) | SystemShutdown() |
+| M_SERVER_SET_DEBUG | the debug switch on or off (`debug`, bool; none: only ask); the reply has `debug` (\ref logging_debug) | |
+
+A request sent with a reply port gets a reply with the same code and
+`error` (0 or a negative errno).
+
+\section lifecycle_end Ending
+
+A server ends only on M_SERVER_QUIT, M_SERVER_RESTART or its own
+os::ServerCore::Exit().  A stray M_QUIT is ignored (OkToQuit() says no), and
+so is the M_QUIT the appserver sends every application at logout, for an
+os::GuiServer.
+
+\mermaid
+sequenceDiagram
+    participant I as init_server
+    participant C as ServerCore
+    participant S as MyServer
+    I->>C: M_SERVER_QUIT (service stop, shutdown)
+    C->>S: SaveState()
+    C-->>I: reply, error 0
+    C->>C: Exit(0): QuitLooper() posts M_QUIT
+    Note over C: the looper ends, server_main() returns 0
+    alt no exit within stop_timeout
+        I->>S: SIGTERM to its process group
+        I->>S: then SIGKILL
+    end
+\endmermaid
+
+\section lifecycle_exit What init does when a server exits
+
+init decides by the service's `restart` policy and how the server ended
+(init_decide_exit() in `init/policy.h`):
+
+\mermaid
+flowchart TD
+    E["the service exited<br/>(status, or -signal)"] --> S{"init or a request<br/>stopped it?"}
+    S -->|yes| W1{"still wanted?"}
+    W1 -->|"yes (a restart)"| WAIT["waiting, start again"]
+    W1 -->|no| STOP["stopped"]
+    S -->|no| O{"oneshot and exit 0?"}
+    O -->|yes| DONE["done"]
+    O -->|no| R{"restart = always, or<br/>on-failure and not exit 0?"}
+    R -->|no| F0{"exit 0?"}
+    F0 -->|yes| STOP
+    F0 -->|no| FAIL["failed"]
+    R -->|yes| L{"more than restart_limit<br/>restarts in its window?"}
+    L -->|yes| FAIL
+    L -->|no| N{"exit 75 (SERVER_EXIT_RESTART),<br/>or a signal while it was up?"}
+    N -->|yes| NOW["start again at once"]
+    N -->|no| BACK["start again after the delay:<br/>restart_delay, doubling up to 30 s"]
+\endmermaid
+
+Whatever requires the service is stopped with it, and started again once
+it is ready.  A service that has been up for a minute starts its backoff
+over.
+
+\section lifecycle_user A user's settings
+
+init doesn't run user sessions yet (there is no loginserver); dlogin tells
+init who logged in (os::ServiceManager::SetSession()), and at logout or
+shutdown init sends M_SERVER_SAVE_USER_CONFIG with that user to every
+service whose M_SERVER_READY said `server_core`.
+
+\mermaid
+sequenceDiagram
+    participant D as dlogin
+    participant K as Dock or service logout
+    participant I as init_server
+    participant S as libserver servers
+    D->>I: INIT_SET_SESSION user, uid, gid, home
+    Note over D: the desktop runs until logout
+    K->>I: M_SYSTEM_SHUTDOWN action 0 (logout)
+    I->>I: the appserver closes the applications
+    I->>S: M_SERVER_SAVE_USER_CONFIG user, home
+    I->>S: M_SYSTEM_SHUTDOWN (the notice)
+    Note over D: the desktop has exited
+    D->>I: INIT_SET_SESSION user empty (nobody)
+\endmermaid
+
+\page new_server Writing a new server
+
+`system/sys/servers/example` is the template: a complete, minimal server
+on os::Server, with a small protocol, a state file that survives restarts,
+and logging all three ways (\ref example_server).
+
+1. Copy `system/sys/servers/example` to `system/sys/servers/NAME` and add
+   it to `system/sys/servers/CMakeLists.txt`.
+2. Rename the class, the server name (its port is `l:NAME`), the protocol
+   header (put it in `system/sys/include/servers/NAME/` for clients) and the
+   service file (`requires`, `wants`, `restart` as it needs:
+   \ref service_files).
+3. Drop `TEST_ONLY` from `syllable_server()` in its CMakeLists.txt, so it
+   is installed in `/system/servers` with its service file.
+
+\code
+#include <servers/libserver/server.h>
+#include <servers/libserver/serverlog.h>
+
+class MyServer : public os::Server
+{
+public:
+	MyServer() : os::Server( "my_server" ) {}
+
+	virtual status_t Init()
+	{
+		m_cGreeting = GetConfig().GetString( "greeting", "hello" );
+		os::ServerLog::Log( SYSLOG_NOTICE, "up" );
+		return 0;			// an error here: exit 1, init restarts it
+	}
+	virtual void SaveState()
+	{
+		// before M_SERVER_QUIT and M_SERVER_RESTART end it
+	}
+	virtual void HandleMessage( os::Message *pcMessage )
+	{
+		switch( pcMessage->GetCode() )
+		{
+			case MY_HELLO:
+			{
+				os::Message cReply( MY_HELLO );
+				cReply.AddString( "text", m_cGreeting );
+				pcMessage->SendReply( &cReply );
+				break;
+			}
+			default:
+				os::Server::HandleMessage( pcMessage );
+		}
+	}
+private:
+	std::string m_cGreeting;
+};
+
+SERVER_MAIN( MyServer )
+\endcode
+
+\code
+# my_server.service
+description = What it does, in one line
+exec        = /system/servers/my_server
+ready       = message
+restart     = on-failure
+\endcode
+
+\code
+# CMakeLists.txt
+syllable_server( my_server SOURCES my_server.cpp SERVICE my_server.service )
+\endcode
+
+A server that needs windows or input events derives from os::GuiServer
+instead, and its service file says `requires = appserver`.
+
+Clients talk to it through an os::ServerLink (libsyllable), which finds
+`l:my_server`, times out instead of hanging, and follows the server when
+init restarts it.  Run it by hand with `--standalone` to try it without
+init.
+
+*/

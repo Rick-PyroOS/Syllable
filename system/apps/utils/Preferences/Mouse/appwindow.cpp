@@ -15,6 +15,7 @@
 // Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 
 #include <appserver/protocol.h>
+#include <servers/inputserver/inputserverclient.h>
 #include <util/application.h>
 #include <util/application.h>
 #include <gui/layoutview.h>
@@ -45,6 +46,21 @@ public:
 
 	void _SetMouseConfig( float speed, float accel, int32 doubleclick, bool swapbuttons )
 	{
+		/* The input server owns the mouse settings; it passes them on to the appserver */
+		InputServerSettings cSettings;
+
+		if( get_input_server_settings( cSettings ) == 0 )
+		{
+			cSettings.SetMouseSpeed( speed );
+			cSettings.SetMouseAcceleration( accel );
+			cSettings.SetDoubleClickDelay( doubleclick );	/* microseconds */
+			cSettings.SetDoubleClickTime( doubleclick );
+			cSettings.SetMouseSwapButtons( swapbuttons );
+			if( set_input_server_settings( cSettings ) >= 0 )
+				return;
+		}
+
+		/* No input server: fall back to the appserver */
 		Message cReq( DR_SET_MOUSE_CFG );
 
 		cReq.AddFloat( "speed", speed );
@@ -56,6 +72,18 @@ public:
 
 	void _GetMouseConfig( float& speed, float& accel, int32& doubleclick, bool& swapbuttons )
 	{
+		InputServerSettings cSettings;
+
+		if( get_input_server_settings( cSettings ) == 0 )
+		{
+			speed = cSettings.GetMouseSpeed();
+			accel = cSettings.GetMouseAcceleration();
+			doubleclick = (int32)cSettings.GetDoubleClickDelay();
+			swapbuttons = cSettings.GetMouseSwapButtons();
+			return;
+		}
+
+		/* No input server: fall back to the appserver */
 		Message cReq( DR_GET_MOUSE_CFG );
 		Message cReply;
 

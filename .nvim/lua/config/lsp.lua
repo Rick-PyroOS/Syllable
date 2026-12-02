@@ -1,6 +1,13 @@
 -- LSP with Neovim 0.11's built-in client. nvim-lspconfig supplies the
 -- default server definitions; we only override what matters here.
 
+-- Keep lsp.log small: empty it at startup once it passes 50 MB (Neovim only warns about it).
+do
+  local log = vim.fn.stdpath("state") .. "/lsp.log"
+  local st = (vim.uv or vim.loop).fs_stat(log)
+  if st and st.size > 50 * 1024 * 1024 then pcall(vim.fn.writefile, {}, log) end
+end
+
 vim.lsp.config("*", {
   capabilities = require("blink.cmp").get_lsp_capabilities(),
 })
@@ -22,6 +29,7 @@ vim.lsp.config("clangd", {
     "--function-arg-placeholders=0", -- completing a call inserts foo() with the cursor inside; the parameters show above
     "--pch-storage=memory",
     "-j=6",
+    "--log=error", -- clangd logs every index step to stderr by default, which Neovim copies into lsp.log (it reached 1 GB)
   },
   -- Turn doxygen comments (\par, \param, \sa ...) into headings
   -- and lists in hover and completion docs. See lua/config/doxygen.lua.

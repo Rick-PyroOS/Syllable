@@ -25,6 +25,7 @@
 
 #include "commonfuncs.h"
 #include "mainwindow.h"
+#include <util/servicemanager.h>
 
 /*********************************************
 * Description: Returns the current time as a string
@@ -141,15 +142,24 @@ int BecomeUser( struct passwd *psPwd )
         break;
 
     default: /* parent process */
+    {
+        /* Tell init_server who is logged in: it passes the user on to the
+           servers (M_SERVER_SAVE_USER_CONFIG) when the session ends.  No
+           init_server (bootmode=legacy): nothing happens. */
+        os::ServiceManager* pcInit = os::ServiceManager::Get();
+        pcInit->SetSession( psPwd->pw_name, psPwd->pw_uid, psPwd->pw_gid, psPwd->pw_dir );
         int nDesktopPid, nExitStatus;
         nDesktopPid = nError;
         nError = waitpid( nDesktopPid, &nExitStatus, 0 );
+        pcInit->SetSession( "", -1, -1, "" );
+        pcInit->Put();
        
         
         if( nError < 0 || nError != nDesktopPid ) // Something went wrong ;-)
             break;
             
         return 0;
+    }
     }
     return -errno;
 }

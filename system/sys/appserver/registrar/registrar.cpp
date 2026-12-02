@@ -1494,6 +1494,16 @@ void Registrar::HandleMessage( Message* pcMessage )
 		case -1:
 			ProcessKilled( pcMessage );
 		break;
+		case M_SERVER_QUIT:
+			/* init_server stops us (service file: stop = message): save the
+			   database of every user still logged in, and exit */
+			for( uint i = 0; i < m_cUsers.size(); i++ )
+				SaveDatabase( m_cUsers[i].m_zUser );
+			dbprintf( "Registrar: quitting (M_SERVER_QUIT); saved %d user databases\n", (int)m_cUsers.size() );
+			if( pcMessage->IsSourceWaiting() )
+				pcMessage->SendReply( M_SERVER_QUIT );
+			_exit( 0 );
+		break;
 		case os::M_NODE_MONITOR:
 		{
 			/* Delete monitors and invalidate the application lists */

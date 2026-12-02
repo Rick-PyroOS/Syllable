@@ -12,8 +12,14 @@
 # user-start.sh  If you wish to modify your configuration or initialisation
 # process you should edit these files instead.
 
-# Log local kernel output into /var/log/kernel
-/system/programs/dbterm 8 >> /var/log/kernel &
+# Log local kernel output into /var/log/kernel.  Under init_server
+# (INIT_SERVICE is set) syslogserver reads the kernel log instead, into
+# /var/log/kernel.log (and /var/log/kernel links to it): only one program
+# can read it.
+if [ -z "$INIT_SERVICE" ] || [ ! -x /system/servers/syslogserver ]
+then
+	/system/programs/dbterm 8 >> /var/log/kernel &
+fi
 
 # Add a few additional symlinks which simplify navigation around the filesystem
 ln -s boot/applications/ /
@@ -37,14 +43,30 @@ then
 	exit 1
 fi
 
-# Start the graphical login and servers
-/system/programs/dlogin < /dev/null >> /var/log/desktop 2>&1 &
+# Under init_server (INIT_SERVICE is set), init starts and supervises the
+# input server, dlogin, the media server and the registrar from their service
+# files in /system/config/services/, and this script only does the rest of
+# the boot.  The old init (bootmode=legacy, or no init_server) starts them here.
+if [ -z "$INIT_SERVICE" ]
+then
+	# Start the input server: it waits for the appserver, then feeds it keyboard
+	# and mouse events (the appserver has no input drivers of its own).
+	if [ -x /system/servers/inputserver ]
+	then
+		/system/servers/inputserver > /dev/null 2>&1 &
+	fi
 
-# No more environment variables can be defined for the user's environment
-# after DLogin has started
+	# Start the graphical login and servers
+	/system/programs/dlogin < /dev/null >> /var/log/desktop 2>&1 &
 
-/system/mediaserver > /dev/null &
-/system/registrar > /dev/null &
+	# No more environment variables can be defined for the user's environment
+	# after DLogin has started
+
+	/system/mediaserver > /dev/null &
+	/system/registrar > /dev/null &
+fi
+# Programs this script starts from here on aren't init's services
+unset INIT_SERVICE
 
 # Check for network changes & configure the network if required
 /applications/preferences/Network --detect

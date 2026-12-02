@@ -5,7 +5,6 @@ tree
 	system/config/appearance/colour-schemes
 
 	system/drivers/appserver/decorators
-	system/drivers/appserver/input
 	system/drivers/appserver/video
 
 	system/extensions/dock

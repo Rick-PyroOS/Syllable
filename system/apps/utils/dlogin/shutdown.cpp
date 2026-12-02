@@ -3,6 +3,8 @@
 #include "messages.h"
 
 #include <gui/requesters.h>
+#include <util/servicemanager.h>
+#include <errno.h>
 
 #include "resources/dlogin.h"
 
@@ -91,7 +93,21 @@ void ShutdownWindow::AddDropItems()
 
 void ShutdownWindow::Quit( int nAction )
 {	
-	
+	/* init_server stops the services in order (the media server saves its
+	   settings) and then powers off or reboots.  Straight to the kernel, as
+	   before, only when there is no init_server (an old init,
+	   bootmode=legacy) or it doesn't answer. */
+	os::ServiceManager* pcInit = os::ServiceManager::Get();
+	std::string cReason;
+	status_t nError = pcInit->Shutdown( nAction == 0 ? os::ServiceManager::POWEROFF : os::ServiceManager::REBOOT, &cReason );
+	pcInit->Put();
+	if( nError != -ENOENT && nError != -ETIMEDOUT )
+	{
+		if( nError < 0 )
+			dbprintf( "dlogin: init_server refused the %s: %s\n", nAction == 0 ? "shutdown" : "reboot", cReason.c_str() );
+		return;
+	}
+
 	switch( nAction )
 	{
 		case 0: 

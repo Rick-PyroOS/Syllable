@@ -26,6 +26,9 @@
 #include <unistd.h>
 #include <signal.h>
 #include <stdexcept>
+#include <algorithm>
+#include <string>
+#include <vector>
 
 #include <atheos/types.h>
 #include <atheos/threads.h>
@@ -43,6 +46,9 @@
 #include <appserver/protocol.h>
 #include <atheos/filesystem.h>
 #include <util/shortcutkey.h>
+#include <servers/inputserver/inputsettings.h>
+#include <servers/inputserver/protocol.h>
+#include <servers/libserver/server.h>
 
 #include "ddriver.h"
 #include "server.h"
@@ -282,15 +288,18 @@ void AppServer::R_ClientDied( thread_id hClient )
 
 /** Send a keyboard event
  * \par		Description:
- *		Called by the keyboard handler to input keyboard events to
- *		the appserver. Global hotkey sequences are filtered out
+ *		Called by the input thread with each key event from the input
+ *		server, which has already translated it (keymap, dead keys,
+ *		repeat). Global hotkey sequences are filtered out
  *		here. Events that are not used by the appserver
  *		itself are passed on to the active window via SendKeyboardEvent.
- * \param	nKeyCode The raw key code (as delivered by the keyboard driver)
+ * \param	nKeyCode The raw key code
  * \param	nQual Qualifiers eg. QUAL_SHIFT, QUAL_CTRL etc.
+ * \param	pzConvString, pzRawString The key's string with and without the qualifiers
+ * \param	bDeadKey It was a dead key
  * \author Kurt Skauen, Henrik Isaksson
  *****************************************************************************/
-void AppServer::SendKeyCode( int nKeyCode, int nQual )
+void AppServer::SendKeyCode( int nKeyCode, int nQual, const char* pzConvString, const char* pzRawString, bool bDeadKey )
 {
 	ResetEventTime();
 	
@@ -438,14 +447,7 @@ void AppServer::SendKeyCode( int nKeyCode, int nQual )
 
 	if( !( ( nQual & QUAL_ALT ) && ( nQual & QUAL_CTRL ) && ( 0x1e == nKeyCode || 0x9e == nKeyCode ) ) )
 	{			// BACKSPACE
-		char zConvString[16];
-		char zRawString[16];
-		static int nDeadKeyState = 0;	// This variable keeps track of the last dead key hit (if any), otherwise NULL
-
-		convert_key_code( zConvString, nKeyCode & 0x7f, nQual, ( nKeyCode & 0x80 ) ? NULL : &nDeadKeyState );
-		convert_key_code( zRawString, nKeyCode & 0x7f, 0, NULL );
-
-		SrvWindow::SendKbdEvent( nKeyCode, nQual | ( nDeadKeyState ? QUAL_DEADKEY : 0 ), zConvString, zRawString );
+		SrvWindow::SendKbdEvent( nKeyCode, nQual | ( bDeadKey ? QUAL_DEADKEY : 0 ), pzConvString, pzRawString );
 	}
 }
 
@@ -467,12 +469,15 @@ void AppServer::DispatchMessage( Message * pcReq )
 			pcReq->FindInt( "process_id", &hOwner );
 			pcReq->FindInt( "event_port", &hEventPort );
 			pcReq->FindString( "app_name", &pzName );
+			int32 nAppType = 0;		/* os::Application::APP_NORMAL; older libsyllables send none */
+			pcReq->FindInt32( "app_type", &nAppType );
 
 			SrvApplication *pcApp;
 
 			try
 			{
 				pcApp = new SrvApplication( pzName, hOwner, hEventPort );
+				pcApp->SetServer( nAppType == 2 );	/* os::Application::APP_SERVER */
 			} catch( ... )
 			{
 				Message cReply;
@@ -703,11 +708,25 @@ void AppServer::DispatchMessage( Message * pcReq )
 	}
 	case DR_CLOSE_WINDOWS:
 		{
+			/* "action": 0 log out, 1 power off, 2 reboot (after closing);
+			   "timeout" (int64 us): how long the applications get.  Sent
+			   with a reply port (init_server), it only closes them, and
+			   replies when they and the desktop have gone or the time is
+			   up: "still_open" (strings), "cookie" (the request's) */
 			g_cLayerGate.Close();
-			int* pnAction = new int;
-			*pnAction = 0;
-			pcReq->FindInt( "action", pnAction );
-			thread_id hCloseThread = spawn_thread( "close_thread", (void*)AppServer::CloseWindows, 0, 0, pnAction );
+			CloseRequest_s* psClose = new CloseRequest_s;
+			psClose->nAction = 0;
+			pcReq->FindInt( "action", &psClose->nAction );
+			psClose->nTimeout = 30000000;		/* as init_server's INIT_CLOSE_TIMEOUT */
+			pcReq->FindInt64( "timeout", &psClose->nTimeout );
+			if( psClose->nTimeout < 1000000 )
+				psClose->nTimeout = 1000000;
+			psClose->nCookie = -1;
+			pcReq->FindInt32( "cookie", &psClose->nCookie );
+			psClose->bReply = pcReq->IsSourceWaiting();
+			if( psClose->bReply )
+				psClose->cReturn = pcReq->ReturnAddress();
+			thread_id hCloseThread = spawn_thread( "close_thread", (void*)AppServer::CloseWindows, 0, 0, psClose );
 
 			resume_thread( hCloseThread );
 			g_cLayerGate.Open();
@@ -788,6 +807,32 @@ void AppServer::DispatchMessage( Message * pcReq )
 
 			break;
 		}
+	case DR_SET_INPUTSERVER_SETTINGS:
+		{
+			// Keyboard & mouse settings pushed by the input server
+			os::InputServerSettings cSettings;
+
+			if( pcReq->FindObject( INPUTSERVER_SETTINGS_NAME, cSettings ) != 0 )
+			{
+				dbprintf( "Error: DR_SET_INPUTSERVER_SETTINGS without valid settings\n" );
+				break;
+			}
+
+			AppserverConfig* pcConfig = AppserverConfig::GetInstance();
+			pcConfig->SetKeyDelay( cSettings.GetKeyDelay() );
+			pcConfig->SetKeyRepeat( cSettings.GetKeyRepeat() );
+			pcConfig->SetDoubleClickTime( cSettings.GetDoubleClickDelay() );
+			pcConfig->SetMouseSpeed( cSettings.GetMouseSpeed() );
+			pcConfig->SetMouseAcceleration( cSettings.GetMouseAcceleration() );
+			pcConfig->SetMouseSwapButtons( cSettings.GetMouseSwapButtons() );
+
+			const char *pzKeymapPath;
+			if( pcReq->FindString( INPUTSERVER_KEYMAP_NAME, &pzKeymapPath ) == 0 )
+			{
+				pcConfig->SetKeymapPath( pzKeymapPath );
+			}
+			break;
+		}
 		
 	case DR_REGISTER_KEY_EVNT:
 		{
@@ -865,6 +910,9 @@ void AppServer::Run( void )
 
 	set_app_server_port( m_hRequestPort );
 
+	// Tell init_server the appserver is up: os::Applications can connect now
+	os::server_notify_ready( NULL, m_hRequestPort );
+
 	int nFile = open( "/system/fonts/", O_RDONLY | O_NOTRAVERSE );
 
 	if( nFile > -1 )
@@ -913,6 +961,7 @@ void AppServer::Run( void )
 			case DR_MINIMIZE_ALL:
 			case DR_GET_MOUSE_CFG:
 			case DR_SET_MOUSE_CFG:
+			case DR_SET_INPUTSERVER_SETTINGS:
 			case DR_REGISTER_KEY_EVNT:				
 			case DR_UNREGISTER_KEY_EVNT:
 			case DR_REGISTERED_KEY_EVNTS:			
@@ -926,6 +975,24 @@ void AppServer::Run( void )
 					catch( ... )
 					{
 						dbprintf( "Error: Catched exception while handling request %d\n", nCode );
+					}
+					break;
+				}
+			case M_KEY_DOWN:
+			case M_KEY_UP:
+			case M_MOUSE_DOWN:
+			case M_MOUSE_UP:
+			case M_MOUSE_MOVED:
+			case M_WHEEL_MOVED:
+				{
+					/* Input events from the input server */
+					try
+					{
+						InputNode::EnqueueInputServerEvent( new Message( pBuffer ) );
+					}
+					catch( ... )
+					{
+						dbprintf( "Error: Catched exception while handling input event %d\n", nCode );
 					}
 					break;
 				}
@@ -1023,42 +1090,88 @@ void AppServer::Run( void )
 	}
 }
 
+/* An application the session's end closes.  Servers
+   (os::Application::APP_SERVER: the input server, an os::GuiServer) stay:
+   init_server runs them, not the session.  So do dlogin, the media server
+   and the registrar, and the desktop, which is closed last. */
+static bool is_session_app( SrvApplication* pcApp )
+{
+	return !( pcApp->IsServer() ||
+			  pcApp->GetName() == "application/syllable-Desktop" ||
+			  pcApp->GetName() == "media_server" ||
+			  pcApp->GetName() == "registrar" ||
+			  pcApp->GetName() == "application/x-vnd.syllable-login_application" );
+}
+
+/* Is the desktop still there? */
+static bool desktop_running()
+{
+	bool bFound = false;
+	SrvApplication::LockAppList();
+	for( SrvApplication* pcApp = SrvApplication::GetFirstApp(); pcApp != NULL; pcApp = pcApp->GetNextApp() )
+		if( pcApp->GetName() == "application/syllable-Desktop" )
+			bFound = true;
+	SrvApplication::UnlockAppList();
+	return( bFound );
+}
+
 /** Close all opened windows.
  * \par		Description:
  *		Called after receiving a DR_CLOSE_WINDOWS message. The method
  *		will close all windows. It will run in its own thread.
+ *		Every application gets M_QUIT (the Dock M_TERMINATE) once; one
+ *		still there when the request's timeout is up is left, and the
+ *		desktop is closed anyway.  Without a reply port the old way
+ *		follows: power off (1) or reboot (2).  With one (init_server's
+ *		logout and shutdown) it only waits for the desktop to go too and
+ *		replies with what was still open.
  * \author Arno Klenke
  *****************************************************************************/
 int32 AppServer::CloseWindows( void *pData )
 {
-	int* pnAction = (int*)pData;
+	CloseRequest_s* psClose = (CloseRequest_s*)pData;
+	bigtime_t nDeadline = get_system_time() + psClose->nTimeout;
+	std::vector<std::string> cStillOpen;
+	SrvApplication* pcApp;
 	
 	restart:
 	SrvApplication::LockAppList();
-	SrvApplication* pcApp = SrvApplication::GetFirstApp();
 	
-	/* Close all applications */
-	while( pcApp )
+	/* Close all applications: ask every one that hasn't been asked (all of
+	   them each time round, so one that won't quit doesn't keep the rest
+	   from being asked), then wait until they have gone or the time is up */
+	bool bOpen = false;
+	for( pcApp = SrvApplication::GetFirstApp(); pcApp != NULL; pcApp = pcApp->GetNextApp() )
 	{
-		if( !( pcApp->GetName() == "application/syllable-Desktop" ||
-			   pcApp->GetName() == "media_server" ||
-			   pcApp->GetName() == "registrar" ||
-			   pcApp->GetName() == "application/x-vnd.syllable-login_application" ) )
+		if( !is_session_app( pcApp ) )
+			continue;
+		bOpen = true;
+		if( !pcApp->IsClosing() )
 		{
-			if( !pcApp->IsClosing() )
-			{
-				dbprintf( "Closing %s ... \n", pcApp->GetName().c_str() );
-				pcApp->SetClosing( true );
-				os::Message cMsg( os::M_QUIT );
-				if( pcApp->GetName() == "application/syllable-Dock" )
-					cMsg.SetCode( os::M_TERMINATE );
-				pcApp->PostUsrMessage( &cMsg );
-			}
+			dbprintf( "Closing %s ... \n", pcApp->GetName().c_str() );
+			pcApp->SetClosing( true );
+			os::Message cMsg( os::M_QUIT );
+			if( pcApp->GetName() == "application/syllable-Dock" )
+				cMsg.SetCode( os::M_TERMINATE );
+			pcApp->PostUsrMessage( &cMsg );
+		}
+	}
+	if( bOpen )
+	{
+		if( get_system_time() > nDeadline )
+		{
+			/* Time's up: leave the ones that are still there */
+			for( pcApp = SrvApplication::GetFirstApp(); pcApp != NULL; pcApp = pcApp->GetNextApp() )
+				if( is_session_app( pcApp ) )
+					cStillOpen.push_back( pcApp->GetName() );
+			dbprintf( "Still open after %d s: %d applications; going on\n", (int)( psClose->nTimeout / 1000000 ), (int)cStillOpen.size() );
+		}
+		else
+		{
 			SrvApplication::UnlockAppList();
 			snooze( 100000 );
 			goto restart;
 		}
-		pcApp = pcApp->GetNextApp();
 	}
 	
 	/* Close the desktop */
@@ -1077,9 +1190,30 @@ int32 AppServer::CloseWindows( void *pData )
 	}
 	SrvApplication::UnlockAppList();
 
+	if( psClose->bReply )
+	{
+		/* The session has ended when the desktop has gone (dlogin then shows
+		   the login window): give it a few seconds past the deadline */
+		bigtime_t nDesktopDeadline = std::max( nDeadline, get_system_time() + 5000000 );
+		while( desktop_running() && get_system_time() < nDesktopDeadline )
+			snooze( 100000 );
+		if( desktop_running() )
+			cStillOpen.push_back( "application/syllable-Desktop" );
+		os::Message cReply( DR_CLOSE_WINDOWS );
+		cReply.AddInt32( "error", 0 );
+		cReply.AddInt32( "cookie", psClose->nCookie );
+		for( uint i = 0; i < cStillOpen.size(); i++ )
+			cReply.AddString( "still_open", cStillOpen[i] );
+		psClose->cReturn.SendMessage( &cReply );
+		delete( psClose );
+		return( 0 );
+	}
+
+	int nAction = psClose->nAction;
+	delete( psClose );
 	g_pcDispDrv->LockBitmap( g_pcScreenBitmap, NULL, IRect(), IRect() );
-	if( *pnAction == 1 ) { apm_poweroff(); for(;;) { snooze( 10000 ); } } 
-	else if( *pnAction == 2 ) { reboot(); for(;;) { snooze( 10000 );} }
+	if( nAction == 1 ) { apm_poweroff(); for(;;) { snooze( 10000 ); } } 
+	else if( nAction == 2 ) { reboot(); for(;;) { snooze( 10000 );} }
 	g_pcDispDrv->UnlockBitmap( g_pcScreenBitmap, NULL, IRect(), IRect() );
 
 	return ( 0 );
@@ -1181,10 +1315,6 @@ int main( int argc, char **argv )
 	{
 		dbprintf( "Error: failed to open appserver configuration file: /system/config/appserver" );
 	}
-	dbprintf( "Start keyboard thread\n" );
-
-	InitKeyboard();
-
 	AppServer *pcDevice = new AppServer();
 
 	pcDevice->Run();

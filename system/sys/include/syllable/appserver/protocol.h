@@ -58,7 +58,7 @@ enum
     DR_ADD_DEFAULT_FONT,
     DR_RESCAN_FONTS,
     DR_SET_DESKTOP,
-    _DR_unused_1,
+    DR_SET_INPUTSERVER_SETTINGS,	/* was _DR_unused_1; input server -> appserver, carries InputServerSettings */
     _DR_unused_2,
     DR_CLOSE_WINDOWS,
     _DR_unused_3,    
