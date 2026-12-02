@@ -1,6 +1,6 @@
 # syslogserver: the system log (syslog_server.cpp), the first service init
 # starts.  logfiles.cpp is also built on the host by init's unit tests.
-syllable_server(syslogserver SOURCES syslog_server.cpp logfiles.cpp SERVICE syslogserver.service)
+syllable_server(syslogserver SOURCES syslog_server.cpp logfiles.cpp SERVICE syslogserver.service KERNEL_DBPRINTF)
 install(FILES syslogserver.conf DESTINATION system/config RENAME syslogserver)
 
 # libsyslog: syslog() and friends for Syllable (libsyslog/syslog.c), for

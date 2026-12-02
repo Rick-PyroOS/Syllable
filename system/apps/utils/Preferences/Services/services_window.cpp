@@ -320,17 +320,33 @@ void ServicesWindow::ShowSelection()
 	ShowLog( false );
 }
 
-/* The log pane, live (read again once a second): for a service with log =
-   file:PATH the tail of that file, read again when its size or time
-   changes; for every other one init's own buffer of its output
-   (ServiceManager::GetLog(): the last 64 KB, there with or without
-   syslogserver), only what is new each time */
+/* The log pane, live (read again once a second): the tail of a file, read
+   again when its size or time changes:
+     - log = file:PATH: that file;
+     - while syslogserver runs: the service's file of the system log,
+       /var/log/services/NAME.log, which has everything it logged: its
+       output (init's pipes), os::ServerLog, syslog() and dbprintf()
+       (libserver's, for the servers);
+   otherwise (syslogserver not running, or no file yet) init's own buffer
+   of the service's output (ServiceManager::GetLog(): the last 64 KB, there
+   with or without syslogserver; dbprintf() and ServerLog lines are in it
+   too then, through the service's stderr), only what is new each time */
 void ServicesWindow::ShowLog( bool bForce )
 {
 	ServiceInfo *pcInfo = Selected();
 	std::string cPath;
+	bool bSyslog = false;
 	if( pcInfo != NULL && pcInfo->m_cLog.compare( 0, 5, "file:" ) == 0 )
 		cPath = pcInfo->m_cLog.substr( 5 );
+	else if( pcInfo != NULL && pcInfo->m_cLog != "none" && m_bInit && find_port( SYSLOG_SERVER_PORT ) >= 0 )
+	{
+		std::string cFile = std::string( SYSLOG_DIR ) + "/" + log_tag_path( pcInfo->m_cName );
+		if( access( cFile.c_str(), R_OK ) == 0 )
+		{
+			cPath = cFile;
+			bSyslog = true;
+		}
+	}
 
 	std::string cFor = pcInfo == NULL ? "" : pcInfo->m_cName;
 	if( cPath != m_cLogPath || cFor != m_cLogFor )
@@ -395,7 +411,26 @@ void ServicesWindow::ShowLog( bool bForce )
 				cText.erase( 0, nLine + 1 );
 		}
 	}
-	m_pcLogFile->SetString( cPath + "  (" + to_string( (int)sStat.st_size ) + " bytes; the last lines)" );
+	if( bSyslog )
+	{
+		/* the system log's lines without the date: "15:41:53.120 mediaserver[23] warning: ..." */
+		std::string cShort;
+		std::string::size_type nAt = 0, nEnd;
+		while( nAt < cText.size() )
+		{
+			nEnd = cText.find( '\n', nAt );
+			if( nEnd == std::string::npos )
+				nEnd = cText.size();
+			std::string cLine = cText.substr( nAt, nEnd - nAt );
+			LogLine sLine;
+			cShort += ( log_parse_line( cLine, &sLine ) ? cLine.substr( 11 ) : cLine ) + "\n";
+			nAt = nEnd + 1;
+		}
+		cText = cShort;
+		m_pcLogFile->SetString( cPath + "  (live; " + to_string( (int)sStat.st_size ) + " bytes; the last lines)" );
+	}
+	else
+		m_pcLogFile->SetString( cPath + "  (" + to_string( (int)sStat.st_size ) + " bytes; the last lines)" );
 	if( cText.empty() )
 		cText = "(empty)";
 	SetLogText( cText );
@@ -458,7 +493,12 @@ void ServicesWindow::SetLogText( const std::string &cText )
 	if( m_cLogDump.empty() )
 		return;
 	/* What the pane shows now, read back from it: for the tests (init_test) */
-	std::string cShown = std::string( "service " ) + m_cLogFor + "\n" + m_pcLogFile->GetString().c_str() + "\n";
+	std::string cShown = std::string( "service " ) + m_cLogFor + "\n";
+	/* where the text is on screen, for the tests' screendump: "pane LEFT TOP RIGHT BOTTOM" */
+	Rect cPane = m_pcLog->ConvertToScreen( m_pcLog->GetBounds() );
+	char zPane[80];
+	snprintf( zPane, sizeof( zPane ), "pane %d %d %d %d\n", (int)cPane.left, (int)cPane.top, (int)cPane.right, (int)cPane.bottom );
+	cShown += zPane + std::string( m_pcLogFile->GetString().c_str() ) + "\n";
 	const TextView::buffer_type &cBuffer = m_pcLog->GetBuffer();
 	for( size_t i = 0; i < cBuffer.size(); i++ )
 		cShown += std::string( cBuffer[i].c_str() ) + "\n";

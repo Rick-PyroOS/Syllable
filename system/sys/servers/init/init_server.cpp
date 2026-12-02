@@ -303,6 +303,12 @@ bool InitServer::Start( Service *pcService )
 			setenv( INIT_SERVICE_PID_ENV, zPid, 1 );
 		}
 		setenv( "BOOTMODE", m_cBootMode.c_str(), 1 );
+		/* debug_to_kernel = true: libserver's dbprintf() copies its lines
+		   to the kernel log (serial port) as well as the service's log */
+		if( pcService->m_bDebugToKernel )
+			setenv( "INIT_DEBUG_TO_KERNEL", "1", 1 );
+		else
+			unsetenv( "INIT_DEBUG_TO_KERNEL" );
 		if( !cToken.empty() )
 			setenv( SYSLOG_INIT_TOKEN_ENV, cToken.c_str(), 1 );
 		int hNull = open( "/dev/null", O_RDWR );

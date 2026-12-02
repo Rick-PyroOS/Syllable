@@ -2419,11 +2419,266 @@ static void test_services_app_log()
 	bool bShown = wait_line( pzDump, "logger-err " + g_cToken, "", 15 * SEC );
 	std::string cPane = read_text( pzDump );
 	result( "services-app-log-pane", bShown && cPane.compare( 0, 20, "service test-logger\n" ) == 0 &&
-			count_lines( cPane, "init's log of test-logger" ) == 1, "pane: \"%s\"; app output \"%s\"", cPane.c_str(),
+			count_lines( cPane, "/var/log/services/test-logger.log  (live; " ) == 1, "pane: \"%s\"; app output \"%s\"", cPane.c_str(),
 			read_text( pzOut ).c_str() );
 	logger_say( "live " + g_cToken );
 	result( "services-app-log-live", wait_line( pzDump, "live " + g_cToken, "", 5 * SEC ), "pane: \"%s\"", read_text( pzDump ).c_str() );
 	stop_spawned( nApp );
+}
+
+/* The Services app's log pane on screen, for several services: the app's
+   --log-dump says where the pane is ("pane LEFT TOP RIGHT BOTTOM"), and the
+   driver looks there in a screendump for text (services-log-NAME-screen).
+   --log-dump reads the TextView's buffer back, so it can't tell whether
+   the text is drawn: this can */
+static void test_services_app_screen()
+{
+	static const char *apzNames[] = { LOGGER_SERVICE, "appserver", "mediaserver", "inputserver", "dlogin", "syslogserver", "example", NULL };
+	const char *pzDump = "/tmp/init_test_services_screen.txt";
+	const char *pzOut = "/tmp/init_test_services_screen.out";
+	for( int i = 0; apzNames[i] != NULL; i++ )
+	{
+		std::string cName = apzNames[i];
+		std::string cTest = "services-log-" + cName + "-pane";
+		unlink( pzDump );
+		pid_t nApp = spawn_to_file( pzOut, SERVICES_APP, "--select", cName.c_str(), "--log-dump", pzDump );
+		/* the service's file (syslogserver runs); a service that has logged
+		   nothing has none yet: init's buffer then */
+		bool bShown = wait_line( pzDump, "/var/log/services/" + cName + ".log  (live; ", "", 15 * SEC ) ||
+					  wait_line( pzDump, "init's log of " + cName, "", SEC );
+		snooze( 3 * SEC );		/* drawn, and the timer has run */
+		std::string cPane = read_text( pzDump );
+		int nLeft = 0, nTop = 0, nRight = 0, nBottom = 0;
+		std::string::size_type nAt = cPane.find( "\npane " );
+		bool bRect = nAt != std::string::npos && sscanf( cPane.c_str() + nAt + 6, "%d %d %d %d", &nLeft, &nTop, &nRight, &nBottom ) == 4;
+		/* at least 8 lines of a 13 px font fit, inside the 1024x768 screen */
+		bool bSize = bRect && nRight - nLeft >= 300 && nBottom - nTop >= 100 && nLeft >= 0 && nTop >= 0 && nRight < 1024 && nBottom < 768;
+		std::vector<std::string> cLines = split_lines( cPane );
+		/* the driver looks for text in the pane when there are a few lines
+		   of it ("service", "pane", the label, then the text) */
+		if( bRect && cLines.size() >= 3 + 3 )
+			ask( "screendump services-log-%s %d %d %d %d", cName.c_str(), nLeft + 2, nTop + 2, nRight - 2, nBottom - 2 );
+		else
+			ask( "screendump services-log-%s", cName.c_str() );
+		snooze( 2 * SEC );
+		note( "Services pane for %s: %s | %s | %s", cName.c_str(), cLines.size() > 2 ? cLines[2].c_str() : "-",
+			  cLines.size() > 3 ? cLines[3].c_str() : "-", cLines.size() > 4 ? cLines[4].c_str() : "-" );
+		result( cTest.c_str(), bShown && bSize, "pane at (%d,%d)-(%d,%d); dump: \"%s\"; app: \"%s\"", nLeft, nTop, nRight, nBottom,
+				cPane.substr( 0, 400 ).c_str(), read_text( pzOut ).c_str() );
+		stop_spawned( nApp );
+		snooze( SEC );
+	}
+}
+
+/* ---------------------------------------------------------------------- */
+/* dbprintf() into a server's own log (libserver/dbprintf.cpp)            */
+
+static const char *DBPRINTF_SERVICE = "test-dbprintf";
+static const char *DBPRINTF_COPY_SERVICE = "test-dbprintf-copy";
+static const char *DBPRINTF_TOKEN = "/tmp/init_test_dbprintf_token";
+static const char *DBPRINTF_SAY = "/tmp/init_test_dbprintf_say";
+
+/* Starts a dbprintf_test service with a token of its own, and waits for
+   its "done" line (in its file, or the kernel log if the ring was full
+   then); its pid, or -1 */
+static int start_dbprintf_test( const char *pzName, const std::string &cToken, std::string *pcFile )
+{
+	write_text( DBPRINTF_TOKEN, cToken + "\n" );
+	unlink( DBPRINTF_SAY );
+	*pcFile = std::string( "/var/log/services/" ) + pzName + ".log";
+	ServiceManager *pcManager = ServiceManager::Get();
+	std::string cWhy;
+	int nError = pcManager->Start( pzName, &cWhy );
+	pcManager->Put();
+	Svc s;
+	bool bReady = wait_for( pzName, StateIs( INIT_STATE_READY ), 15 * SEC, &s );
+	bigtime_t nEnd = get_system_time() + 20 * SEC;
+	while( get_system_time() < nEnd && count_lines( read_text( pcFile->c_str() ), "dbprintf-test done " + cToken ) == 0 &&
+		   count_lines( read_text( KERNEL_LOG ), "dbprintf-test done " + cToken ) == 0 )
+		snooze( 200000 );
+	snooze( SEC );
+	if( nError < 0 || !bReady )
+		note( "%s didn't start: error %d (%s), %s", pzName, nError, cWhy.c_str(), describe( s ).c_str() );
+	return nError < 0 || !bReady ? -1 : s.m_nPid;
+}
+
+/* test-dbprintf: early, main, thread, a level, a shared library's line in
+   its own file and not the kernel's; a fork()ed child's in the kernel's;
+   a burst: each line once, in one or the other */
+static void test_dbprintf()
+{
+	std::string cToken = "d" + g_cToken, cFile;
+	int nPid = start_dbprintf_test( DBPRINTF_SERVICE, cToken, &cFile );
+	std::string cOwn = read_text( cFile.c_str() ), cKernel = read_text( KERNEL_LOG );
+	std::string cHead = head( DBPRINTF_SERVICE, nPid, "info" );
+	const char *apzOwn[] = { "early", "main", "thread", NULL };
+	std::string cBad;
+	for( int i = 0; apzOwn[i] != NULL; i++ )
+	{
+		std::string cLine = std::string( "dbprintf-test " ) + apzOwn[i] + " " + cToken;
+		int nOwn = count_lines( cOwn, cHead + cLine ), nKernel = count_lines( cKernel, cLine );
+		if( nOwn != 1 || nKernel != 0 )
+		{
+			char z[96];
+			snprintf( z, sizeof( z ), " %s: %d/%d", apzOwn[i], nOwn, nKernel );
+			cBad += z;
+		}
+	}
+	result( "dbprintf-own-file", nPid > 0 && cBad.empty(), "not once in %s and never in kernel.log (file/kernel):%s; file: %s",
+			cFile.c_str(), cBad.c_str(), lines_with( cFile.c_str(), cToken ).c_str() );
+	result( "dbprintf-early-before-main", count_lines( cOwn, "dbprintf-test early " + cToken ) == 1, "%s",
+			lines_with( cFile.c_str(), "early" ).c_str() );
+	result( "dbprintf-levels", count_lines( cOwn, head( DBPRINTF_SERVICE, nPid, "err" ) + "dbprintf-test level " + cToken ) == 1 &&
+			count_lines( cOwn, head( DBPRINTF_SERVICE, nPid, "warning" ) + "Warning: dbprintf-test warn " + cToken ) == 1,
+			"%s | %s", lines_with( cFile.c_str(), "level " + cToken ).c_str(), lines_with( cFile.c_str(), "warn " + cToken ).c_str() );
+	/* libsyllable's dbprintf, a shared library's call, is the server's */
+	result( "dbprintf-shared-library", count_lines( cOwn, head( DBPRINTF_SERVICE, nPid, "err" ) + "Error: Messenger::SendMessage" ) >= 1 &&
+			count_lines( cKernel, ":dbprintf_test::", "Error: Messenger::SendMessage" ) == 0,
+			"file: %s; kernel.log: %s", lines_with( cFile.c_str(), "Messenger" ).c_str(), lines_with( KERNEL_LOG, "Messenger::SendMessage" ).c_str() );
+	/* the kernel's own line in that process (send_msg_x() to no port) stays in kernel.log */
+	note( "kernel lines of dbprintf_test in kernel.log: %s", lines_with( KERNEL_LOG, ":dbprintf_test::" ).c_str() );
+	result( "dbprintf-fork-child-kernel", count_lines( cKernel, "dbprintf-test child " + cToken ) == 1 &&
+			count_lines( cOwn, "dbprintf-test child " + cToken ) == 0, "kernel.log %d, file %d",
+			count_lines( cKernel, "dbprintf-test child " + cToken ), count_lines( cOwn, "dbprintf-test child " + cToken ) );
+	int nInFile = 0, nInKernel = 0;
+	cBad = "";
+	for( int i = 0; i < 300; i++ )
+	{
+		char zLine[64];
+		snprintf( zLine, sizeof( zLine ), "dbprintf-test burst %s %03d", cToken.c_str(), i );
+		int nOwn = count_lines( cOwn, zLine ), nKernel = count_lines( cKernel, zLine );
+		nInFile += nOwn;
+		nInKernel += nKernel;
+		if( nOwn + nKernel != 1 && cBad.size() < 300 )
+		{
+			char z[48];
+			snprintf( z, sizeof( z ), " %03d: %d/%d", i, nOwn, nKernel );
+			cBad += z;
+		}
+	}
+	result( "dbprintf-burst-each-once", cBad.empty(), "file/kernel.log:%s", cBad.c_str() );
+	note( "dbprintf burst: %d lines in %s, %d in kernel.log (the ring was full)", nInFile, cFile.c_str(), nInKernel );
+	/* service log and the Services pane read the file */
+	int nStatus = -1;
+	std::string cShown = capture( std::string( SERVICE_CMD ) + " log -n 400 " + DBPRINTF_SERVICE, &nStatus );
+	std::string cBuffer = capture( std::string( SERVICE_CMD ) + " log --buffer " + DBPRINTF_SERVICE );
+	result( "dbprintf-service-log", nStatus == 0 && count_lines( cShown, "dbprintf-test main " + cToken ) == 1 &&
+			count_lines( cBuffer, "dbprintf-test main " + cToken ) == 0, "status %d: \"%s\"; --buffer: \"%s\"", nStatus,
+			cShown.substr( 0, 300 ).c_str(), cBuffer.substr( 0, 200 ).c_str() );
+}
+
+/* debug_to_kernel = true: in its file, and on the serial port as
+   "test-dbprintf-copy[PID]: ..." (the driver checks the serial log), which
+   syslogserver leaves out of kernel.log */
+static void test_dbprintf_copy()
+{
+	ServiceManager *pcManager = ServiceManager::Get();
+	pcManager->Stop( DBPRINTF_SERVICE );
+	pcManager->Put();
+	Svc sStopped;
+	wait_for( DBPRINTF_SERVICE, StateIs( INIT_STATE_STOPPED ), 10 * SEC, &sStopped );
+	std::string cToken = "c" + g_cToken, cFile;
+	int nPid = start_dbprintf_test( DBPRINTF_COPY_SERVICE, cToken, &cFile );
+	std::string cOwn = read_text( cFile.c_str() ), cKernel = read_text( KERNEL_LOG );
+	result( "dbprintf-copy-own-file", nPid > 0 && count_lines( cOwn, head( DBPRINTF_COPY_SERVICE, nPid, "info" ) + "dbprintf-test main " + cToken ) == 1,
+			"%s", lines_with( cFile.c_str(), cToken ).c_str() );
+	result( "dbprintf-copy-not-in-kernel-log", count_lines( cKernel, "dbprintf-test main " + cToken ) == 0, "%s",
+			lines_with( KERNEL_LOG, "dbprintf-test main " + cToken ).c_str() );
+	/* for the driver: this token's main line must be on the serial port, as
+	   test-dbprintf-copy[PID]: ...; test-dbprintf's ("d" token) must not */
+	ask( "dbprintf-serial %s %s", ( "c" + g_cToken ).c_str(), ( "d" + g_cToken ).c_str() );
+	pcManager = ServiceManager::Get();
+	pcManager->Stop( DBPRINTF_COPY_SERVICE );
+	pcManager->Put();
+}
+
+/* syslogserver killed while test-dbprintf and the appserver log: the
+   appserver doesn't wait on it (an application's window comes up, three
+   times, each within 5 s, as the appserver logs the one before going:
+   "Application ... forgot to delete ..."), and test-dbprintf's line
+   reaches its file once syslogserver is back (through its stderr and
+   init's buffer meanwhile), once */
+static void test_dbprintf_syslog_down()
+{
+	std::string cFile = std::string( "/var/log/services/" ) + DBPRINTF_SERVICE + ".log";
+	std::string cLine = "dbprintf-test down " + g_cToken;
+	Svc sBefore, s;
+	get_svc( SYSLOG_SERVICE, &sBefore );
+	kill( -sBefore.m_nPid, SIGKILL );		/* its group: every thread */
+	kill( sBefore.m_nPid, SIGKILL );
+	/* until its port is gone: a line sent to the port of a syslogserver
+	   that is being killed is lost with it (ServerLog sends there
+	   directly; only what goes through init's pipes is sent again) */
+	bigtime_t nGone = get_system_time() + 5 * SEC;
+	while( find_port( SYSLOG_SERVER_PORT ) >= 0 && get_system_time() < nGone )
+		snooze( 20000 );
+	write_text( ( std::string( DBPRINTF_SAY ) + ".new" ).c_str(), cLine + "\n" );
+	rename( ( std::string( DBPRINTF_SAY ) + ".new" ).c_str(), DBPRINTF_SAY );
+	int nUp = 0;
+	bigtime_t nWorst = 0;
+	for( int i = 0; i < 3; i++ )
+	{
+		unlink( APP_PROBE_UP );
+		bigtime_t nStart = get_system_time();
+		pid_t nProbe = spawn_self( "--app-probe" );
+		while( !file_exists( APP_PROBE_UP ) && get_system_time() < nStart + 5 * SEC )
+			snooze( 50000 );
+		bigtime_t nTook = get_system_time() - nStart;
+		if( file_exists( APP_PROBE_UP ) )
+			nUp++;
+		if( nTook > nWorst )
+			nWorst = nTook;
+		stop_spawned( nProbe );
+	}
+	bool bBack = wait_for( SYSLOG_SERVICE, BackWithNewPid( sBefore.m_nPid ), 15 * SEC, &s );
+	bool bLine = wait_line( cFile.c_str(), cLine, "", 15 * SEC );
+	snooze( SEC );
+	result( "dbprintf-syslog-down-appserver-keeps-up", nUp == 3, "%d of 3 windows up in 5 s (slowest %d ms)", nUp, (int)( nWorst / 1000 ) );
+	note( "with syslogserver killed: windows up in %d ms at worst", (int)( nWorst / 1000 ) );
+	result( "dbprintf-syslog-down-line-kept", bBack && bLine && count_lines( read_text( cFile.c_str() ), cLine ) == 1,
+			"syslogserver back %d (%s); in %s: %s", (int)bBack, describe( s ).c_str(), cFile.c_str(), lines_with( cFile.c_str(), cLine ).c_str() );
+}
+
+/* The system servers' own dbprintf() lines are in their files, not
+   kernel.log; the kernel's lines in their processes stay in kernel.log */
+static void test_dbprintf_servers()
+{
+	struct Check { const char *pzService, *pzProcess, *pzLine; };
+	static const Check asChecks[] = {
+		{ "appserver", "appserver", "Using AppServer driver " },		/* the appserver's own */
+		{ "appserver", "appserver", "Bochs: Set " },					/* its video driver add-on's */
+		{ "registrar", "registrar", "Registrar running at port " },
+		{ NULL, NULL, NULL }
+	};
+	std::string cKernel = read_text( KERNEL_LOG );
+	for( int i = 0; asChecks[i].pzService != NULL; i++ )
+	{
+		const Check &c = asChecks[i];
+		std::string cFile = std::string( "/var/log/services/" ) + c.pzService + ".log";
+		Svc s;
+		get_svc( c.pzService, &s );
+		std::string cOwn = read_text( cFile.c_str() );
+		int nOwn = count_lines( cOwn, head( c.pzService, s.m_nPid, "info" ) + c.pzLine );
+		int nKernel = count_lines( cKernel, std::string( ":" ) + c.pzProcess + "::", c.pzLine );
+		std::string cName = std::string( "dbprintf-server-" ) + c.pzService + "-" + ( i == 1 ? "addon" : "own" );
+		result( cName.c_str(), nOwn >= 1 && nKernel == 0, "%d in %s (pid %d), %d in kernel.log: %s | %s", nOwn, cFile.c_str(),
+				s.m_nPid, nKernel, lines_with( cFile.c_str(), c.pzLine ).c_str(), lines_with( KERNEL_LOG, c.pzLine ).c_str() );
+	}
+	/* the kernel's Bochs/VGA driver, in the appserver's process: kernel.log */
+	std::string cApp = read_text( "/var/log/services/appserver.log" );
+	result( "dbprintf-kernel-lines-stay", count_lines( cKernel, ":appserver::", "QEMU Standard VGA opened" ) >= 1 &&
+			count_lines( cApp, "QEMU Standard VGA opened" ) == 0, "kernel.log: %s; appserver.log: %s",
+			lines_with( KERNEL_LOG, "QEMU Standard VGA" ).c_str(), lines_with( "/var/log/services/appserver.log", "QEMU Standard VGA" ).c_str() );
+	int nStatus = -1;
+	std::string cShown = capture( std::string( SERVICE_CMD ) + " log -n 500 appserver", &nStatus );
+	result( "dbprintf-service-log-appserver", nStatus == 0 && count_lines( cShown, "Using AppServer driver " ) >= 1, "status %d: \"%s\"",
+			nStatus, cShown.substr( 0, 300 ).c_str() );
+	static const char *apzServers[] = { "appserver", "registrar", "inputserver", "mediaserver", "dlogin", "syslogserver", NULL };
+	for( int i = 0; apzServers[i] != NULL; i++ )
+	{
+		std::vector<std::string> cLines = split_lines( read_text( ( std::string( "/var/log/services/" ) + apzServers[i] + ".log" ).c_str() ) );
+		note( "services/%s.log: %d lines; last: %s", apzServers[i], (int)cLines.size(), cLines.empty() ? "-" : cLines.back().c_str() );
+	}
 }
 
 /* syslogserver killed: what is logged while it's gone reaches the files
@@ -2538,6 +2793,11 @@ static void test_system_log()
 	test_serverlog_and_syslog();
 	test_syslog_demo();
 	test_services_app_log();
+	test_dbprintf();
+	test_dbprintf_syslog_down();
+	test_dbprintf_copy();
+	test_dbprintf_servers();
+	test_services_app_screen();
 	test_syslog_gap();
 	test_syslog_rotation();
 	ServiceManager *pcManager = ServiceManager::Get();

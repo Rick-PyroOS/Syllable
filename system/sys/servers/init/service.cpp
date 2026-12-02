@@ -26,6 +26,7 @@
 #include <util/looper.h>
 #include <util/servicemanager.h>
 #include <atheos/threads.h>
+#include <atheos/msgport.h>
 #include <atheos/time.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -51,9 +52,12 @@ static void usage()
 		"       service logout             (end the session; the login screen comes back)\n"
 		"                  [--close-timeout S]  (seconds the applications get to close)\n"
 		"       service session            (who init thinks is logged in)\n"
-		"       service log NAME [-n N] [-f] [--file]\n"
-		"                                  (NAME's last N lines, 50 by default, from init's buffer;\n"
-		"                                  -f: follow; --file: from /var/log/services/NAME.log; NAME\n"
+		"       service log NAME [-n N] [-f] [--file | --buffer]\n"
+		"                                  (NAME's last N lines, 50 by default, from\n"
+		"                                  /var/log/services/NAME.log while syslogserver runs (its\n"
+		"                                  output, ServerLog, syslog() and dbprintf() lines), else\n"
+		"                                  from init's buffer; -f: follow; --file: the file always;\n"
+		"                                  --buffer: init's buffer always (its output only); NAME\n"
 		"                                  init: init's own lines)\n" );
 }
 
@@ -265,7 +269,7 @@ static int do_log( ServiceManager *pcManager, int argc, char **argv )
 {
 	std::string cName;
 	int nLines = 50;
-	bool bFollow = false, bFile = false;
+	bool bFollow = false, bFile = false, bBuffer = false;
 	for( int i = 2; i < argc; i++ )
 	{
 		if( strcmp( argv[i], "-n" ) == 0 && i + 1 < argc )
@@ -274,6 +278,8 @@ static int do_log( ServiceManager *pcManager, int argc, char **argv )
 			bFollow = true;
 		else if( strcmp( argv[i], "--file" ) == 0 )
 			bFile = true;
+		else if( strcmp( argv[i], "--buffer" ) == 0 )
+			bBuffer = true;
 		else if( argv[i][0] != '-' && cName.empty() )
 			cName = argv[i];
 		else
@@ -282,7 +288,7 @@ static int do_log( ServiceManager *pcManager, int argc, char **argv )
 			return 1;
 		}
 	}
-	if( cName.empty() )
+	if( cName.empty() || ( bFile && bBuffer ) )
 	{
 		usage();
 		return 1;
@@ -295,9 +301,13 @@ static int do_log( ServiceManager *pcManager, int argc, char **argv )
 	status_t nError = pcManager->GetLog( cName, &cEntries, bFile ? 1 : nLines, 0, &nLast, &cLog, &cReason );
 	if( !bFile && nError == 0 && cLog.compare( 0, 5, "file:" ) == 0 )
 		return tail_file( cLog.substr( 5 ), nLines, bFollow );		/* it logs to a file of its own */
-	/* --file, or init can't say (not running, or no such service): the file */
+	/* --file; init can't say (not running, or no such service); or
+	   syslogserver runs: the file, which has more than init's buffer (the
+	   lines ServerLog, syslog() and dbprintf() send it directly) */
 	std::string cFile = std::string( SYSLOG_DIR ) + "/" + log_tag_path( cName );
-	if( bFile || ( nError < 0 && access( cFile.c_str(), R_OK ) == 0 ) )
+	bool bReadable = access( cFile.c_str(), R_OK ) == 0;
+	if( bFile || ( nError < 0 && bReadable ) ||
+		( !bBuffer && bReadable && cLog != "none" && find_port( SYSLOG_SERVER_PORT ) >= 0 ) )
 		return tail_file( cFile, nLines, bFollow );
 	if( check( nError, cReason ) < 0 )
 		return 1;

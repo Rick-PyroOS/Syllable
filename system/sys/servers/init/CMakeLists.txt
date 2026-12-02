@@ -42,6 +42,9 @@ syllable_test_overlay(system/index/tasks/start/zz-init-test
   FILE tests/image/overlay/system/index/tasks/start/zz-init-test)
 syllable_server(test_gui_server SOURCES tests/image/test_gui_server.cpp
   SERVICE tests/image/test-gui-server.service TEST_ONLY)
+# dbprintf_test: the test-dbprintf and test-dbprintf-copy services (their
+# files are in tests/image/overlay): dbprintf() into a server's own log
+syllable_server(dbprintf_test SOURCES tests/image/dbprintf_test.cpp TEST_ONLY)
 # syslog_test: syslog() from plain C, linked with libsyslog as a ported
 # daemon would be (the system log tests)
 syllable_program(syslog_test SOURCES tests/image/syslog_test.c LIBS libsyslog)

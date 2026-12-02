@@ -39,6 +39,7 @@ struct Service
 	bool m_bEnabled;
 	bool m_bDisplayServer;				/* the appserver: reset the kernel's port when it exits */
 	bool m_bLogServer;					/* syslogserver: everything wants it; it gets init's log records */
+	bool m_bDebugToKernel;				/* debug_to_kernel: its dbprintf() lines on the serial port too */
 	bool m_bProfile;					/* run it with /etc/profile's environment */
 	bool m_bOverride;					/* has a file in the local services dir */
 

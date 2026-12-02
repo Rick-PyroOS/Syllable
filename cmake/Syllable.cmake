@@ -308,12 +308,21 @@ endfunction()
 # (example.service -> services/example).  TEST_ONLY: neither is installed;
 # both go into the test overlay instead (system/servers/<name> and the
 # service file), for test images only.  system/sys/servers/example uses it.
+# Its dbprintf() goes to its own log (libserver_dbprintf); KERNEL_DBPRINTF:
+# to the kernel log, as before.
 function(syllable_server name)
-  cmake_parse_arguments(S "TEST_ONLY;STRIP" "SERVICE;INSTALL;OUTPUT_NAME" "SOURCES;LIBS;INCLUDES;DEFINES;OPTIONS" ${ARGN})
+  cmake_parse_arguments(S "TEST_ONLY;STRIP;KERNEL_DBPRINTF" "SERVICE;INSTALL;OUTPUT_NAME" "SOURCES;LIBS;INCLUDES;DEFINES;OPTIONS" ${ARGN})
   if(NOT S_INSTALL)
     set(S_INSTALL system/servers)
   endif()
-  set(args SOURCES ${S_SOURCES} LIBS ${S_LIBS} libserver libsyllable)
+  # dbprintf() into the server's own log (libserver/dbprintf.cpp), unless
+  # KERNEL_DBPRINTF: syslogserver's go to the kernel (they're about its
+  # own files failing)
+  set(dbprintf libserver_dbprintf)
+  if(S_KERNEL_DBPRINTF)
+    set(dbprintf "")
+  endif()
+  set(args SOURCES ${S_SOURCES} LIBS ${S_LIBS} ${dbprintf} libserver libsyllable)
   foreach(k INCLUDES DEFINES OPTIONS)
     if(S_${k})
       list(APPEND args ${k} ${S_${k}})

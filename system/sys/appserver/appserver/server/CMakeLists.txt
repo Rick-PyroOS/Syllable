@@ -8,7 +8,7 @@ syllable_program(appserver
           windowdecorator.cpp defaultdecorator.cpp
   OPTIONS -fexceptions -ffast-math
   DEFINES __NO_SCREENSHOT_SUPPORT__=1
-  LIBS syllable::freetype libserver libsyllable m
+  LIBS syllable::freetype libserver_dbprintf libserver libsyllable m
   INSTALL system STRIP)
 
 target_include_directories(appserver PRIVATE ${SYLLABLE_SOURCE_DIR}/system/sys/include)

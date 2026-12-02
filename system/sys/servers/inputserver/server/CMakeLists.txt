@@ -7,7 +7,7 @@
 # The add-on base classes (InputServerDevice/Filter/Method) live in
 # ../libinputserver, shared with the add-ons.
 syllable_program(inputserver SOURCES inputserver.cpp inputnode.cpp offlinewindow.cpp defaultkeymap.cpp keymap.cpp keyboard.cpp
-  DEFINES __ENABLE_DEBUG__ LIBS libinputserver libserver libsyllable INSTALL system/servers)
+  DEFINES __ENABLE_DEBUG__ LIBS libinputserver libserver_dbprintf libserver libsyllable INSTALL system/servers)
 
 target_include_directories(inputserver PRIVATE ${SYLLABLE_SOURCE_DIR}/system/sys/include)
 

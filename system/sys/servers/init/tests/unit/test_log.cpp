@@ -386,3 +386,19 @@ TEST( log_kernel_level )
 	CHECK_EQ( log_kernel_level( "Error: early" ), SYSLOG_ERR );
 	CHECK_EQ( log_kernel_level( "" ), SYSLOG_INFO );
 }
+
+TEST( log_text_level )
+{
+	/* dbprintf()'s lines (libserver/dbprintf.cpp): a line's own text */
+	CHECK_EQ( log_text_level( "Error: no such mode" ), SYSLOG_ERR );
+	CHECK_EQ( log_text_level( "Warning: slow" ), SYSLOG_WARNING );
+	CHECK_EQ( log_text_level( "Debug: x" ), SYSLOG_DEBUG );
+	CHECK_EQ( log_text_level( "Panic: y" ), SYSLOG_CRIT );
+	CHECK_EQ( log_text_level( "PANIC: z" ), SYSLOG_CRIT );
+	CHECK_EQ( log_text_level( "Load configuration" ), SYSLOG_INFO );
+	CHECK_EQ( log_text_level( " Error: not at the start" ), SYSLOG_INFO );
+	CHECK_EQ( log_text_level( "" ), SYSLOG_INFO );
+	/* the kernel's lines still the same */
+	CHECK_EQ( log_kernel_level( "0:appserver::appserver : Error: device x failed" ), SYSLOG_ERR );
+	CHECK_EQ( log_kernel_level( "0:appserver::appserver : Load configuration" ), SYSLOG_INFO );
+}

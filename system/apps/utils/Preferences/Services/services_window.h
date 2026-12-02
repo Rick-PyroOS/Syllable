@@ -5,12 +5,14 @@
  *  service command is.  The list is kept up to date by
  *  ServiceManager::Watch(): this window gets M_SERVICES_CHANGED whenever a
  *  service changes, so nothing polls init.  Only the log pane uses a timer:
- *  once a second it asks init for the selected service's new lines (or
- *  reads its log file, for log = file:PATH).
+ *  once a second it reads the selected service's log file again if it
+ *  changed (/var/log/services/NAME.log while syslogserver runs, or PATH for
+ *  log = file:PATH), or asks init for its new lines (no syslogserver).
  *
  *  For the tests (init_test): Services --select NAME selects NAME once it is
  *  listed; --log-dump FILE writes what the log pane shows to FILE each time
- *  it changes.
+ *  it changes ("service NAME", "pane LEFT TOP RIGHT BOTTOM": the text's
+ *  place on screen, for a screendump; the label line; the text).
  */
 #ifndef __F_SERVICES_WINDOW_H__
 #define __F_SERVICES_WINDOW_H__

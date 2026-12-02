@@ -389,15 +389,21 @@ int os::log_kernel_level( const std::string &cLine )
 {
 	/* "0:appserver::appserver : Error: ..." : the text after the " : " */
 	size_t nAt = cLine.find( " : " );
-	std::string cText = nAt == std::string::npos ? cLine : cLine.substr( nAt + 3 );
-	if( cLine.find( "Invalid pagefault" ) != std::string::npos || cLine.find( "Killed by signal" ) != std::string::npos ||
-		cText.compare( 0, 5, "Panic" ) == 0 || cText.compare( 0, 6, "PANIC:" ) == 0 )
+	if( cLine.find( "Invalid pagefault" ) != std::string::npos || cLine.find( "Killed by signal" ) != std::string::npos )
 		return SYSLOG_CRIT;
-	if( cText.compare( 0, 6, "Error:" ) == 0 )
+	return log_text_level( cLine.c_str() + ( nAt == std::string::npos ? 0 : nAt + 3 ) );
+}
+
+int os::log_text_level( const char *pzText )
+{
+	if( strstr( pzText, "Invalid pagefault" ) != NULL || strstr( pzText, "Killed by signal" ) != NULL ||
+		strncmp( pzText, "Panic", 5 ) == 0 || strncmp( pzText, "PANIC:", 6 ) == 0 )
+		return SYSLOG_CRIT;
+	if( strncmp( pzText, "Error:", 6 ) == 0 )
 		return SYSLOG_ERR;
-	if( cText.compare( 0, 8, "Warning:" ) == 0 )
+	if( strncmp( pzText, "Warning:", 8 ) == 0 )
 		return SYSLOG_WARNING;
-	if( cText.compare( 0, 6, "Debug:" ) == 0 )
+	if( strncmp( pzText, "Debug:", 6 ) == 0 )
 		return SYSLOG_DEBUG;
 	return SYSLOG_INFO;
 }

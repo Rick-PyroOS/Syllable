@@ -185,6 +185,9 @@ std::string log_init_echo( const std::string &cTag, int nPid, const std::string 
    "Debug:" debug, "Panic"/"Invalid pagefault"/"Killed by signal" crit,
    else info */
 int log_kernel_level( const std::string &cLine );
+/* The same for a line's own text (no "CPU:PROCESS::THREAD : " in front),
+   as a C string: it allocates nothing, for dbprintf() (dbprintf.cpp) */
+int log_text_level( const char *pzText );
 
 }
 

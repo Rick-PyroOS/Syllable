@@ -1,5 +1,6 @@
 # Unit tests for init_server's logic (../../graph.cpp, ../../policy.cpp,
 # ../../shutdown.cpp, ../../logbuffer.cpp), libserver's ServerConfig,
+# LogRing (dbprintf()'s queue),
 # ServerCore and the system log's format (log.cpp), syslogserver's files
 # (../../../syslog/logfiles.cpp), and libsyllable's ServiceInfo (init's
 # protocol on both sides), built with the
@@ -20,7 +21,7 @@ set(SYS_DIR ${INIT_DIR}/../..)
 
 add_executable(init_unit_tests
   main.cpp test_config.cpp test_graph.cpp test_policy.cpp test_servercore.cpp test_serviceinfo.cpp
-  test_shutdown.cpp test_log.cpp test_logbuffer.cpp
+  test_shutdown.cpp test_log.cpp test_logbuffer.cpp test_logring.cpp
   ${INIT_DIR}/graph.cpp ${INIT_DIR}/policy.cpp ${INIT_DIR}/shutdown.cpp ${INIT_DIR}/logbuffer.cpp
   ${SYS_DIR}/servers/libserver/log.cpp ${SYS_DIR}/servers/syslog/logfiles.cpp
   ${SYS_DIR}/servers/libserver/config.cpp ${SYS_DIR}/servers/libserver/protocol.c
@@ -32,6 +33,10 @@ target_include_directories(init_unit_tests PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/stubs ${SYS_DIR}/include ${INIT_DIR})
 set_target_properties(init_unit_tests PROPERTIES CXX_STANDARD 98 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(init_unit_tests PRIVATE -Wall -Wextra -Werror)
+
+# test_logring.cpp: several writer threads at once
+find_package(Threads REQUIRED)
+target_link_libraries(init_unit_tests PRIVATE Threads::Threads)
 
 enable_testing()
 add_test(NAME init_unit_tests COMMAND init_unit_tests)
