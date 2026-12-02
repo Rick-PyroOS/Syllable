@@ -11,6 +11,8 @@
 #include <util/message.h>
 #include <servers/libserver/servercore.h>
 #include <servers/libserver/protocol.h>
+#define __SERVER_DEBUG_NO_KDEBUG
+#include <servers/libserver/debug.h>
 
 using namespace os;
 
@@ -187,6 +189,26 @@ void ServerCore::Reply( Message *pcMessage, status_t nError )
 	pcMessage->SendReply( &cReply );
 }
 
+bool os::server_handle_debug( Message *pcMessage, bool *pbChanged )
+{
+	if( pcMessage->GetCode() != M_SERVER_SET_DEBUG )
+		return false;
+	bool bOn = false;
+	bool bSet = pcMessage->FindBool( "debug", &bOn ) == 0;
+	if( bSet )
+		server_set_debug( bOn );
+	if( pbChanged != NULL )
+		*pbChanged = bSet;
+	if( pcMessage->IsSourceWaiting() )
+	{
+		Message cReply( M_SERVER_SET_DEBUG );
+		cReply.AddInt32( "error", 0 );
+		cReply.AddBool( "debug", server_debug_enabled() );
+		pcMessage->SendReply( &cReply );
+	}
+	return true;
+}
+
 bool ServerCore::HandleServerMessage( Message *pcMessage )
 {
 	switch( pcMessage->GetCode() )
@@ -261,6 +283,16 @@ bool ServerCore::HandleServerMessage( Message *pcMessage )
 			SystemShutdown( pcMessage );
 			Reply( pcMessage, 0 );
 			return true;
+
+		case M_SERVER_SET_DEBUG:
+		{
+			/* the debug switch (<servers/libserver/debug.h>) */
+			bool bChanged = false;
+			server_handle_debug( pcMessage, &bChanged );
+			if( bChanged )
+				Log( "debug lines %s", server_debug_enabled() ? "on" : "off" );
+			return true;
+		}
 	}
 	return false;
 }

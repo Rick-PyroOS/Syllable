@@ -7,6 +7,7 @@
 
 #include <servers/inputserver/inputservermethod.h>
 #include <servers/inputserver/inputserverhost.h>
+#include <servers/libserver/debug.h>	/* CALLED(): only with the debug switch on */
 
 using namespace os;
 
@@ -14,7 +15,7 @@ using namespace os;
 
 InputServerMethod::InputServerMethod( const char *zName, Bitmap *pcIcon )
 {
-	//CALLED();
+	CALLED();
 	
 	// The base constructor set the members to NULL and made m_pcPath
 	SetName(zName);
@@ -23,7 +24,7 @@ InputServerMethod::InputServerMethod( const char *zName, Bitmap *pcIcon )
 
 InputServerMethod::~InputServerMethod()
 {
-	//CALLED();
+	CALLED();
 	
 	// m_zName and m_pcPath are freed by ~InputServerFilter()
 	delete m_pcIcon;
@@ -36,7 +37,7 @@ InputServerMethod::~InputServerMethod()
 // turn method on/off
 status_t InputServerMethod::Activate( bool bActivate )
 {
-	//CALLED();
+	CALLED();
 	
 	return EOK;
 }
@@ -51,7 +52,7 @@ status_t InputServerMethod::EnqueueMessage( Message *pcMessage )
 
 status_t InputServerMethod::SetName( const char *zName )
 {
-	//CALLED();
+	CALLED();
 	
 	free(m_zName);
 	m_zName = (zName != NULL) ? strdup(zName) : NULL;
@@ -66,7 +67,7 @@ os::String InputServerMethod::GetName() const
 
 status_t InputServerMethod::SetIcon( Bitmap *pcIcon )
 {
-	//CALLED();
+	CALLED();
 	
 	if(m_pcIcon != pcIcon)
 		delete m_pcIcon;
@@ -82,7 +83,7 @@ os::Bitmap* InputServerMethod::GetIcon(){
 
 status_t InputServerMethod::SetMenu( Menu *pcMenu, Messenger *pcTarget )
 {
-	//CALLED();
+	CALLED();
 	
 	if(m_pcMenu != pcMenu)
 		delete m_pcMenu;

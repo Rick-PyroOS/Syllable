@@ -32,7 +32,6 @@
 
 #include <servers/inputserver/protocol.h>
 #include <servers/inputserver/inputsettings.h>
-#include <servers/inputserver/bootparams.h>
 #include "inputserver.h"
 #include "inputserverpaths.h"
 #include "posix/fcntl.h"
@@ -44,6 +43,7 @@
 #include <storage/path.h>
 #include <util/application.h>
 #include <util/message.h>
+#include <servers/libserver/debug.h>	/* CALLED(): only with the debug switch on */
 
 using namespace os;
 
@@ -83,7 +83,7 @@ static sem_id s_hEventSem = -1;
 InputServer::InputServer()
 	: Application( "input_server", os::Application::APP_SERVER )
 {
-	//CALLED();
+	CALLED();
 	
 	// Initialize port to useless value
 	m_hAppServerPort = -1;
@@ -119,7 +119,7 @@ InputServer::InputServer()
 
 InputServer::~InputServer()
 {
-	//CALLED();
+	CALLED();
 
 	SaveConfig();
 	UnloadAllDevices();
@@ -132,7 +132,7 @@ InputServer::~InputServer()
 
 bool InputServer::OkToQuit()
 {
-	//CALLED();
+	CALLED();
 	/* Only M_SERVER_QUIT or M_SERVER_RESTART end the server */
 	return s_bQuit || s_bRestart;
 }
@@ -140,7 +140,7 @@ bool InputServer::OkToQuit()
 
 thread_id InputServer::Start( void )
 {
-	//CALLED();
+	CALLED();
 	
 	// setup our port & get port for appserver
 	m_hInputServerPort = GetMsgPort();
@@ -213,7 +213,7 @@ status_t InputServer::SendSettingsToAppserver()
 
 void InputServer::HandleMessage( Message* pcMessage )
 {
-	//CALLED();
+	CALLED();
 	
 	if(!pcMessage) {
 		//dbprintf("%s: Inputserver does not understand this NULL message!\n", __PRETTY_FUNCTION__);
@@ -267,7 +267,7 @@ status_t InputServer::EnqueueMethodMessage( Message* pcMessage )
 
 status_t InputServer::RegisterDevices( InputServerDevice* pcDevice )
 {
-	//CALLED();
+	CALLED();
 	
 	bool bFound = false;
 	
@@ -291,7 +291,7 @@ status_t InputServer::RegisterDevices( InputServerDevice* pcDevice )
 
 status_t InputServer::UnregisterDevices( InputServerDevice* pcDevice )
 {
-	//CALLED();
+	CALLED();
 	
 	bool bFound = true;
 	
@@ -315,7 +315,7 @@ status_t InputServer::UnregisterDevices( InputServerDevice* pcDevice )
 
 status_t InputServer::StartStopDevices( const char *zName, InputDeviceType_t eType, bool bStart )
 {
-	//CALLED();
+	CALLED();
 	
 	InputServerDevice *pcISD = m_tDevices.GetFirstObj();
 	
@@ -336,7 +336,7 @@ status_t InputServer::StartStopDevices( const char *zName, InputDeviceType_t eTy
 
 status_t InputServer::StartStopDevices( InputServerDevice& cDevice, bool bStart )
 {
-	//CALLED();
+	CALLED();
 	
 	if(&cDevice != NULL) {
 		if(bStart)
@@ -352,7 +352,7 @@ status_t InputServer::StartStopDevices( InputServerDevice& cDevice, bool bStart 
 
 status_t InputServer::ControlDevices( const char *zName, InputDeviceType_t eType, uint32 nCode, Message* pcMessage, void *pCookie )
 {
-	//CALLED();
+	CALLED();
 	
 	InputServerDevice *pcISD = m_tDevices.GetFirstObj();
 	
@@ -369,7 +369,7 @@ status_t InputServer::ControlDevices( const char *zName, InputDeviceType_t eType
 
 status_t InputServer::StartMonitoringDevice( const char *zDevDir, InputDeviceRef *pcDevice )
 {
-	//CALLED();
+	CALLED();
 	
 	NodeMonitor *pcMonitor;
 
@@ -406,7 +406,7 @@ status_t InputServer::StartMonitoringDevice( const char *zDevDir, InputDeviceRef
 
 status_t InputServer::StopMonitoringDevice( const char *zDevDir, InputDeviceRef *pcDevice )
 {
-	//CALLED();
+	CALLED();
 	
 	NodeMonitor *pcMonitor;
 	String cPath = INPUT_DEVICE_DIR;
@@ -441,7 +441,7 @@ status_t InputServer::StopMonitoringDevice( const char *zDevDir, InputDeviceRef 
 
 status_t InputServer::StartMonitoringAddon( const char *zDevDir )
 {
-	//CALLED();
+	CALLED();
 	NodeMonitor *pcMonitor;
 	InputNode *pcNode;
 
@@ -490,7 +490,7 @@ status_t InputServer::StartMonitoringAddon( const char *zDevDir )
 
 status_t InputServer::StopMonitoringAddon( const char *zDevDir )
 {
-	//CALLED();
+	CALLED();
 	
 	NodeMonitor *pcMonitor;
 	InputNode *pcNode;
@@ -525,7 +525,7 @@ status_t InputServer::StopMonitoringAddon( const char *zDevDir )
 
 status_t InputServer::KeyRepeat( void *pData )
 {
-	//CALLED();
+	CALLED();
 
 	InputServer *pcThis = ( InputServer * )pData;
 
@@ -547,7 +547,7 @@ status_t InputServer::KeyRepeat( void *pData )
 
 status_t InputServer::Pipeline( void *pData )
 {
-	//CALLED();
+	CALLED();
 	
 	InputServer *pcThis = (InputServer*)pData;
 	
@@ -558,7 +558,7 @@ status_t InputServer::Pipeline( void *pData )
 
 void InputServer::Pipe( void )
 {
-	//CALLED();
+	CALLED();
 	
 	while(!s_bRestart && !s_bQuit) {
 		s_nPipelineBeat++;		// the watchdog's sign of life
@@ -871,7 +871,7 @@ void InputServer::TimerTick( int nID )
 
 status_t InputServer::HandleServerMessage( Message* pcMessage )
 {
-	//CALLED();
+	CALLED();
 	
 	switch(pcMessage->GetCode()) {
 		// server messages
@@ -891,6 +891,10 @@ status_t InputServer::HandleServerMessage( Message* pcMessage )
 				s_bQuit = true;
 			PostMessage( M_QUIT );
 		} break;
+		case M_SERVER_SET_DEBUG:
+			// The debug switch: CALLED() and SERVER_TRACE() (<servers/libserver/debug.h>)
+			os::server_handle_control( pcMessage );
+			break;
 		case M_SERVER_QUIT: {
 			s_bQuit = true;
 			wait_for_thread(m_hPipeline);
@@ -909,7 +913,7 @@ status_t InputServer::HandleServerMessage( Message* pcMessage )
 
 status_t InputServer::HandleNodeMessage( Message* pcMessage )
 {
-	//CALLED();
+	CALLED();
 	
 	InputServerDevice *pcOwner;
 	FSNode cFNode1;
@@ -1213,7 +1217,7 @@ status_t InputServer::HandleNodeMessage( Message* pcMessage )
 
 status_t InputServer::HandleISMessage( Message* pcMessage )
 {
-	//CALLED();
+	CALLED();
 	
 	switch(pcMessage->GetCode()) {
 		// server messages
@@ -1267,7 +1271,7 @@ status_t InputServer::HandleISMessage( Message* pcMessage )
 
 status_t InputServer::HandleDeviceMessage( Message* pcMessage )
 {
-	//CALLED();
+	CALLED();
 	
 	bool bFound = false;
 	
@@ -1355,7 +1359,7 @@ static void SetDefaultConfig( os::Settings* pcSettings )
 
 status_t InputServer::LoadConfig( void )
 {
-	//CALLED();
+	CALLED();
 
 	// /system/config/inputserver/ may not be there yet (a fresh install)
 	if( os::Directory::Create( INPUTSERVER_CONFIG_DIR, S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH ) < 0 )
@@ -1417,7 +1421,7 @@ status_t InputServer::LoadConfig( void )
 }
 status_t InputServer::SaveConfig( void )
 {
-	//CALLED();
+	CALLED();
 
 	if( s_pcSettings == NULL )
 		return -EINVAL;
@@ -1442,7 +1446,7 @@ status_t InputServer::SaveConfig( void )
 
 status_t InputServer::LoadKeymap( const String &cPath )
 {
-	//CALLED();
+	CALLED();
 
 	keymap *psNewKeymap = NULL;
 	FILE *hKeymapFile = fopen( cPath.c_str(), "r" );
@@ -1501,7 +1505,7 @@ status_t InputServer::LoadKeymap( const String &cPath )
 
 status_t InputServer::LoadAllDevices( void )
 {
-	//CALLED();
+	CALLED();
 	
 	InputServerDevice *pcISD;
 	String cISDDirPath = INPUTSERVER_DEVICES_DIR;
@@ -1579,7 +1583,7 @@ status_t InputServer::LoadAllDevices( void )
 
 status_t InputServer::UnloadAllDevices( void )
 {
-	//CALLED();
+	CALLED();
 	
 	InputServerDevice *pcISD;
 	int32 nLib;
@@ -1602,7 +1606,7 @@ status_t InputServer::UnloadAllDevices( void )
 	
 status_t InputServer::LoadDevice( String &cDevice )
 {
-	//CALLED();
+	CALLED();
 	
 	InputServerDevice *pcISD;
 	int nLib = -1;
@@ -1654,7 +1658,7 @@ status_t InputServer::LoadDevice( String &cDevice )
 
 status_t InputServer::UnloadDevice( String &cDevice )
 {
-	//CALLED();
+	CALLED();
 	
 	InputServerDevice *pcISD = m_tDevices.GetFirstObj();
 	int32 nLib;
@@ -1680,7 +1684,7 @@ status_t InputServer::UnloadDevice( String &cDevice )
 
 status_t InputServer::LoadAllMethods( void )
 {
-	//CALLED();
+	CALLED();
 	
 	InputServerMethod *pcISM;
 	String cISMDirPath = INPUTSERVER_METHODS_DIR;
@@ -1758,7 +1762,7 @@ status_t InputServer::LoadAllMethods( void )
 
 status_t InputServer::UnloadAllMethods( void )
 {
-	//CALLED();
+	CALLED();
 	
 	InputServerMethod *pcISM;
 	int32 nLib;
@@ -1778,7 +1782,7 @@ status_t InputServer::UnloadAllMethods( void )
 	
 status_t InputServer::LoadMethod( String &cMethod )
 {
-	//CALLED();
+	CALLED();
 	
 	InputServerMethod *pcISM;
 	int nLib = -1;
@@ -1830,7 +1834,7 @@ status_t InputServer::LoadMethod( String &cMethod )
 
 status_t InputServer::UnloadMethod( String &cMethod )
 {
-	//CALLED();
+	CALLED();
 	
 	InputServerMethod *pcISM = m_tMethods.GetFirstObj();
 	int32 nLib;
@@ -1856,7 +1860,7 @@ status_t InputServer::UnloadMethod( String &cMethod )
 
 status_t InputServer::LoadAllFilters( void )
 {
-	//CALLED();
+	CALLED();
 	
 	String cISFDirPath = INPUTSERVER_FILTERS_DIR;
 	status_t nError = EOK;
@@ -1914,7 +1918,7 @@ bool InputServer::IsFilterEnabled( const String &cFilter ) const
 
 status_t InputServer::UnloadAllFilters( void )
 {
-	//CALLED();
+	CALLED();
 	
 	InputServerFilter *pcISF;
 	int32 nLib;
@@ -1933,7 +1937,7 @@ status_t InputServer::UnloadAllFilters( void )
 	
 status_t InputServer::LoadFilter( String &cFilter )
 {
-	//CALLED();
+	CALLED();
 	
 	InputServerFilter *pcISF;
 	int nLib = -1;
@@ -1990,7 +1994,7 @@ status_t InputServer::LoadFilter( String &cFilter )
 
 status_t InputServer::UnloadFilter( String &cFilter )
 {
-	//CALLED();
+	CALLED();
 	
 	InputServerFilter *pcISF = m_tFilters.GetFirstObj();
 	int32 nLib;
@@ -2016,13 +2020,6 @@ status_t InputServer::UnloadFilter( String &cFilter )
 int main( int argc, char **argv )
 {
 	//dbprintf( "Inputserver Alive %d\n", get_thread_id( NULL ) );
-
-	// The appserver is using its own input drivers; running too would double every event
-	if( appserver_input_drivers_enabled() )
-	{
-		//dbprintf( "Inputserver: %s=true, the appserver handles input; exiting\n", APPSERVER_INPUT_DRIVERS_ARG );
-		return ( 0 );
-	}
 
 	signal( SIGINT, SIG_IGN );
 	signal( SIGQUIT, SIG_IGN );

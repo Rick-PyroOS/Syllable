@@ -11,13 +11,14 @@
 #include <util/messagefilter.h>
 
 #include <servers/inputserver/inputserverfilter.h>
+#include <servers/libserver/debug.h>	/* CALLED(): only with the debug switch on */
 
 
 using namespace os;
 
 InputServerFilter::InputServerFilter( void )
 {
-	//CALLED();
+	CALLED();
 	m_pcMenu = NULL;
 	m_pcIcon = NULL;
 	m_zName = NULL;
@@ -27,7 +28,7 @@ InputServerFilter::InputServerFilter( void )
 
 InputServerFilter::~InputServerFilter()
 {
-	//CALLED();
+	CALLED();
 
 	if(m_pcPath)
 		delete m_pcPath;
@@ -38,7 +39,7 @@ InputServerFilter::~InputServerFilter()
 // turn filter on/off
 status_t InputServerFilter::Activate( bool bActivate )
 {
-	//CALLED();
+	CALLED();
 
 	return EOK;
 }
@@ -51,7 +52,7 @@ MessageFilterResult InputServerFilter::Filter( Message* pcMessage, MessageList t
 
 status_t InputServerFilter::InitCheck( void )
 {
-	//CALLED();
+	CALLED();
 	return EOK;
 }
 

@@ -144,12 +144,18 @@ itself:
 - M_SERVER_QUIT and M_SERVER_RESTART stop the pipeline and key repeat
   threads and end it; under init a restart is an exit, and init starts it
   again; run by hand it restarts in process as before;
+- M_SERVER_SET_DEBUG (`service debug inputserver on`) through
+  os::server_handle_control(): its CALLED() lines, and its add-ons', are
+  off until then (\ref logging_debug);
 - OkToQuit() says yes only for those two.
 
 Source: `system/sys/servers/inputserver/`.  Service file: `requires =
 appserver`, `ready = message`, `restart = on-failure`, `stop = message`,
-`control = admin`.  The appserver keeps its own input plugins as a
-fallback, so no input is lost while init restarts it.
+`control = admin`.  It is the only source of keyboard and mouse input:
+the appserver's own input plugins and `appserver_input_drivers=true` are
+gone.  If it can't run, init restarts it up to its restart limit (5 in
+60 s) and then marks it failed; until it is fixed there is no input, but
+`service` (over the serial console or ssh) still works.
 
 Planned (design doc Section 2.10): moving it onto os::GuiServer, and
 loading the user's settings from `~/Settings/input_server/` on

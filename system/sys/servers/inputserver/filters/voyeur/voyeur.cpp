@@ -14,6 +14,7 @@
 
 #include "voyeur.h"
 #include "voyeurwindow.h"
+#include <servers/libserver/debug.h>	/* CALLED(): only with the debug switch on */
 
 
 //----------------------------------------------------------------------------
@@ -26,7 +27,7 @@
 Voyeur::Voyeur( void )
 	: m_bLCtrl( false ), m_bRCtrl( false ), m_bLAlt( false ), m_bRAlt( false )
 {
-	//CALLED();
+	CALLED();
 	
 	m_pcWindow = new VoyeurWindow(Rect(100, 125, 700, 500));
 	m_pcWindow->Show();
@@ -41,7 +42,7 @@ Voyeur::Voyeur( void )
 
 Voyeur::~Voyeur()
 {
-	//CALLED();
+	CALLED();
 	
 	/* A window is a looper: it is terminated, not deleted (it deletes
 	   itself).  Not locked first: Terminate() waits for the window thread
@@ -262,7 +263,7 @@ MessageFilterResult Voyeur::Filter( Message* pcMessage, MessageList tOutList )
 
 status_t Voyeur::InitCheck( void )
 {
-	//CALLED();
+	CALLED();
 	
 	return EOK;
 }
@@ -276,7 +277,7 @@ status_t Voyeur::InitCheck( void )
 
 extern "C" InputServerFilter* init_isf_addon()
 {
-	//CALLED();
+	CALLED();
 		
 	// this is where it all starts
 	// make sure this function is exported!

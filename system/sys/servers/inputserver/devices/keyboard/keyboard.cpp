@@ -40,6 +40,7 @@
 #include <servers/inputserver/inputserverdevice.h>
 #include <servers/inputserver/input.h>
 #include <servers/inputserver/keyboard.h>
+#include <servers/libserver/debug.h>	/* CALLED(): only with the debug switch on */
 
 using namespace os;
 
@@ -343,7 +344,7 @@ status_t KeyboardDriver::SystemShuttingDown( void )
 
 extern "C" InputServerDevice* init_isd_addon()
 {
-	//CALLED();
+	CALLED();
 		
 	// this is where it all starts
 	// make sure this function is exported!

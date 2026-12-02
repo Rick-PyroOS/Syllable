@@ -87,6 +87,13 @@ public:
 	status_t SetOption( const std::string &cName, const std::string &cKey, const std::string &cValue,
 						std::string *pcNote = NULL, std::string *pcFile = NULL, std::string *pcReason = NULL );
 
+	/** The running service's debug switch (<servers/libserver/debug.h>):
+	   on or off until it exits (M_SERVER_SET_DEBUG, sent to the service
+	   itself).  -ESRCH when it isn't running, -ENOSYS when it doesn't
+	   handle the message.  GetDebug() only asks. */
+	status_t SetDebug( const std::string &cName, bool bOn, std::string *pcReason = NULL );
+	status_t GetDebug( const std::string &cName, bool *pbOn, std::string *pcReason = NULL );
+
 	/** What Shutdown() asks for (the numbers the appserver's DR_CLOSE_WINDOWS
 	   has always taken) */
 	enum ShutdownMode { LOGOUT = 0, POWEROFF = 1, REBOOT = 2 };

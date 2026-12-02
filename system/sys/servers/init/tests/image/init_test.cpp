@@ -65,6 +65,7 @@
 #include <atheos/semaphore.h>
 #include <atheos/time.h>
 #include <atheos/kdebug.h>
+#include <atheos/sysinfo.h>
 #include <util/message.h>
 #include <util/messenger.h>
 #include <util/looper.h>
@@ -98,7 +99,7 @@ static const char *APP_PROBE_UP = "/tmp/init_test_app_probe.up";
 static const char *APP_PROBE_QUIT = "/tmp/init_test_app_probe.quit";
 
 /* The services that ship in /system/config/services, in their start order */
-static const char *SHIPPED_ORDER = "syslogserver appserver inputserver registrar mediaserver dlogin startup";
+static const char *SHIPPED_ORDER = "syslogserver appserver inputserver mediaserver assistant registrar dlogin startup";
 
 static int g_nPassed = 0, g_nFailed = 0, g_nSkipped = 0;
 
@@ -2805,6 +2806,129 @@ static void test_system_log()
 	pcManager->Put();
 }
 
+/* ---------------------------------------------------------------------- */
+/* The servers' debug switch (<servers/libserver/debug.h>), on the input   */
+/* server, whose CALLED() lines only print with it on; and the appserver's */
+/* own input drivers, which are gone                                        */
+
+static const char *INPUTSERVER_LOG = "/var/log/services/inputserver.log";
+/* A CALLED() line in a service file: " inputserver[PID] debug: CALLED ..." */
+static const char *CALLED_LINE = " debug: CALLED ";
+
+static int called_lines( const char *pzWith = "" )
+{
+	return count_lines( read_text( INPUTSERVER_LOG ), CALLED_LINE, pzWith );
+}
+
+/* Things that go through the input server's HandleMessage(): a ping, a
+   pointer move, and asking for its debug switch */
+static void poke_input_server()
+{
+	ping_input_server();
+	input_flows();
+	capture( std::string( SERVICE_CMD ) + " debug inputserver" );
+}
+
+static void test_debug_switch()
+{
+	result( "appserver-input-drivers-gone", !file_exists( "/system/drivers/appserver/input" ),
+			"/system/drivers/appserver/input is on the image" );
+	result( "appserver-input-drivers-input-flows", input_flows(), "no pointer moves (the input server is the only input)" );
+
+	int nOff = called_lines();
+	result( "debug-off-no-called", nOff == 0, "%d CALLED lines in %s: %s", nOff, INPUTSERVER_LOG,
+			lines_with( INPUTSERVER_LOG, "CALLED " ).c_str() );
+
+	int nStatus = -1;
+	std::string cOut = capture( std::string( SERVICE_CMD ) + " debug inputserver", &nStatus );
+	result( "service-debug-shows-off", nStatus == 0 && cOut.find( "inputserver: debug off" ) != std::string::npos,
+			"status %d: \"%s\"", nStatus, cOut.c_str() );
+
+	cOut = capture( std::string( SERVICE_CMD ) + " debug inputserver on", &nStatus );
+	result( "service-debug-on", nStatus == 0 && cOut.find( "inputserver: debug on" ) != std::string::npos,
+			"status %d: \"%s\"", nStatus, cOut.c_str() );
+	poke_input_server();
+	bool bCalled = wait_line( INPUTSERVER_LOG, CALLED_LINE, "InputServer::HandleMessage", 10 * SEC );
+	result( "debug-on-called-lines", bCalled, "no \"%sInputServer::HandleMessage\" line in %s; CALLED lines: %s",
+			CALLED_LINE, INPUTSERVER_LOG, lines_with( INPUTSERVER_LOG, "CALLED " ).c_str() );
+	result( "debug-on-said-so", wait_line( INPUTSERVER_LOG, "inputserver: debug lines on", "", 5 * SEC ),
+			"no \"inputserver: debug lines on\" in %s", INPUTSERVER_LOG );
+	cOut = capture( "/system/programs/log --level debug --tag inputserver -n 400" );
+	result( "log-level-debug-shows-called", count_lines( cOut, "CALLED " ) > 0, "log --level debug --tag inputserver: %d lines, none CALLED",
+			(int)split_lines( cOut ).size() );
+	cOut = capture( "/system/programs/log --level info --tag inputserver -n 400" );
+	result( "log-level-info-hides-called", count_lines( cOut, "CALLED " ) == 0, "log --level info shows %d CALLED lines",
+			count_lines( cOut, "CALLED " ) );
+	Svc s;
+	get_svc( "inputserver", &s );
+	result( "debug-on-same-process", s.m_nState == INIT_STATE_READY && ping_input_server(), "%s", describe( s ).c_str() );
+
+	cOut = capture( std::string( SERVICE_CMD ) + " debug inputserver off", &nStatus );
+	result( "service-debug-off", nStatus == 0 && cOut.find( "inputserver: debug off" ) != std::string::npos,
+			"status %d: \"%s\"", nStatus, cOut.c_str() );
+	snooze( 1 * SEC );
+	int nAtOff = called_lines();
+	poke_input_server();
+	snooze( 3 * SEC );
+	int nLater = called_lines();
+	result( "debug-off-stops-called", nLater == nAtOff, "%d CALLED lines when it was turned off, %d after a ping, a pointer move "
+			"and service debug", nAtOff, nLater );
+
+	cOut = capture( std::string( SERVICE_CMD ) + " debug no-such-service on", &nStatus );
+	result( "service-debug-unknown", nStatus != 0, "status %d: \"%s\"", nStatus, cOut.c_str() );
+	cOut = capture( std::string( SERVICE_CMD ) + " debug inputserver loud", &nStatus );
+	result( "service-debug-bad-word", nStatus != 0, "status %d", nStatus );
+}
+
+/* After the input server restarted (test_input_server_restart()): the new
+   process starts with the switch off again */
+static void test_debug_after_restart()
+{
+	int nStatus = -1;
+	std::string cOut = capture( std::string( SERVICE_CMD ) + " debug inputserver on", &nStatus );
+	capture( std::string( SERVICE_CMD ) + " debug inputserver off" );
+	cOut = capture( std::string( SERVICE_CMD ) + " debug inputserver", &nStatus );
+	result( "debug-restart-starts-off", nStatus == 0 && cOut.find( "inputserver: debug off" ) != std::string::npos,
+			"status %d: \"%s\"", nStatus, cOut.c_str() );
+}
+
+/* Boot 4 has debug=inputserver on the kernel line (boot 3 set it up): the
+   input server starts with its switch on, and the CALLED() lines of its
+   add-ons and of libinputserver are there too (one switch per process) */
+static void test_debug_boot_param()
+{
+	static system_info sInfo;
+	std::string cArgs;
+	if( get_system_info( &sInfo ) == 0 )
+		cArgs = sInfo.zKernelBootParams;
+	result( "debug-param-on-kernel-line", cArgs.find( "debug=inputserver" ) != std::string::npos, "kernel arguments \"%s\"",
+			cArgs.c_str() );
+	Svc s;
+	get_svc( "inputserver", &s );
+	char zPid[32];
+	snprintf( zPid, sizeof( zPid ), " inputserver[%d]", s.m_nPid );
+	bool bServer = wait_line( INPUTSERVER_LOG, CALLED_LINE, "InputServer::Start", 10 * SEC );
+	std::string cLog = read_text( INPUTSERVER_LOG );
+	int nOwn = count_lines( cLog, zPid, CALLED_LINE );
+	result( "debug-param-called-lines", bServer && nOwn > 0, "%d CALLED lines of pid %d; %s", nOwn, s.m_nPid,
+			lines_with( INPUTSERVER_LOG, "CALLED " ).c_str() );
+	result( "debug-param-addon-lines", count_lines( cLog, CALLED_LINE, "init_isd_addon" ) > 0,
+			"no CALLED line from a device add-on's init_isd_addon()" );
+	result( "debug-param-libinputserver-lines", count_lines( cLog, CALLED_LINE, "InputServerDevice::InputServerDevice" ) > 0,
+			"no CALLED line from libinputserver" );
+	int nStatus = -1;
+	std::string cOut = capture( std::string( SERVICE_CMD ) + " debug inputserver", &nStatus );
+	result( "debug-param-service-shows-on", nStatus == 0 && cOut.find( "inputserver: debug on" ) != std::string::npos,
+			"status %d: \"%s\"", nStatus, cOut.c_str() );
+	/* the other services aren't in the list */
+	result( "debug-param-only-named", count_lines( read_text( "/var/log/services/registrar.log" ), CALLED_LINE ) == 0 &&
+			count_lines( read_text( "/var/log/services/appserver.log" ), CALLED_LINE ) == 0, "CALLED lines in registrar.log or appserver.log" );
+	/* runtime overrides the boot parameter */
+	capture( std::string( SERVICE_CMD ) + " debug inputserver off" );
+	cOut = capture( std::string( SERVICE_CMD ) + " debug inputserver", &nStatus );
+	result( "debug-param-runtime-off", cOut.find( "inputserver: debug off" ) != std::string::npos, "\"%s\"", cOut.c_str() );
+}
+
 /* Boot 2: boot 1's shutdown is in system.log, syslogserver's own last
    lines and init's after it (written by init once syslogserver had
    stopped) included */
@@ -3141,10 +3265,14 @@ static int boot_3_legacy()
 	result( "legacy-mediaserver-volume-kept", nVolume == 37, "volume %d", nVolume );
 	snooze( 5 * SEC );		/* the login screen */
 
+	/* GRUB back to init, with the input server's debug switch on from the
+	   kernel line for boot 4 (test_debug_boot_param()); boot 4 puts it back */
 	std::string cSaved = read_text( GRUB_CUSTOM_SAVED );
-	if( !cSaved.empty() )
-		write_text( GRUB_CUSTOM, cSaved );
-	result( "grub-restored", read_text( GRUB_CUSTOM ).find( "bootmode=legacy" ) == std::string::npos, "%s still boots legacy", GRUB_CUSTOM );
+	write_text( GRUB_CUSTOM, cSaved + "\n# init test: the input server's debug lines on\n"
+				"set pyro_serial=\"debug_port=1 debug_baudrate=115200 debug_plaintext=true debug=inputserver\"\n" );
+	std::string cNew = read_text( GRUB_CUSTOM );
+	result( "grub-restored", cNew.find( "bootmode=legacy" ) == std::string::npos, "%s still boots legacy", GRUB_CUSTOM );
+	result( "grub-set-debug", cNew.find( "debug=inputserver" ) != std::string::npos, "%s: \"%s\"", GRUB_CUSTOM, cNew.c_str() );
 	set_boot_number( 4 );
 	boot_done( 3 );
 	note( "asking for: shutdown -r (no init: the appserver)" );
@@ -3186,6 +3314,10 @@ static bool boot_4()
 	result( "legacy-reboot-came-back", find_port( INIT_SERVER_PORT ) >= 0, "no %s", INIT_SERVER_PORT );
 	int nVolume = get_volume();
 	result( "boot4-mediaserver-volume-kept", nVolume == 37, "volume %d", nVolume );
+	test_debug_boot_param();
+	write_text( GRUB_CUSTOM, read_text( GRUB_CUSTOM_SAVED ) );
+	result( "grub-debug-removed", read_text( GRUB_CUSTOM ).find( "debug=inputserver" ) == std::string::npos, "%s still has debug=inputserver",
+			GRUB_CUSTOM );
 	unlink( BOOT_FILE );
 	unlink( GRUB_CUSTOM_SAVED );
 	sync();
@@ -3248,7 +3380,9 @@ int main( int argc, char **argv )
 		test_event();
 		test_input_server();
 		test_voyeur();
+		test_debug_switch();
 		test_input_server_restart();
+		test_debug_after_restart();
 		test_pipeline_watchdog();
 		test_gui_server_logout();
 		test_shutdown_refusals();

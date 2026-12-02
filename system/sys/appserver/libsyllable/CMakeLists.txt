@@ -23,7 +23,7 @@ set(SOURCES
   util/fuzzystring.cpp
   util/hash.cpp
   util/thread.cpp util/messagefilter.cpp util/event.cpp
-  util/serviceinfo.cpp util/serverlink.cpp util/servicemanager.cpp
+  util/serviceinfo.cpp util/serverlink.cpp util/servicemanager.cpp util/serverdebug.cpp
   storage/filereference.cpp storage/filereference_info.cpp storage/filereference_rename.cpp
   storage/operation_copy.cpp storage/operation_move.cpp storage/operation_delete.cpp
   storage/fsnode.cpp storage/streamableio.cpp storage/seekableio.cpp storage/file.cpp

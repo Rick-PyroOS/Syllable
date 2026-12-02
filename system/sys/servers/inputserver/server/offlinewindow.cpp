@@ -19,6 +19,7 @@
 #include <servers/inputserver/input.h>
 
 #include "offlinewindow.h"
+#include <servers/libserver/debug.h>	/* CALLED(): only with the debug switch on */
 
 using namespace os;
 
@@ -27,7 +28,7 @@ OfflineWindow::OfflineWindow()
 	: Window(Rect(0, 0, 350, 16), "InputServer", "Offline Window", WND_NOT_V_RESIZABLE |
 			 WND_NO_CLOSE_BUT | WND_NO_ZOOM_BUT, CURRENT_DESKTOP)
 {
-	//CALLED();
+	CALLED();
 	
 	m_pcView = new TextView(GetBounds(), "Offline View", "", CF_FOLLOW_ALL, WID_FULL_UPDATE_ON_RESIZE | WID_WILL_DRAW);
 	m_pcView->SetMultiLine(true);
@@ -44,7 +45,7 @@ OfflineWindow::OfflineWindow()
 
 OfflineWindow::~OfflineWindow()
 {
-	//CALLED();
+	CALLED();
 	
 	if(m_pcView)
 		delete m_pcView;

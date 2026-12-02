@@ -188,6 +188,56 @@ status_t ServiceManager::SetOption( const std::string &cName, const std::string 
 	return nError;
 }
 
+/* M_SERVER_SET_DEBUG to the service's own port; pbSet NULL: only ask */
+static status_t send_debug( ServiceManager *pcManager, const std::string &cName, const bool *pbSet, bool *pbOn,
+							std::string *pcReason )
+{
+	ServiceInfo cInfo;
+	status_t nError = pcManager->GetService( cName, &cInfo, pcReason );
+	if( nError < 0 )
+		return nError;
+	if( cInfo.m_nPid < 0 || cInfo.m_nPort < 0 )
+	{
+		if( pcReason != NULL )
+			*pcReason = cName + " isn't running";
+		return -ESRCH;
+	}
+	Message cReq( M_SERVER_SET_DEBUG ), cReply;
+	if( pbSet != NULL )
+		cReq.AddBool( "debug", *pbSet );
+	Messenger cTarget( (port_id)cInfo.m_nPort );
+	nError = cTarget.SendMessage( &cReq, &cReply, ServerLink::DEFAULT_REQUEST_TIMEOUT, ServerLink::DEFAULT_REQUEST_TIMEOUT );
+	if( nError < 0 )
+	{
+		if( pcReason != NULL )
+			*pcReason = cName + " didn't answer";
+		return nError == -ETIMEDOUT ? -ETIMEDOUT : nError;
+	}
+	int32 nResult = 0;
+	bool bOn = false;
+	if( cReply.GetCode() != M_SERVER_SET_DEBUG || cReply.FindBool( "debug", &bOn ) != 0 )
+	{
+		if( pcReason != NULL )
+			*pcReason = cName + " has no debug switch (it doesn't handle M_SERVER_SET_DEBUG)";
+		return -ENOSYS;
+	}
+	if( cReply.FindInt32( "error", &nResult ) == 0 && nResult < 0 )
+		return nResult;
+	if( pbOn != NULL )
+		*pbOn = bOn;
+	return 0;
+}
+
+status_t ServiceManager::SetDebug( const std::string &cName, bool bOn, std::string *pcReason )
+{
+	return send_debug( this, cName, &bOn, NULL, pcReason );
+}
+
+status_t ServiceManager::GetDebug( const std::string &cName, bool *pbOn, std::string *pcReason )
+{
+	return send_debug( this, cName, NULL, pbOn, pcReason );
+}
+
 /* ---------------------------------------------------------------------- */
 /* Watching                                                                */
 

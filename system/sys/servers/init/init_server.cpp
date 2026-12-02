@@ -34,6 +34,8 @@
 #include <servers/libserver/config.h>
 #include <servers/libserver/server.h>
 #include <servers/libserver/log.h>
+#define __SERVER_DEBUG_NO_KDEBUG
+#include <servers/libserver/debug.h>
 
 #include "init_server.h"
 #include "initlog.h"
@@ -309,6 +311,12 @@ bool InitServer::Start( Service *pcService )
 			setenv( "INIT_DEBUG_TO_KERNEL", "1", 1 );
 		else
 			unsetenv( "INIT_DEBUG_TO_KERNEL" );
+		/* debug = true: the server's debug switch starts on
+		   (<servers/libserver/debug.h>); only this service gets it */
+		if( pcService->m_bDebug )
+			setenv( SERVER_DEBUG_ENV, "1", 1 );
+		else
+			unsetenv( SERVER_DEBUG_ENV );
 		if( !cToken.empty() )
 			setenv( SYSLOG_INIT_TOKEN_ENV, cToken.c_str(), 1 );
 		int hNull = open( "/dev/null", O_RDWR );

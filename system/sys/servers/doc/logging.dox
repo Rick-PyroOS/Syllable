@@ -155,4 +155,42 @@ the kernel always goes to the serial port and kernel.log.
 The source is `system/sys/servers/libserver/dbprintf.cpp`, with the ring in
 <servers/libserver/logring.h>.
 
+\section logging_debug Debug lines: the debug switch
+
+A server's tracing lines stay in the code and cost one test of an int
+until they are wanted.  <servers/libserver/debug.h> has:
+
+| Macro | Line, at level debug |
+|---|---|
+| `SERVER_CALLED()` | `CALLED <function>` |
+| `SERVER_TRACE( "fmt", ... )` | the text (`fmt` is a string literal) |
+| `CALLED()` | the same as SERVER_CALLED() once debug.h is included: <atheos/kdebug.h>'s own prints always |
+
+They do nothing while the process's debug switch is off; on, they are a
+dbprintf() with `<7>`, so they land in `/var/log/services/NAME.log` at
+level debug (`log --level debug --tag NAME`).  There is one switch per
+process: the word is in libsyllable, so a server's add-ons (the input
+server's devices and filters, libinputserver) follow it too.
+
+It starts on when either says so:
+
+- the kernel command line has `debug=LIST`: service names separated by
+  commas, or `all` (`debug=inputserver,appserver`).  At the GRUB menu press
+  `e` and add it to the `multiboot` line, or for every boot put
+  `set pyro_serial="debug_port=1 debug_baudrate=115200 debug_plaintext=true debug=inputserver"`
+  in `/boot/boot/grub/custom.cfg`;
+- the service file has `debug = true` (init starts that service, and only
+  it, with `SERVER_DEBUG=1`).
+
+While the server runs, `service debug NAME on` or `off` turns it on or off
+(`service debug NAME` shows it), through os::ServiceManager::SetDebug():
+M_SERVER_SET_DEBUG sent to the service's own port, with `debug` (bool).
+os::ServerCore handles it, and so does os::server_handle_control() for a
+server that isn't a ServerCore yet (the input server).  That lasts until
+the process exits; it overrides the start value, which comes back at the
+next start.  The server says `debug lines on` or `off` in its log.
+
+The name the kernel's list is matched against is `INIT_SERVICE`: a server
+run by hand only matches `debug=all` (or set `SERVER_DEBUG=1` yourself).
+
 */

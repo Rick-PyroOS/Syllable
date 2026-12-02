@@ -65,6 +65,7 @@ flowchart LR
 | M_SERVER_SAVE_USER_CONFIG | the same fields | SaveUserConfig() |
 | M_SYSTEM_LOGIN | | SystemLogin() |
 | M_SYSTEM_SHUTDOWN | init's notice of a logout, power off or reboot (`action`) | SystemShutdown() |
+| M_SERVER_SET_DEBUG | the debug switch on or off (`debug`, bool; none: only ask); the reply has `debug` (\ref logging_debug) | |
 
 A request sent with a reply port gets a reply with the same code and
 `error` (0 or a negative errno).

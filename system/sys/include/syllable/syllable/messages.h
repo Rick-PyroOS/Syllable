@@ -128,6 +128,7 @@ enum {
     M_SERVER_SAVE_DEFAULT_CONFIG, 
     M_SERVER_LOAD_USER_CONFIG, 
     M_SERVER_SAVE_USER_CONFIG,
+    M_SERVER_SET_DEBUG,	/* "debug" (bool, optional: none just asks); reply "error", "debug" (bool) */
 
     M_INPUT_DEVICE = 30000000, 
     M_INPUT_METHOD_EVENT, 

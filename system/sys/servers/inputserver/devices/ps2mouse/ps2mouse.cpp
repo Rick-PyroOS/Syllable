@@ -43,6 +43,7 @@
 #include <appserver/protocol.h>
 #include <servers/inputserver/inputserverdevice.h>
 #include <servers/inputserver/input.h>
+#include <servers/libserver/debug.h>	/* CALLED(): only with the debug switch on */
 
 using namespace os;
 
@@ -83,10 +84,8 @@ static int g_nProtocol = PS2_PROTOCOL;
  * hypervisor still raises a PS/2 interrupt (an empty packet) for each event,
  * so it rides on this device: once it is on, each PS/2 packet only tells us
  * to read the pointer's absolute position from the backdoor.  The protocol
- * is the one in Linux's drivers/input/mouse/vmmouse.c, and the same code is
- * in the appserver's own ps2mouse input node
- * (appserver/drivers/input/ps2mouse), used with appserver_input_drivers=true.
- * When there is no hypervisor, or it refuses, the mouse stays plain PS/2.
+ * is the one in Linux's drivers/input/mouse/vmmouse.c (README.md here has
+ * the details).  When there is no hypervisor, or it refuses, the mouse stays plain PS/2.
  */
 #define VMMOUSE_MAGIC			0x564D5868
 #define VMMOUSE_PORT			0x5658
@@ -169,9 +168,9 @@ static void vmmouse_start()
 		return;
 	if( vmmouse_enable() ) {
 		g_bVMMouse = true;
-		//dbprintf( "ps2mouse: VMware vmmouse absolute pointer enabled\n" );
+		SERVER_TRACE( "ps2mouse: VMware vmmouse absolute pointer enabled\n" );
 	} else {
-		//dbprintf( "ps2mouse: VMware vmmouse found but could not be enabled, using plain PS/2\n" );
+		SERVER_TRACE( "ps2mouse: VMware vmmouse found but could not be enabled, using plain PS/2\n" );
 	}
 }
 
@@ -378,9 +377,9 @@ void PS2MouseDriver::ReadVMMouse()
 
 		vmmouse_cmd( VMMOUSE_CMD_ABSPOINTER_STATUS, 0, &nStatus, NULL, NULL, NULL );
 		if( ( nStatus & VMMOUSE_ERROR ) == VMMOUSE_ERROR ) {
-			//dbprintf( "ps2mouse: vmmouse error, enabling it again\n" );
+			SERVER_TRACE( "ps2mouse: vmmouse error, enabling it again\n" );
 			if( !vmmouse_enable() ) {
-				//dbprintf( "ps2mouse: vmmouse lost, back to the plain PS/2 mouse\n" );
+				SERVER_TRACE( "ps2mouse: vmmouse lost, back to the plain PS/2 mouse\n" );
 				g_bVMMouse = false;
 			}
 			return;
@@ -576,7 +575,7 @@ status_t PS2MouseDriver::InitCheck( void )
 
 	if( id == GPM_AUX_ID_IMPS2 ) {
 		/* Really an intellipoint, so initialise 3 button mode (4 byte packets) */
-		//dbprintf( "IMPS2 mouse detected.\n" );
+		SERVER_TRACE( "IMPS2 mouse detected.\n" );
 	} else {
 		if( id != GPM_AUX_ID_PS2 ) {
 			//dbprintf( "PS2 mouse detected with unknown id (%d).\n", id );
@@ -774,7 +773,7 @@ static int write_to_mouse( int fd, unsigned char *data, size_t len )
 
 extern "C" InputServerDevice* init_isd_addon()
 {
-	//CALLED();
+	CALLED();
 		
 	// this is where it all starts
 	// make sure this function is exported!

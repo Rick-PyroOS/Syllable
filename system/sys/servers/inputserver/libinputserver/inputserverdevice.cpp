@@ -3,6 +3,7 @@
 
 #include <servers/inputserver/inputserverdevice.h>
 #include <servers/inputserver/inputserverhost.h>
+#include <servers/libserver/debug.h>	/* CALLED(): only with the debug switch on */
 
 using namespace os;
 
@@ -10,7 +11,7 @@ using namespace os;
 
 InputDeviceRef::InputDeviceRef( void )
 {
-	//CALLED();
+	CALLED();
 	
 	m_eType = DEVICE_POINTING;
 	m_zName = NULL;
@@ -19,7 +20,7 @@ InputDeviceRef::InputDeviceRef( void )
 
 InputDeviceRef::~InputDeviceRef( void )
 {
-	//CALLED();
+	CALLED();
 	
 	m_pCookie = NULL;	
 	m_zName = NULL;
@@ -27,7 +28,7 @@ InputDeviceRef::~InputDeviceRef( void )
 
 InputServerDevice::InputServerDevice( void )
 {
-	//CALLED();
+	CALLED();
 	
 	m_pcPath = new Path();
 	m_nLibHandle = -1;
@@ -35,7 +36,7 @@ InputServerDevice::InputServerDevice( void )
 
 InputServerDevice::~InputServerDevice( void )
 {
-	//CALLED();
+	CALLED();
 	
 	if(m_pcPath)
 		delete m_pcPath;
@@ -43,44 +44,44 @@ InputServerDevice::~InputServerDevice( void )
 
 status_t InputServerDevice::Control( const char *zName, uint32 nCommand, Message *pcMessage, void *pCookie )
 {
-	//CALLED();
+	CALLED();
 	return EOK;
 }
 
 status_t InputServerDevice::InitCheck( void )
 {
-	//CALLED();
+	CALLED();
 	return EOK;
 }
 
 status_t InputServerDevice::Start( const char *zName, void *pCookie )
 {
-	//CALLED();
+	CALLED();
 	return EOK;
 }
 
 
 status_t InputServerDevice::Start( InputDeviceType_t eType, void *pCookie )
 {
-	//CALLED();
+	CALLED();
 	return EOK;
 }
 
 status_t InputServerDevice::StartAll( void )
 {
-	//CALLED();
+	CALLED();
 	return EOK;
 }
 
 status_t InputServerDevice::Stop( const char *zName, void *pCookie )
 {
-	//CALLED();
+	CALLED();
 	return EOK;
 }
 
 status_t InputServerDevice::Stop( InputDeviceType_t eType, void *pCookie )
 {
-	//CALLED();
+	CALLED();
 	return EOK;
 }
 
@@ -88,7 +89,7 @@ status_t InputServerDevice::Stop( InputDeviceType_t eType, void *pCookie )
 
 status_t InputServerDevice::StopAll( void )
 {
-	//CALLED();
+	CALLED();
 	return EOK;
 }
 
@@ -100,13 +101,13 @@ bool InputServerDevice::IsRunning( void ) const
 
 status_t InputServerDevice::SystemShuttingDown( void )
 {
-	//CALLED();
+	CALLED();
 	return EOK;
 }
 
 status_t InputServerDevice::ControlAll( InputDeviceType_t m_eType, const char *zName, uint32 nCommand, Message *pcMessage, void *pCookie )
 {
-	//CALLED();
+	CALLED();
 	
 	InputDeviceRef *pcDevRef;
 	bool bFound = false;
@@ -141,21 +142,21 @@ status_t InputServerDevice::EnqueueMessage( Message *cMessage )
 
 status_t InputServerDevice::RegisterDevices( void )
 {
-	//CALLED();
+	CALLED();
 	InputServerHost *pcHost = InputServerHost::GetHost();
 	return pcHost ? pcHost->RegisterDevices(this) : -ENOSYS;
 }
 
 status_t InputServerDevice::UnregisterDevices( void )
 {
-	//CALLED();
+	CALLED();
 	InputServerHost *pcHost = InputServerHost::GetHost();
 	return pcHost ? pcHost->UnregisterDevices(this) : -ENOSYS;
 }
 
 status_t InputServerDevice::AddDeviceRefs( InputDeviceRef *pcDevice )
 {
-	//CALLED();
+	CALLED();
 	
 	if(!pcDevice)
 		return -ENODEV;
@@ -165,7 +166,7 @@ status_t InputServerDevice::AddDeviceRefs( InputDeviceRef *pcDevice )
 
 status_t InputServerDevice::RemoveDeviceRefs( InputDeviceRef *pcDevice )
 {
-	//CALLED();
+	CALLED();
 	
 	if(!pcDevice)
 		return -ENODEV;
@@ -175,7 +176,7 @@ status_t InputServerDevice::RemoveDeviceRefs( InputDeviceRef *pcDevice )
 
 bool InputServerDevice::HandlesDevice( InputDeviceRef *pcDevice ) const
 {
-	//CALLED();
+	CALLED();
 	
 	if(!pcDevice)
 		return false;
@@ -188,7 +189,7 @@ bool InputServerDevice::HandlesDevice( InputDeviceRef *pcDevice ) const
 
 InputDeviceRef* InputServerDevice::GetDeviceRef( const char *zName, InputDeviceType_t eType )
 {
-	//CALLED();
+	CALLED();
 
 	if(m_tDevices.IsEmpty())
 		return NULL;
@@ -207,7 +208,7 @@ InputDeviceRef* InputServerDevice::GetDeviceRef( const char *zName, InputDeviceT
 
 bool InputServerDevice::HasDevice( const char *zName, InputDeviceType_t eType )
 {
-	//CALLED();
+	CALLED();
 
 	// Is it already being monitored?
 	InputDeviceRef *pcRef = m_tDevices.GetFirstObj();
@@ -233,14 +234,14 @@ bool InputServerDevice::HasDevice( const char *zName, InputDeviceType_t eType )
 
 status_t InputServerDevice::StartMonitoringDevice( const char *zDevDir, InputDeviceRef *pcDevice )
 {
-	//CALLED();
+	CALLED();
 	InputServerHost *pcHost = InputServerHost::GetHost();
 	return pcHost ? pcHost->StartMonitoringDevice(zDevDir, pcDevice) : -ENOSYS;
 }
 
 status_t InputServerDevice::StopMonitoringDevice( const char *zDevDir, InputDeviceRef *pcDevice )
 {
-	//CALLED();
+	CALLED();
 	InputServerHost *pcHost = InputServerHost::GetHost();
 	return pcHost ? pcHost->StopMonitoringDevice(zDevDir, pcDevice) : -ENOSYS;
 }

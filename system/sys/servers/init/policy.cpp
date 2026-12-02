@@ -16,7 +16,7 @@ using namespace os;
 
 Service::Service()
 	: m_nReadyTimeout( 15 ), m_nRestartDelay( 1 ), m_nRestartLimit( 5 ), m_nRestartWindow( 60 ),
-	  m_nStopTimeout( 5 ), m_bEnabled( true ), m_bDisplayServer( false ), m_bLogServer( false ), m_bDebugToKernel( false ), m_bProfile( false ), m_bOverride( false ),
+	  m_nStopTimeout( 5 ), m_bEnabled( true ), m_bDisplayServer( false ), m_bLogServer( false ), m_bDebugToKernel( false ), m_bDebug( false ), m_bProfile( false ), m_bOverride( false ),
 	  m_nState( INIT_STATE_STOPPED ), m_bWanted( false ), m_nPid( -1 ), m_hPort( -1 ),
 	  m_nRestarts( 0 ), m_nLastExit( 0 ), m_nStartedAt( 0 ), m_nNextStart( 0 ), m_nDeadline( 0 ),
 	  m_nCurrentDelay( 0 ), m_bKilled( false ), m_nStopStage( 0 ), m_bServerCore( false ), m_bRan( false ),
@@ -75,6 +75,7 @@ Service *init_load_service( const std::string &cName, const std::string &cPath, 
 	pcService->m_bDisplayServer = cConfig.GetBool( "display_server", false );
 	pcService->m_bLogServer = cConfig.GetBool( "log_server", false );
 	pcService->m_bDebugToKernel = cConfig.GetBool( "debug_to_kernel", false );
+	pcService->m_bDebug = cConfig.GetBool( "debug", false );
 	pcService->m_bProfile = cConfig.GetBool( "profile", false );
 	std::string cLimit = cConfig.GetString( "restart_limit", "5/60" );
 	int nCount = 5, nWindow = 60;

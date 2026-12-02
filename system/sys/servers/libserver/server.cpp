@@ -12,6 +12,7 @@
 #include <util/messenger.h>
 #include <servers/libserver/server.h>
 #include <servers/libserver/serverlog.h>
+#include <servers/libserver/debug.h>
 
 using namespace os;
 
@@ -50,6 +51,18 @@ status_t os::server_notify_ready( const char *pzName, port_id hPort )
 
 bool os::server_handle_control( Message *pcMessage )
 {
+	/* M_SERVER_SET_DEBUG too, for the servers that aren't a ServerCore yet */
+	bool bChanged = false;
+	if( server_handle_debug( pcMessage, &bChanged ) )
+	{
+		if( bChanged )
+		{
+			const char *pzName = getenv( INIT_SERVICE_ENV );
+			printf( "%s: debug lines %s\n", pzName != NULL ? pzName : "server", server_debug_enabled() ? "on" : "off" );
+			fflush( stdout );
+		}
+		return true;
+	}
 	if( pcMessage->GetCode() != M_SERVER_PING )
 		return false;
 	if( pcMessage->IsSourceWaiting() )

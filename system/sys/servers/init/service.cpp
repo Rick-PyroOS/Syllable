@@ -12,6 +12,7 @@
  *      service shutdown | poweroff | reboot | logout [--close-timeout S]
  *      service session
  *      service log NAME [-n N] [-f] [--file]
+ *      service debug NAME [on|off]
  *
  *  A client of init_server through os::ServiceManager (libsyllable), as the
  *  Services preferences are.
@@ -52,6 +53,9 @@ static void usage()
 		"       service logout             (end the session; the login screen comes back)\n"
 		"                  [--close-timeout S]  (seconds the applications get to close)\n"
 		"       service session            (who init thinks is logged in)\n"
+		"       service debug NAME [on|off]\n"
+		"                                  (NAME's debug lines, CALLED() and SERVER_TRACE(), at level\n"
+		"                                  debug in its log, until it exits; no on/off: show it)\n"
 		"       service log NAME [-n N] [-f] [--file | --buffer]\n"
 		"                                  (NAME's last N lines, 50 by default, from\n"
 		"                                  /var/log/services/NAME.log while syslogserver runs (its\n"
@@ -398,6 +402,24 @@ static int run( ServiceManager *pcManager, int argc, char **argv )
 		nError = pcManager->Stop( cName, argc > 3 && strcmp( argv[3], "--with-dependents" ) == 0, &cReason );
 	else if( cCmd == "restart" )
 		nError = pcManager->Restart( cName, &cReason );
+	else if( cCmd == "debug" )
+	{
+		bool bOn = false;
+		if( argc < 4 )
+			nError = pcManager->GetDebug( cName, &bOn, &cReason );
+		else if( strcmp( argv[3], "on" ) == 0 || strcmp( argv[3], "off" ) == 0 )
+		{
+			bOn = strcmp( argv[3], "on" ) == 0;
+			nError = pcManager->SetDebug( cName, bOn, &cReason );
+		}
+		else
+		{
+			usage();
+			return 1;
+		}
+		if( nError == 0 )
+			printf( "%s: debug %s\n", cName.c_str(), bOn ? "on" : "off" );
+	}
 	else if( cCmd == "enable" || cCmd == "disable" )
 	{
 		std::string cNote, cFile;

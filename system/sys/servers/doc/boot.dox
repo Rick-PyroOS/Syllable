@@ -151,6 +151,7 @@ profile     = true
 | `control` | `admin` | Who may stop it: `system` (nobody: `service stop` is refused with EPERM), `admin`, `user`.  Only `system` is enforced yet: the kernel doesn't say who sent a request |
 | `log` | `syslog` | Where its stdout and stderr go: `syslog` (also `inherit`), `none`, `file:PATH` |
 | `debug_to_kernel` | false | Also copy its dbprintf() lines to the kernel log (the serial port); see \ref logging_dbprintf |
+| `debug` | false | Start it with its debug switch on (`SERVER_DEBUG=1`): its CALLED() and SERVER_TRACE() lines; see \ref logging_debug |
 | `enabled` | true | Started at boot |
 | `boot` | `normal` | The boot modes it runs in (`normal`, `text`, `rescue`) |
 | `profile` | false | Run it with `/etc/profile`'s environment |

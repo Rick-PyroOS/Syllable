@@ -50,6 +50,7 @@ TEST( load_service_defaults )
 	CHECK( s->m_bEnabled );
 	CHECK( !s->m_bOverride );
 	CHECK( !s->m_bDebugToKernel );		/* dbprintf() lines only in the service's log */
+	CHECK( !s->m_bDebug );				/* no SERVER_DEBUG: CALLED() lines off */
 	CHECK_EQ( s->m_cPath, cDir + "/svc" );
 	/* a new service: not started, not wanted yet (LoadServices() decides) */
 	CHECK_EQ( s->m_nState, (int)INIT_STATE_STOPPED );
@@ -65,7 +66,7 @@ TEST( load_service_all_keys )
 		"description = Audio\nexec = /system/mediaserver -x\nrequires = appserver, registrar\nwants = dlogin\n"
 		"type = oneshot\nready = port:l:media_server\nrestart = always\nstop = signal\ncontrol = system\n"
 		"log = file:/var/log/m\nready_timeout = 60\nrestart_delay = 2\nrestart_limit = 3/10\nstop_timeout = 9\n"
-		"enabled = no\nprofile = true\ndebug_to_kernel = true\n" );
+		"enabled = no\nprofile = true\ndebug_to_kernel = true\ndebug = true\n" );
 	Service *s = init_load_service( "media", cDir + "/media", cDir + "/local/media", "normal", "", NULL );
 	CHECK( s != NULL );
 	if( s == NULL )
@@ -88,6 +89,7 @@ TEST( load_service_all_keys )
 	CHECK( !s->m_bEnabled );
 	CHECK( s->m_bProfile );
 	CHECK( s->m_bDebugToKernel );
+	CHECK( s->m_bDebug );
 	CHECK( !s->m_bDisplayServer );
 	delete s;
 }
