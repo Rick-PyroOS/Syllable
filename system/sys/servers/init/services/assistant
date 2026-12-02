@@ -1,0 +1,14 @@
+# The login window, and for now the user's session (it starts the desktop as
+# the user and waits for it).  loginserver takes over the session part later.
+# Its output, and the desktop's and every application's the user starts, is
+# in the system log tagged dlogin (/var/log/services/dlogin.log; it was
+# /var/log/desktop).
+description = The assistant program
+exec        = /system/programs/assistant
+requires    = appserver inputserver
+wants       = mediaserver
+ready       = started
+restart     = always
+stop        = signal
+profile     = true
+enabled		= false
