@@ -1,0 +1,90 @@
+/* Pyro's look for Doxygen's HTML, for the developer documentation in the
+   image (cmake/Documentation.cmake; HTML_EXTRA_STYLESHEET, loaded after
+   doxygen.css).  A copy of the website's website/docs-theme/api.css, which
+   sb docs (Syllable-Build-System/release/make-docs.sh) uses for the site:
+   change both together.  Plain colours only, no CSS variables, grid or
+   flexbox: Webster has to show it.  The colours are the site's
+   (website/assets/css/main.css :root). */
+
+body, .memdoc, dl.reflist dd, div.fragment, pre.fragment, span.lineno,
+.directory tr.even, .classindex dl.even, #titlearea, #projectrow {
+  background-color: #121214;
+  background-image: none;
+}
+body {
+  color: #e7e6e3;
+  margin: 0;
+}
+body, table, div, p, dl {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+}
+a, a.el, a.code, a.codeRef, .contents a:visited { color: #ff7a3c; }
+a:hover, a.el:hover { color: #fbc02d; }
+h1, h2, h3, .title, h2.groupheader, div.groupHeader { color: #fdf0c4; }
+h2.groupheader { border-bottom-color: #33333a; }
+.directory tr.odd, .classindex dl.odd, .memTemplItemLeft, .memTemplItemRight,
+.memTemplParams, .memItemLeft, .memItemRight { background-color: #1a1a1d; }
+.memtitle, .fieldtable th, .memproto, .memname { background-color: #2a2a2f; background-image: none; color: #e7e6e3; }
+.memproto, .memdoc, .memtitle, div.fragment, .fieldtable { border-color: #33333a; }
+div.fragment, pre.fragment {
+  background-color: #0c0c0e;
+  border-left: 3px solid #e8432e;
+  -webkit-border-radius: 8px;
+  border-radius: 8px;
+}
+div.contents, div.header .headertitle { padding-left: 20px; padding-right: 20px; }
+div.header { background-color: #1a1a1d; background-image: none; border-bottom: 1px solid #33333a; }
+hr.footer { border-color: #33333a; }
+address.footer { color: #75747b; }
+
+/* Doxygen's tab rows */
+.tabs, .tabs2, .tabs3, .navpath ul {
+  background-color: #1a1a1d;
+  background-image: none;
+  border-bottom: 1px solid #33333a;
+}
+.tablist li { background-image: none; }
+.tablist a, .tablist a:hover, .navpath li.navelem a {
+  background-image: none;
+  color: #a3a2a8;
+  text-shadow: none;
+}
+.tablist a:hover { color: #e7e6e3; }
+.tablist li.current a { background-color: #4a1418; background-image: none; color: #fdf0c4; }
+#titlearea { display: none; }
+
+/* The bar at the top of every page (bar.html), as the site's
+   (website/layouts/_partials/header.html) */
+#pyro-bar {
+  background-color: #141416;
+  border-bottom: 2px solid #ff7a3c;
+  padding: 8px 20px;
+}
+#pyro-bar table.pyro-row { width: 100%; }
+#pyro-bar td { vertical-align: middle; font-size: 15px; }
+#pyro-bar a { text-decoration: none; }
+.pyro-brand > a { color: #e7e6e3; font-weight: bold; font-size: 19px; }
+.pyro-brand img { vertical-align: middle; margin-right: 8px; border: 0; }
+.pyro-crumb { color: #75747b; margin-left: 14px; font-size: 14px; }
+.pyro-crumb a { color: #a3a2a8; }
+.pyro-nav { text-align: right; white-space: nowrap; }
+.pyro-nav a {
+  color: #a3a2a8;
+  padding: 5px 10px;
+  margin-left: 2px;
+  -webkit-border-radius: 6px;
+  border-radius: 6px;
+}
+.pyro-nav a:hover { color: #e7e6e3; background-color: #202024; }
+.pyro-nav a.current { color: #fdf0c4; background-color: #4a1418; }
+@media (max-width: 680px) {
+  .pyro-crumb { display: block; margin: 4px 0 0; }
+}
+
+/* The list of sets on /documentation/developer/index.html (and the site's
+   overview, release/make-docs.sh) */
+table.pyro-apis { border-collapse: collapse; margin: 16px 0; }
+table.pyro-apis td { padding: 10px 24px 10px 0; border-bottom: 1px solid #33333a; vertical-align: top; }
+table.pyro-apis td a b { font-size: 16px; }

@@ -23,7 +23,7 @@ namespace os
 class Locker;
 
 /** A client's link to a system server.
- * \ingroup util
+ * \ingroup util libserver_client
  * \par Description:
  *	The base of the classes programs use to talk to a server that
  *	init_server runs (os::ServiceManager is one).  It finds the server's
@@ -54,17 +54,17 @@ class Locker;
 class ServerLink
 {
 public:
-	/* cServer: the server's (looper) name, its port is "l:<cServer>".
+	/** cServer: the server's (looper) name, its port is "l:<cServer>".
 	   cService: its service name in init, or "" (then nothing is asked of
 	   init, and WatchRestarts() can't be used). */
 	ServerLink( const std::string &cServer, const std::string &cService = "" );
 	virtual ~ServerLink();
 
 	enum { DEFAULT_CONNECT_TIMEOUT = 5000000, DEFAULT_REQUEST_TIMEOUT = 5000000 };
-	/* How long Connect() waits for the port, and SendRequest() for a reply */
+	/** How long Connect() waits for the port, and SendRequest() for a reply */
 	void SetTimeouts( bigtime_t nConnect, bigtime_t nRequest );
 
-	/* Finds the server's port, waiting while it is starting.  0, or a
+	/** Finds the server's port, waiting while it is starting.  0, or a
 	   negative errno with the reason in *pcReason:
 	     -ENOENT     there is no such server (no port, no such service, or
 	                 init isn't running)
@@ -74,15 +74,15 @@ public:
 	bool IsConnected() const;
 	port_id GetPort() const;
 
-	/* Sends a request and waits for the reply (nTimeout < 0: the request
+	/** Sends a request and waits for the reply (nTimeout < 0: the request
 	   timeout).  Returns 0, a Connect() error, -ETIMEDOUT (no reply in
 	   time), -EIO, or the reply's own "error" (int32) if it is negative,
 	   with its "reason" (string) in *pcReason. */
 	status_t SendRequest( Message *pcRequest, Message *pcReply, std::string *pcReason = NULL, bigtime_t nTimeout = -1 );
-	/* Sends a message that has no reply */
+	/** Sends a message that has no reply */
 	status_t SendMessage( Message *pcMessage, std::string *pcReason = NULL );
 
-	/* Follows the service through init, so a restart is noticed at once
+	/** Follows the service through init, so a restart is noticed at once
 	   (Reconnected()).  Needs a service name. */
 	status_t WatchRestarts();
 
@@ -90,24 +90,24 @@ public:
 	const std::string &GetServiceName() const;
 
 protected:
-	/* The server came back (a new port): state the server kept for this
+	/** The server came back (a new port): state the server kept for this
 	   client (registrations, watches) is gone and can be made again here */
 	virtual void Reconnected();
-	/* Every INIT_SERVICE_CHANGED init sends the link while it watches
+	/** Every INIT_SERVICE_CHANGED init sends the link while it watches
 	   (StartWatching()), on the link's watch thread.  The default follows
 	   the link's own service; call it from an override. */
 	virtual void ServicesChanged( Message *pcMessage );
 
-	/* Asks init for live updates (INIT_WATCH), to ServicesChanged() */
+	/** Asks init for live updates (INIT_WATCH), to ServicesChanged() */
 	status_t StartWatching( std::string *pcReason = NULL );
 	void StopWatching();
 	bool IsWatching() const;
 
-	/* Reference counting for a shared link's Get() and Put() */
+	/** Reference counting for a shared link's Get() and Put() */
 	void AddRef();
-	int Release();			/* the count left */
+	int Release();			/**< the count left */
 
-	/* One request to init itself (l:init_server), with the timeout.  As
+	/** One request to init itself (l:init_server), with the timeout.  As
 	   SendRequest(). */
 	static status_t InitRequest( Message *pcRequest, Message *pcReply, std::string *pcReason, bigtime_t nTimeout );
 
