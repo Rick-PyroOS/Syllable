@@ -20,6 +20,9 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <limits.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include <string>
 #include <storage/directory.h>
 #include <storage/filereference.h>
 #include <storage/file.h>
@@ -470,3 +473,110 @@ status_t Directory::CreateSymlink( const String & cName, const String & cDestina
 	return ( pcLink->SetTo( *this, cName, O_RDONLY ) );
 }
 
+/** Check whether a directory exists.
+ * \par Description:
+ *	Tells whether \p cPath names an existing directory. A symbolic link
+ *	that points to a directory counts as one. Unlike the constructors
+ *	this never throws, and no os::Directory needs to be opened.
+ * \param cPath
+ *	The path to check, absolute or relative to the current directory.
+ * \return
+ *	true if \p cPath is a directory, false if it does not exist, is not
+ *	a directory (a file, say), or can't be looked at.
+ * \sa Create()
+ * \author	Rick Caudill (rick.g.caudill@gmail.com)
+ *****************************************************************************/
+bool Directory::Exists( const String& cPath )
+{
+	struct stat sStat;
+
+	if( cPath.empty() || stat( cPath.c_str(), &sStat ) < 0 )
+	{
+		return ( false );
+	}
+	return ( S_ISDIR( sStat.st_mode ) );
+}
+
+/** Create a directory if it doesn't exist.
+ * \par Description:
+ *	Creates the directory \p cPath. A directory that already exists is
+ *	not an error (Create() returns 1 for it), so this can be called each
+ *	time before a directory is used. With \p bRecursive (the default) every missing parent is
+ *	created too, like "mkdir -p"; without it the parent must exist.
+ *	Like the constructors' paths, "~" is not expanded: give the full path
+ *	(for example from getenv( "HOME" ) or the user's passwd entry).
+ * \par Note:
+ *	\p nAccessMode is masked by the process umask, as with mkdir().
+ *	Parents get the same mode plus owner write and search, so that the
+ *	rest of the path can always be created in them. Directories that
+ *	already exist are left as they are.
+ * \param cPath
+ *	The directory to create, absolute or relative to the current directory.
+ * \param nAccessMode
+ *	The access mode for new directories (S_IRWXU by default).
+ * \param bRecursive
+ *	Create missing parent directories too.
+ * \return
+ *	0 if the directory was created, 1 if it was already there, or -1 with
+ *	errno set on failure. Check for < 0 to catch errors only; check for
+ *	1 to tell whether the directory is new (to write defaults into it,
+ *	say). errno is not changed on success.
+ * \par Error codes:
+ *	\li EEXIST  \p cPath exists but is not a directory.
+ *	\li ENOTDIR A part of \p cPath exists but is not a directory.
+ *	\li ENOENT  \p cPath is empty, or a parent is missing and \p bRecursive is false.
+ *	\li Any other error from mkdir() (EACCES, ENOSPC, EROFS, ...).
+ * \sa Exists(), CreateDirectory()
+ * \author	Rick Caudill (rick.g.caudill@gmail.com)
+ *****************************************************************************/
+status_t Directory::Create( const String& cPath, int nAccessMode, bool bRecursive )
+{
+	if( cPath.empty() )
+	{
+		errno = ENOENT;
+		return ( -1 );
+	}
+	if( Exists( cPath ) )
+	{
+		return ( 1 );
+	}
+
+	std::string cFull( cPath.c_str() );
+	while( cFull.size() > 1 && cFull[cFull.size() - 1] == '/' )
+	{
+		cFull.erase( cFull.size() - 1 );
+	}
+
+	/* Without bRecursive only the last part is made; with it, each part
+	 * of the path in turn, from the first. */
+	size_t nStart = bRecursive ? 1 : cFull.size();
+	for( size_t i = nStart; i <= cFull.size(); i++ )
+	{
+		if( i < cFull.size() && ( cFull[i] != '/' || cFull[i - 1] == '/' ) )
+		{
+			continue;
+		}
+		bool bLast = ( i == cFull.size() );
+		std::string cPart( cFull, 0, i );
+		int nMode = bLast ? nAccessMode : ( nAccessMode | S_IWUSR | S_IXUSR );
+
+		if( mkdir( cPart.c_str(), nMode ) < 0 )
+		{
+			if( errno != EEXIST )
+			{
+				return ( -1 );
+			}
+			if( Exists( cPart ) == false )
+			{
+				errno = bLast ? EEXIST : ENOTDIR;
+				return ( -1 );
+			}
+			if( bLast )
+			{
+				/* Made by someone else since the check above */
+				return ( 1 );
+			}
+		}
+	}
+	return ( 0 );
+}

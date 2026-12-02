@@ -9,7 +9,6 @@ FILES=(	"/etc/profile, /etc/profile" 															\
 																											\
 		"/home/root/.profile, /home/root/.profile"											\
 																											\
-		"/system/drivers/appserver/input/*, /system/drivers/appserver/input/."						\
 		"/system/drivers/appserver/video/*, /system/drivers/appserver/video/."						\
 		"/system/drivers/appserver/decorators/Photon, /system/drivers/appserver/decorators/Photon"	\
 																											\

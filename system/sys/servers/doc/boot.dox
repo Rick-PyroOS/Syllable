@@ -1,0 +1,199 @@
+/*!
+
+\page boot_order Boot and start order
+
+\section boot_handoff From the kernel to init_server
+
+The kernel runs `/system/programs/init` with its arguments (`[-p appserver]
+[bootmode]`).  That program sets up the root symlinks and execs
+`init_server`, which reads the service files and starts the services.  If
+init_server can't start, or there are no service files for the boot mode,
+or the kernel was given `bootmode=legacy`, it runs
+`/system/programs/init --legacy`: the old boot, through `start.sh`.
+
+\mermaid
+flowchart LR
+    k["kernel"] --> i["/system/programs/init<br/>root symlinks"]
+    i -->|exec| s["init_server"]
+    s -->|"service files found"| svc["read /system/config/services/<br/>start in dependency order"]
+    s -->|"bootmode=legacy, no services,<br/>or init_server failed"| legacy["init --legacy<br/>(the old boot, start.sh)"]
+\endmermaid
+
+\section boot_order_how How the order is worked out
+
+There are no numbers or run levels: the order comes only from `requires`
+and `wants` in the service files (\ref service_files).
+
+1. **The graph.**  An edge from A to B for each `requires = B` or
+   `wants = B` in A's file.  Every service also wants the log server (the
+   one with `log_server = true`, syslogserver), so logging is up first.
+2. **Cycles.**  init sorts the graph (depth first, in name order).  A cycle
+   doesn't hang the boot: its services are marked failed, with the cycle as
+   the reason, and the rest boot.
+3. **Start when ready.**  A service starts once everything it requires is
+   ready (or done, for a oneshot), and nothing it wants is still on its
+   way.  Services whose dependencies are ready start together.
+4. **Failure.**  If something it requires fails, a service stays *waiting*
+   with the reason.  A failed `wants` doesn't hold anything up.
+5. **Stopping** goes the other way: dependents first, the log server last.
+
+`service order` prints the order init computed (os::ServiceManager::GetOrder()).
+
+\section boot_order_today The services today
+
+The service files shipped now (`system/sys/servers/init/services/` and
+`system/sys/servers/syslog/syslogserver.service`) give this graph.  Solid
+arrows are `requires`, dotted ones `wants`; each service starts after what
+its arrows point at.
+
+\mermaid
+flowchart BT
+    syslog["syslogserver<br/>ready: message<br/>control: system"]
+    app["appserver<br/>ready: message<br/>control: system"]
+    input["inputserver<br/>ready: message"]
+    media["mediaserver<br/>ready: port l:media_server"]
+    reg["registrar<br/>ready: port l:registrar"]
+    dlogin["dlogin<br/>ready: started"]
+    startup["startup (start.sh)<br/>oneshot"]
+
+    app -.-> syslog
+    input --> app
+    media --> app
+    reg --> app
+    dlogin --> app
+    dlogin -.-> input
+    dlogin -.-> reg
+    dlogin -.-> media
+    startup --> app
+    startup -.-> media
+    startup -.-> reg
+\endmermaid
+
+A normal boot, as init sees it:
+
+\mermaid
+sequenceDiagram
+    participant I as init_server
+    participant L as syslogserver
+    participant A as appserver
+    participant S as inputserver, mediaserver, registrar
+    participant D as dlogin, startup
+    I->>L: start
+    L-->>I: M_SERVER_READY
+    Note over I: init's buffered lines go to syslogserver
+    I->>A: start
+    A-->>I: M_SERVER_READY (after set_app_server_port)
+    Note over I: registers the os/Init/ServiceChanged event
+    par what needs only the appserver
+        I->>S: start all three
+        S-->>I: M_SERVER_READY, or their port appears
+    end
+    I->>D: start once their wants have settled
+    Note over D: dlogin shows the login window, startup runs start.sh once
+\endmermaid
+
+\section boot_appserver_restart When the appserver restarts
+
+Everything that requires the appserver is stopped first (it has lost its
+connection), then started again in order once the new appserver is ready.
+init resets the kernel's appserver port meanwhile (`display_server = true`),
+so a new os::Application waits for the new appserver instead of getting a
+dead port.  The user's session is lost; the login window comes back.
+
+\mermaid
+sequenceDiagram
+    participant I as init_server
+    participant A as appserver
+    participant S as its dependents
+    A--xI: exits (crash or service restart appserver)
+    I->>S: stop, in reverse order
+    I->>I: set_app_server_port(-1)
+    I->>A: start (restart = always)
+    A-->>I: M_SERVER_READY
+    I->>S: start again, in order
+\endmermaid
+
+\page service_files Service files
+
+One plain `key = value` file per service (os::ServerConfig) in
+`/system/config/services/`, named after the service.  A file of the same
+name in `/system/config/services/local/` overrides it key by key: that is
+where `service enable`, `service disable` and the Services preferences
+write (INIT_SET_SERVICE_OPTION), never the shipped file.  In the source
+tree they live next to their server and are installed by
+`syllable_server( ... SERVICE file )`.
+
+\code
+# /system/config/services/mediaserver
+description = Audio and video mixing and routing
+exec        = /system/mediaserver
+requires    = appserver
+ready       = port:l:media_server
+restart     = always
+stop        = message
+profile     = true
+\endcode
+
+| Key | Default | Meaning |
+|---|---|---|
+| `description` | | One line for `service list` and the Services preferences |
+| `exec` | | The program and its arguments.  `$BOOTMODE` is replaced by the boot mode |
+| `requires` | | Services that must be ready first.  If one stops, this one is stopped too, and started again when it is back |
+| `wants` | (the log server) | Services to start first if they can; a failed or missing one doesn't hold this one up |
+| `type` | `simple` | `simple`: a server that keeps running.  `oneshot`: runs once per boot; exit 0 makes it *done* |
+| `ready` | `message` | When it counts as ready: `message` (it sends M_SERVER_READY), `started` (as soon as it runs), `port:NAME` (once a port of that name exists, for servers not changed yet) |
+| `ready_timeout` | 15 | Seconds it gets to become ready; then init kills it, and its restart policy decides what next |
+| `restart` | `on-failure` | `always`, `on-failure` (exit status not 0, or a signal), `never` |
+| `restart_delay` | 1 | Seconds before the first restart; doubles each time up to 30 s, and starts over after a minute up |
+| `restart_limit` | `5/60` | More than this many restarts in this many seconds: init gives up (*failed*) |
+| `stop` | `message` | How init stops it: `message` (M_SERVER_QUIT, then SIGTERM, then SIGKILL) or `signal` (SIGTERM, then SIGKILL) |
+| `stop_timeout` | 5 | Seconds between those steps |
+| `control` | `admin` | Who may stop it: `system` (nobody: `service stop` is refused with EPERM), `admin`, `user`.  Only `system` is enforced yet: the kernel doesn't say who sent a request |
+| `log` | `syslog` | Where its stdout and stderr go: `syslog` (also `inherit`), `none`, `file:PATH` |
+| `debug_to_kernel` | false | Also copy its dbprintf() lines to the kernel log (the serial port); see \ref logging_dbprintf |
+| `debug` | false | Start it with its debug switch on (`SERVER_DEBUG=1`): its CALLED() and SERVER_TRACE() lines; see \ref logging_debug |
+| `enabled` | true | Started at boot |
+| `boot` | `normal` | The boot modes it runs in (`normal`, `text`, `rescue`) |
+| `profile` | false | Run it with `/etc/profile`'s environment |
+| `display_server` | false | The appserver: init resets the kernel's appserver port when it exits |
+| `log_server` | false | syslogserver: every service wants it, and it gets init's log records |
+
+Every service gets `INIT_SERVICE` (its name) and `INIT_SERVICE_PID` (its
+pid) in its environment.  Programs it starts inherit them; libserver uses
+the pid to tell the service from its children.
+
+\page service_states Service states
+
+The states init reports (INIT_STATE_*, os::ServiceInfo::State), and what
+moves a service between them:
+
+\mermaid
+stateDiagram-v2
+    [*] --> stopped
+    stopped --> waiting : wanted (boot, service start)
+    waiting --> starting : what it requires is ready
+    starting --> ready : M_SERVER_READY, its port, or started
+    starting --> waiting : exited or killed after ready_timeout, restart policy says again
+    starting --> failed : exited, no restarts left
+    ready --> stopping : service stop, a dependency stopping, shutdown
+    stopping --> stopped : exited
+    stopping --> waiting : exited, and still wanted (a restart)
+    ready --> waiting : exited, restart policy says again (after the delay)
+    ready --> failed : exited, restart = never or restart_limit reached
+    ready --> done : oneshot exited 0
+    starting --> done : oneshot exited 0
+    failed --> waiting : service start or restart
+    done --> waiting : service start or restart
+\endmermaid
+
+| State | Meaning |
+|---|---|
+| stopped | not running, not wanted |
+| waiting | wanted: waiting for a dependency or a restart delay (`reason` says which) |
+| starting | running, not ready yet |
+| ready | running and ready |
+| stopping | asked to stop, not exited yet |
+| done | a oneshot that finished successfully |
+| failed | init gave up: it couldn't start, or restarted too often (`reason` says why) |
+
+*/

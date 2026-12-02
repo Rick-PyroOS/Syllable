@@ -13,7 +13,7 @@ set(SYLLABLE_SKELETON
   system/development/headers system/resources/catalogs
   system/drivers/dev/bus system/drivers/dev/hcd system/drivers/dev/disk
   system/drivers/fs system/drivers/net/if
-  system/drivers/appserver/input system/drivers/appserver/decorators
+  system/drivers/appserver/decorators
   system/drivers/appserver/video system/extensions/translators
   system/fonts system/keymaps system/icons applications/system home/root)
 foreach(line IN LISTS _profile)

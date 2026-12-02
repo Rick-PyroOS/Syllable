@@ -1,0 +1,183 @@
+/*!
+
+\page init_protocol Talking to init
+
+init_server's public port is `l:init_server` (INIT_SERVER_PORT).  The codes
+and fields are in <servers/libserver/protocol.h>; programs normally use
+os::ServiceManager (libsyllable), which sends them and turns the replies
+into return values and os::ServiceInfo.  Every reply has `error` (int32: 0
+or a negative errno) and, on error, `reason` (a string, in init's words).
+
+- \subpage service_watch : live updates, and the os/Init/ServiceChanged event
+- \subpage system_shutdown : logout, power off and reboot through init
+
+\section protocol_requests Requests
+
+| Message | Fields | os::ServiceManager | `service` command |
+|---|---|---|---|
+| INIT_LIST_SERVICES | reply: the service fields, per service, in start order | ListServices() | `service list` |
+| INIT_GET_SERVICE | `name`; reply adds `port`, `exec`, `file` | GetService() | `service status NAME` |
+| INIT_GET_ORDER | reply: `name` per service, in start order | GetOrder() | `service order` |
+| INIT_START_SERVICE | `name` | Start() | `service start NAME` |
+| INIT_STOP_SERVICE | `name`, `with_dependents`; -EBUSY with `dependents`, -EPERM for `control = system` | Stop() | `service stop NAME` |
+| INIT_RESTART_SERVICE | `name` | Restart() | `service restart NAME` |
+| INIT_SET_SERVICE_OPTION | `name`, `enabled` and/or `restart`; reply `file`, `note` | SetOption() | `service enable/disable NAME` |
+| INIT_WATCH, INIT_UNWATCH | sent with a reply handler | Watch(), Unwatch() | `service watch` |
+| INIT_SET_SESSION | `user`, `uid`, `gid`, `home` | SetSession() | |
+| INIT_GET_SESSION | reply: those, and `shutdown` | GetSession() | `service session` |
+| INIT_GET_LOG | `name`, `after`, `tail`, `max_bytes` | GetLog() | `service log NAME [-f]` |
+| M_SYSTEM_SHUTDOWN | `action`, `close_timeout`, `wait` | Shutdown() | `service shutdown, poweroff, reboot, logout` |
+
+From a service to init there is one message, M_SERVER_READY (`name`,
+`port`, `pid`, and `server_core` from os::Server and os::GuiServer), which
+os::server_notify_ready() and server_main() send.
+
+\code
+os::ServiceManager *pcInit = os::ServiceManager::Get();
+std::string cReason;
+std::vector<std::string> cDependents;
+status_t nError = pcInit->Stop( "mediaserver", false, &cReason, &cDependents );
+if( nError == -EBUSY )
+	printf( "still needed by %zu services\n", cDependents.size() );
+else if( nError < 0 )
+	printf( "can't stop it: %s\n", cReason.c_str() );
+pcInit->Put();
+\endcode
+
+\section protocol_fields The service fields
+
+INIT_LIST_SERVICES, INIT_GET_SERVICE and INIT_SERVICE_CHANGED carry the same
+fields, one of each per service (os::ServiceInfo::FromMessage() reads the
+n-th):
+
+| Field | Type | |
+|---|---|---|
+| `name`, `description` | string | |
+| `type` | string | simple, oneshot |
+| `control` | string | system, admin, user |
+| `restart` | string | the configured policy |
+| `log` | string | syslog, none, file:PATH |
+| `requires`, `wants` | string | space separated |
+| `reason` | string | why it is waiting or failed |
+| `state` | int32 | init_service_state (\ref service_states) |
+| `pid` | int32 | -1: none |
+| `restarts` | int32 | |
+| `last_exit` | int32 | exit status, or -signal |
+| `enabled`, `wanted`, `override` | bool | `override`: it has a file in the local services directory |
+
+\page service_watch Following services: the ServiceChanged event
+
+There are two ways to hear about services changing.
+
+\section watch_manager os::ServiceManager::Watch()
+
+For any program (no appserver needed).  init sends the handler's looper an
+INIT_SERVICE_CHANGED (os::ServiceManager::M_SERVICES_CHANGED) at once with
+every service (`snapshot` = true), then one whenever a service's fields
+change, with just the changed services.  A watcher whose port is gone, or
+stays full, is dropped; os::ServerLink watches again and asks for a new
+snapshot when it may have missed something.
+
+\mermaid
+sequenceDiagram
+    participant H as your Handler
+    participant M as ServiceManager
+    participant I as init_server
+    H->>M: Watch(this, "") (or a service name)
+    M->>I: INIT_WATCH (reply handler: the link's thread)
+    I-->>M: reply, error 0
+    I->>M: INIT_SERVICE_CHANGED snapshot=true, every service
+    M->>H: M_SERVICES_CHANGED snapshot=true
+    loop whenever a service changes
+        I->>M: INIT_SERVICE_CHANGED (the changed ones)
+        M->>H: M_SERVICES_CHANGED (those the handler watches)
+    end
+    H->>M: Unwatch(this)
+    M->>I: INIT_UNWATCH (when no handler is left)
+\endmermaid
+
+\code
+void MyWindow::HandleMessage( os::Message *pcMessage )
+{
+	if( pcMessage->GetCode() == os::ServiceManager::M_SERVICES_CHANGED )
+	{
+		bool bSnapshot = false;
+		pcMessage->FindBool( "snapshot", &bSnapshot );
+		std::vector<os::ServiceInfo> cChanged = os::ServiceInfo::ListFromMessage( *pcMessage );
+		for( size_t i = 0; i < cChanged.size(); i++ )
+			printf( "%s is %s\n", cChanged[i].m_cName.c_str(), cChanged[i].GetStateName() );
+		return;
+	}
+	os::Window::HandleMessage( pcMessage );
+}
+\endcode
+
+\section watch_event The os/Init/ServiceChanged event
+
+For an os::Application: once the appserver is ready, init registers the
+appserver event `os/Init/ServiceChanged` and posts every change to it, with
+the same fields.  Monitor it like any os::Event.  init never waits on the
+appserver for this: when the appserver's port is full the change is
+dropped (and logged once), and while the appserver is down there are no
+events; after an appserver restart init registers the event again.
+
+\mermaid
+sequenceDiagram
+    participant I as init_server
+    participant A as appserver
+    participant P as your application
+    A-->>I: M_SERVER_READY
+    I->>A: EV_REGISTER os/Init/ServiceChanged
+    P->>A: os::Event monitor on os/Init/ServiceChanged
+    loop whenever a service changes
+        I->>A: the changed services' fields
+        A->>P: the event, to the monitor's handler
+    end
+\endmermaid
+
+\code
+os::Event cEvent;
+cEvent.SetToRemote( "os/Init/ServiceChanged", -1 );
+cEvent.SetMonitorEnabled( true, pcHandler, MSG_SERVICE_CHANGED );
+\endcode
+
+\page system_shutdown Logout, power off and reboot
+
+M_SYSTEM_SHUTDOWN to `l:init_server` (os::ServiceManager::Shutdown(); the
+shutdown program, the Dock and dlogin use it, and fall back to the
+appserver's DR_CLOSE_WINDOWS when init isn't running).  `action`:
+INIT_SHUTDOWN_LOGOUT (0), INIT_SHUTDOWN_POWEROFF (1),
+INIT_SHUTDOWN_REBOOT (2).  A second request while one is under way gets
+-EALREADY.
+
+\mermaid
+sequenceDiagram
+    participant C as shutdown, Dock, dlogin
+    participant I as init_server
+    participant A as appserver
+    participant S as services (server_core)
+    participant L as syslogserver
+    C->>I: M_SYSTEM_SHUTDOWN action, close_timeout
+    I-->>C: reply (or, logout with wait, when the session has ended)
+    rect rgba(128,128,128,0.1)
+    Note over I,S: closing, every action
+    I->>A: DR_CLOSE_WINDOWS (close only, never power off)
+    A-->>I: done, or still_open after close_timeout
+    I->>S: M_SERVER_SAVE_USER_CONFIG (the session's user)
+    I->>S: M_SYSTEM_SHUTDOWN (the notice)
+    end
+    Note over I: a logout ends here, every service keeps running
+    rect rgba(128,128,128,0.1)
+    Note over I,L: stopping, power off and reboot only
+    I->>S: M_SERVER_QUIT (or SIGTERM), dependents first
+    I->>S: then SIGTERM, then SIGKILL to the group
+    I->>L: syslogserver last
+    end
+    I->>I: sync(), then apm_poweroff() or reboot()
+\endmermaid
+
+The whole of it has a deadline (INIT_SHUTDOWN_DEADLINE, 60 s, or longer for
+a longer `close_timeout`): past it init syncs and powers off or reboots
+with whatever is still running.
+
+*/

@@ -64,3 +64,7 @@ Step 1 alone makes the keys produce raw codes that apps can see as plain key eve
 **Fixes:** sections 1 and 2 apply here as well. Make the same `g_nLock`, lock-bit and `SetQualifiers()` changes in `inputserver/server/keyboard.cpp` and `inputserver/devices/keyboard/keyboard.cpp`. If both servers are kept, it's better to share one keymap/qualifier implementation than to patch two copies.
 
 **Note:** this code isn't wired up yet. Nothing in `inputserver/` calls `InitKeyboard()`, `inputserver/server/keyboard.cpp:403` still calls the appserver's `AppserverConfig`, and the `inputserver/devices/*/CMakeLists.txt` files are empty stubs. Fix the keyboard logic when the inputserver is ported, not as a separate step.
+
+## 4. Later: USB keyboard LEDs
+
+**Status (2026-11-29):** NumLock at startup (section 1) and the PS/2 and USB Super keys (section 2) are implemented on `feat/input-server`. USB keyboards still never get their lock LEDs set; that is left for later and written up in [usb-keyboard-leds-todo.md](usb-keyboard-leds-todo.md).

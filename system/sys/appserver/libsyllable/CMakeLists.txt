@@ -18,11 +18,12 @@ set(SOURCES
   util/appserverconfig.cpp util/looper.cpp util/handler.cpp util/application.cpp
   util/message.cpp util/messenger.cpp util/messagequeue.cpp util/invoker.cpp
   util/clipboard.cpp util/string.cpp util/regexp.cpp util/variant.cpp
-  util/circularbuffer.cpp util/resources.cpp util/optionparser.cpp util/settings.cpp util/settingscache.cpp util/json.cpp util/jsonpath.cpp util/jsonschema.cpp
+  util/circularbuffer.cpp util/resources.cpp util/optionparser.cpp util/settings.cpp util/attributesettings.cpp util/settingscache.cpp util/json.cpp util/jsonpath.cpp util/jsonschema.cpp
   util/xml.cpp
   util/fuzzystring.cpp
   util/hash.cpp
   util/thread.cpp util/messagefilter.cpp util/event.cpp
+  util/serviceinfo.cpp util/serverlink.cpp util/servicemanager.cpp util/serverdebug.cpp
   storage/filereference.cpp storage/filereference_info.cpp storage/filereference_rename.cpp
   storage/operation_copy.cpp storage/operation_move.cpp storage/operation_delete.cpp
   storage/fsnode.cpp storage/streamableio.cpp storage/seekableio.cpp storage/file.cpp
@@ -31,14 +32,6 @@ set(SOURCES
   storage/volumes.cpp util/datetime.cpp util/shortcutkey.cpp util/catalog.cpp util/keymap.cpp
   util/locale.cpp storage/attribute.cpp translation/translator.cpp util/random.cpp
   util/vstubs.s)
-# util/attributesettings.cpp (in the Makefile since 3f72a80d) includes
-# <os/kernel.h>, <os/types.h>, <os/fs_attribs.h> and <os/string.h>, which do
-# not exist in the tree yet, and nothing uses AttributeSettings; off until
-# they do.
-option(SYLLABLE_ATTRIBUTE_SETTINGS "Build os::AttributeSettings (needs the os/ headers)" OFF)
-if(SYLLABLE_ATTRIBUTE_SETTINGS)
-  list(APPEND SOURCES util/attributesettings.cpp)
-endif()
 
 # preprocessed assembler, as makefile.rules builds .s files
 set_source_files_properties(util/vstubs.s PROPERTIES LANGUAGE C COMPILE_OPTIONS "-x;assembler-with-cpp")
@@ -55,6 +48,10 @@ syllable_library(libsyllable SONAME libsyllable.so.8
 # SQLite's, cJSON's, libxml2's and fzf-native's symbols stay inside
 # libsyllable: a program with its own SQLite or libxml2 (Webster) or cJSON
 # (-lcjson) gets its own, not libsyllable's
+# <servers/inputserver/...> headers (os::Application talks to the input server),
+# <servers/libserver/protocol.h> (os::ServerLink and os::ServiceManager talk to
+# init_server)
+target_include_directories(libsyllable PRIVATE ${SYLLABLE_SOURCE_DIR}/system/sys/include)
 target_link_options(libsyllable PRIVATE -Wl,--exclude-libs,libsqlite3.a:libcjson.a:libcjson_utils.a:libxml2.a:libfzf.a)
 syllable_catalogs(libsyllable NAME libsyllable DIR catalogs
   LANGS da de es fr hu nl pl pt-br ru sv

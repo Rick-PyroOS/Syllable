@@ -1,0 +1,230 @@
+/*!
+
+\page servers_list The servers
+
+| Service | Program | Base | Ready | Restart | Control | Page |
+|---|---|---|---|---|---|---|
+| (init itself) | `/system/servers/init_server` | os::Looper | | | | \subpage init_server_page |
+| syslogserver | `/system/servers/syslogserver` | os::Server | message | always | system | \subpage syslogserver_page |
+| appserver | `/system/appserver` | its own loop | message | always | system | \subpage appserver_page |
+| inputserver | `/system/servers/inputserver` | os::Application (os::GuiServer planned) | message | on-failure | admin | \subpage inputserver_page |
+| mediaserver | `/system/mediaserver` | os::Looper | port l:media_server | always | admin | \subpage mediaserver_page |
+| registrar | `/system/registrar` | os::Looper | port l:registrar | always | system | \subpage registrar_page |
+| dlogin | `/system/programs/dlogin` | os::Application | started | always | admin | \subpage dlogin_page |
+| startup | `/system/start.sh $BOOTMODE` | shell, oneshot | started | never | admin | the rest of the old boot: Unix setup, network, `tasks/start` |
+| example | `/system/servers/example_server` | os::Server | message | on-failure | admin | \subpage example_server (test images only) |
+
+Every one of them is started by init from its service file
+(\ref service_files), and all but init link `libserver_dbprintf`, so their
+dbprintf() output is in their own log (\ref logging_dbprintf).
+
+\page init_server_page init_server
+
+Syllable's init: it starts every service from its file in
+`/system/config/services/`, in dependency order, once what it needs is
+ready, restarts services when they exit, runs logout and shutdown, keeps a
+log buffer for every service, and answers requests on `l:init_server`
+(\ref init_protocol).
+
+Source: `system/sys/servers/init/`.  The kernel runs
+`/system/programs/init`, which execs init_server (\ref boot_handoff).
+
+\mermaid
+flowchart TB
+    subgraph initsrv["init_server"]
+        looper["looper thread<br/>requests, M_SERVER_READY, timer (100 ms)"]
+        reader["pipe reader thread<br/>select() over every service's stdout and stderr"]
+        buf["log buffer<br/>64 KB per service"]
+        gr["graph.cpp<br/>start order, cycles, dependents"]
+        pol["policy.cpp<br/>service files, restart and stop decisions"]
+        sd["shutdown.cpp<br/>logout, power off, reboot"]
+    end
+    looper -->|"fork, exec"| svcs["services"]
+    looper -->|"reap: kill(pid, 0) checks"| svcs
+    svcs -->|"stdout, stderr"| reader
+    reader --> buf
+    buf -->|"SYSLOG_WRITE_BATCH"| syslog["syslogserver"]
+    looper --- gr
+    looper --- pol
+    looper --- sd
+    clients["os::ServiceManager clients"] -->|"INIT_* requests"| looper
+    looper -->|"INIT_SERVICE_CHANGED"| watchers["watchers"]
+\endmermaid
+
+- **One thread does the work.**  Everything runs on the looper thread.
+  Children are forked from it, so it is their parent and the thread that
+  reaps them (Syllable's wait4() only sees the calling thread's children).
+  A 100 ms timer reaps, checks timeouts and readiness, and starts whatever
+  can start.
+- **Process groups.**  Each service runs in its own process group, and
+  init signals the group: a signal reaches only one thread otherwise.
+- **Exits.**  waitpid() doesn't report services' exits yet, so init checks
+  `kill(pid, 0)` and `kill(-pid, 0)` on each tick and treats a vanished
+  process as exited.
+- **The logic is host-testable.**  graph.cpp, policy.cpp, shutdown.cpp,
+  the log buffer and libserver's config and log code have no system calls;
+  `sb unit-test init` runs them on the host.  `sb init-test` boots a QEMU
+  image and exercises every service.
+- **Output.**  init's own lines go to its stdout (the kernel log, so the
+  serial port), and are log records with tag `init`.  Lines starting with
+  `PYRO-INIT:` are for the boot test.
+
+\page syslogserver_page syslogserver
+
+The system log: `l:syslog_server`, the first service init starts and the
+last it stops, so the whole boot and shutdown are in the log.  An
+os::Server (SERVER_MAIN()), with a bigger port than most, since everything
+sends to it without waiting.
+
+Source: `system/sys/servers/syslog/`; also `libsyslog` (syslog() for C and
+ported daemons) and the `log` command.
+
+It takes:
+
+- SYSLOG_WRITE_BATCH from init: what services wrote on stdout and stderr,
+  and init's own lines; acknowledged with SYSLOG_ACK.
+- SYSLOG_WRITE from os::ServerLog and syslog(): one record, its tag and pid
+  claimed by the sender, checked against init's services (which it follows
+  with os::ServiceManager::Watch()).
+- The kernel log, read from debug port 8 on a thread of its own (what
+  `dbterm 8` in start.sh used to do).
+- SYSLOG_STATUS: its counters.
+
+It writes `/var/log/system.log`, `/var/log/services/TAG.log` and
+`/var/log/kernel.log` (`/var/log/kernel` links to it).  Its config,
+`/system/config/syslogserver` (reread on M_SERVER_LOAD_DEFAULT_CONFIG):
+
+| Key | Default | |
+|---|---|---|
+| `max_size` | 1M | rotate a file at this size (bytes, or 64K, 1M) |
+| `keep` | 5 | old copies kept |
+| `sync_level` | crit | sync() after records at this level or worse |
+
+Its own lines are records too (tag `syslogserver`), written directly: it
+never writes to its own port, which could block it.  On M_SERVER_QUIT it
+writes its last line, sends init its last acknowledgement and closes the
+files.  See \ref logging.
+
+\page appserver_page appserver
+
+Graphics, windows and the desktop.  It keeps its own message loop (it
+isn't an os::Server), and calls os::server_notify_ready() once it has set
+the kernel's appserver port, so os::Application objects can connect from
+then on.
+
+Source: `system/sys/appserver/appserver/server/`.
+
+| Service file | |
+|---|---|
+| `ready = message` | M_SERVER_READY right after `set_app_server_port()` |
+| `ready_timeout = 60` | it loads fonts and drivers first |
+| `restart = always`, `control = system` | `service stop appserver` is refused |
+| `stop = signal`, `stop_timeout = 2` | it ignores SIGTERM, so SIGKILL comes soon |
+| `display_server = true` | init resets the kernel's appserver port when it exits (\ref boot_appserver_restart) |
+
+What it does for init:
+
+- At logout (init's DR_CLOSE_WINDOWS) it closes the session's applications
+  only: servers (os::Application::APP_SERVER, such as the input server),
+  dlogin, the media server, the registrar and the desktop stay.
+- It carries init's `os/Init/ServiceChanged` event (\ref watch_event).
+- Its dbprintf() lines, and those of its drivers and decorators, go to
+  `/var/log/services/appserver.log` (libserver_dbprintf).
+
+\page inputserver_page inputserver
+
+Keyboard, mouse and other input devices: it reads the devices, runs the
+input filters, and feeds the appserver.  It is an os::Application made an
+APP_SERVER, not yet an os::GuiServer, so it handles init's control messages
+itself:
+
+- os::server_notify_ready() once its port is up;
+- M_SERVER_PING is answered only while input actually flows (a pipeline
+  watchdog): a stuck pipeline makes the ping time out, so it shows up;
+- M_SERVER_QUIT and M_SERVER_RESTART stop the pipeline and key repeat
+  threads and end it; under init a restart is an exit, and init starts it
+  again; run by hand it restarts in process as before;
+- M_SERVER_SET_DEBUG (`service debug inputserver on`) through
+  os::server_handle_control(): its CALLED() lines, and its add-ons', are
+  off until then (\ref logging_debug);
+- OkToQuit() says yes only for those two.
+
+Source: `system/sys/servers/inputserver/`.  Service file: `requires =
+appserver`, `ready = message`, `restart = on-failure`, `stop = message`,
+`control = admin`.  It is the only source of keyboard and mouse input:
+the appserver's own input plugins and `appserver_input_drivers=true` are
+gone.  If it can't run, init restarts it up to its restart limit (5 in
+60 s) and then marks it failed; until it is fixed there is no input, but
+`service` (over the serial console or ssh) still works.
+
+Planned (design doc Section 2.10): moving it onto os::GuiServer, and
+loading the user's settings from `~/Settings/input_server/` on
+M_SERVER_LOAD_USER_CONFIG at login.
+
+\page mediaserver_page mediaserver
+
+Audio and video mixing and routing (`l:media_server`).  Still its own
+os::Looper: init counts it ready when its port appears (`ready =
+port:l:media_server`).  On M_SERVER_QUIT (`stop = message`) it saves its
+settings, the master volume among them, replies and exits.  `requires =
+appserver`, `restart = always`.
+
+Source: `system/sys/media/mediaserver/`.  Its dbprintf() lines, and its
+plugins', go to `/var/log/services/mediaserver.log`.
+
+Known: a restart sometimes hangs until the 15 s ready timeout.
+
+\page registrar_page registrar
+
+File types, their icons and handlers, and the application list
+(`l:registrar`).  An os::Looper of its own: init counts it ready when its
+port appears (`ready = port:l:registrar`).  On M_SERVER_QUIT (`stop =
+message`) it saves the database of every user still logged in, replies and
+exits.  `requires = appserver`, `restart = always`, `control = system`.
+
+Source: `system/sys/appserver/registrar/`.
+
+Planned: M_SERVER_READY instead of the port check, and `os/System/ProcessHasQuit`
+in place of the appserver's forwarded process messages.
+
+\page dlogin_page dlogin
+
+The login screen, and for now the session too: it is a session component,
+not a system server (design doc Section 2.14), but init runs it so it comes
+back if it dies.  `requires = appserver`, `wants = inputserver registrar
+mediaserver`, `ready = started`, `restart = always`, `stop = signal`.
+
+What it does with init (os::ServiceManager):
+
+- After a login it tells init who is logged in (SetSession()), and that
+  nobody is when the desktop exits; init passes the user to the servers at
+  logout and shutdown (\ref lifecycle_user).
+- Its shutdown window asks init to power off or reboot (Shutdown()), and
+  falls back to the appserver when init isn't running.
+
+Source: `system/apps/utils/dlogin/`.  Later a loginserver takes over
+authentication and the session, and dlogin becomes only its window.
+
+\page example_server example_server
+
+The template for a new server (\ref new_server): an os::Server with a
+small protocol (example_protocol.h: EXAMPLE_ECHO, EXAMPLE_COUNT,
+EXAMPLE_STATUS, EXAMPLE_SET, EXAMPLE_LOG), a state file that keeps the ECHO
+count across restarts, and logging all three ways (os::ServerLog, stdout
+and stderr, syslog()).  It runs only in test images (`TEST_ONLY`); the init
+tests use it to check ready, ping, quit, restart, the config and user
+config hooks, `--standalone` and the log.
+
+Source: `system/sys/servers/example/` (its README.md walks through it).
+
+| Its hooks | |
+|---|---|
+| Init() | reads the state file; logs `up` at notice |
+| SaveState() | writes the state file before quit or restart |
+| ConfigLoaded() | logs that M_SERVER_LOAD_DEFAULT_CONFIG reread the config |
+| LoadUserConfig(), SaveUserConfig() | log the user, with fields |
+
+Its config, `/system/config/example_server`: `greeting` (in ECHO's reply)
+and `state_file`.
+
+*/

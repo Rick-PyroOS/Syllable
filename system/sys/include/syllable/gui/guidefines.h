@@ -164,6 +164,10 @@ enum
     QUAL_REPEAT = 0x40,				/*!< Set if the key-down event was caused
 						 *   by key repeating.
 						 */
+    QUAL_LSUPER = 0x80,
+    QUAL_RSUPER = 0x200,
+    QUAL_SUPER = QUAL_LSUPER | QUAL_RSUPER,
+    QUAL_MENU = 0x400,
 
     QUAL_DEADKEY = 0x100			/** Set if the event was caused by a deadkey */
 };

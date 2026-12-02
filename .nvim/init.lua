@@ -22,6 +22,7 @@
 --   lua/config/quit.lua     :q quits everything, asking about unsaved files
 --   lua/config/autosave.lua auto-save
 --   lua/config/raycast.lua  lets the Raycast extension (Syllable/.raycast) drive Neovim
+--   lua/config/keylog.lua   key / mode / Esc log for usability tuning (:KeyLog, Space tL)
 --   lua/config/lazy.lua     plugin manager bootstrap
 --   lua/plugins/*.lua       one file per plugin area
 
@@ -35,6 +36,7 @@ require("config.cheatsheet").snapshot()   -- before anything adds mappings
 vim.g.mapleader = " "
 vim.g.maplocalleader = "\\"
 
+require("config.keylog").setup() -- Esc / mode / normal-mode key log (:KeyLog, Space tL)
 require("config.options")
 require("config.keymaps")
 require("config.prefs").setup()

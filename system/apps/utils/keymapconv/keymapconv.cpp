@@ -203,7 +203,7 @@ int load_ascii_keymap( FILE* hFile, keymap* psKeymap )
 	}
 
 	if ( strncmp( zLineBuf, "InitialLocks", 12 ) == 0 ) {
-	    if ( sscanf( zLineBuf, "InitialLocks = %127[a-zA-Z] \n", zBuf ) == 1 ) {
+	    if ( sscanf( zLineBuf, "InitialLocks = %127[a-zA-Z ,|\t] \n", zBuf ) == 1 ) {
 		if ( strstr( zBuf, "CapsLock" ) != NULL ) psKeymap->m_nLockSetting |= KLOCK_CAPSLOCK;
 		if ( strstr( zBuf, "NumLock" ) != NULL ) psKeymap->m_nLockSetting |= KLOCK_NUMLOCK;
 		if ( strstr( zBuf, "ScrollLock" ) != NULL ) psKeymap->m_nLockSetting |= KLOCK_SCROLLLOCK;
@@ -212,7 +212,7 @@ int load_ascii_keymap( FILE* hFile, keymap* psKeymap )
 	}
     
 	if ( strncmp( zLineBuf, "LockSettings", 12 ) == 0 ) {
-	    if ( sscanf( zLineBuf, "LockSettings = %127[a-zA-Z] \n", zBuf ) == 1 ) {
+	    if ( sscanf( zLineBuf, "LockSettings = %127[a-zA-Z ,|\t] \n", zBuf ) == 1 ) {
 		if ( strstr( zBuf, "CapsLock" ) != NULL )   psKeymap->m_nLockSetting |= KLOCK_CAPSLOCK;
 		if ( strstr( zBuf, "NumLock" ) != NULL )    psKeymap->m_nLockSetting |= KLOCK_NUMLOCK;
 		if ( strstr( zBuf, "ScrollLock" ) != NULL ) psKeymap->m_nLockSetting |= KLOCK_SCROLLLOCK;

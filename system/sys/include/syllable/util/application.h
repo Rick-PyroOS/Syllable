@@ -71,7 +71,13 @@ namespace os
 class Application : public Looper
 {
 public:
-    Application( const char* pzMimeType );
+    enum AppType_e {
+        APP_NORMAL,
+        APP_WAITER,
+        APP_SERVER
+    };
+public:
+    Application( const char* pzMimeType, enum AppType_e type = Application::APP_NORMAL );
     virtual		~Application();
     static Application*	GetInstance();
     uint32		GetQualifiers();

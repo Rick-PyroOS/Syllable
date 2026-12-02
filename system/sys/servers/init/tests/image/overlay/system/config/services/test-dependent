@@ -1,0 +1,11 @@
+# Test images only: a service that requires the mediaserver, so stopping the
+# mediaserver has a dependent.  Off at boot; init_test starts it.
+description = Test: requires the mediaserver
+exec        = /bin/sleep 100000
+requires    = mediaserver
+ready       = started
+restart     = always
+stop        = signal
+stop_timeout = 2
+log         = none
+enabled     = false

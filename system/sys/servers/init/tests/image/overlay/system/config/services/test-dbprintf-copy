@@ -1,0 +1,10 @@
+# Test images only: test-dbprintf with debug_to_kernel = true: each
+# dbprintf() line is in its own log and on the serial port too.
+description = Test: dbprintf() into its own log and the serial port
+exec        = /system/servers/dbprintf_test
+ready       = started
+restart     = never
+stop        = signal
+stop_timeout = 2
+enabled     = false
+debug_to_kernel = true

@@ -3,7 +3,10 @@
 #include <util/application.h>
 #include <util/message.h>
 #include <util/messenger.h>
+#include <util/servicemanager.h>
 #include <appserver/protocol.h>
+#include <errno.h>
+#include <string.h>
 
 #include <getopt.h>
 
@@ -19,8 +22,11 @@ void usage() {
 	printf( "\t -s : shutdown  (this is the default)\n" );
 	printf( "\t -r : reboot\n" );
 	printf( "\t -l : log off\n" );
-	printf( "\t -f : force shutdown or reboot - don't use the appserver, just shutdown or reboot immediately\n" );
+	printf( "\t -f : force shutdown or reboot - don't use init_server or the appserver, just shutdown or reboot immediately\n" );
 	printf( "\t       (only works with -s  or -r)\n" );
+	printf( "\n" );
+	printf( "Under init_server the request goes to init, which closes the applications, lets the\n" );
+	printf( "servers save their settings and stops them in order; without it, to the appserver.\n" );
 }
 
 int main( int nArgc, char* pzArgv[] )
@@ -87,6 +93,24 @@ int main( int nArgc, char* pzArgv[] )
 	if( bForce && nAction == 2 ) { /* reboot, forced */
 		reboot();
 		return( 1 );
+	}
+	/* init_server ends the session and stops the services in order; only
+	   when it isn't there (an old init, bootmode=legacy) or doesn't answer
+	   does the appserver do it, as before */
+	if( nAction >= 0 && nAction <= 2 )
+	{
+		os::ServiceManager* pcInit = os::ServiceManager::Get();
+		std::string cReason;
+		status_t nError = pcInit->Shutdown( nAction, &cReason );
+		pcInit->Put();
+		if( nError == 0 )
+			return( 0 );
+		if( nError != -ENOENT && nError != -ETIMEDOUT )
+		{
+			fprintf( stderr, "shutdown: %s\n", cReason.empty() ? strerror( -nError ) : cReason.c_str() );
+			return( 1 );
+		}
+		printf( "shutdown: %s; asking the appserver\n", nError == -ETIMEDOUT ? "init_server didn't answer" : "no init_server" );
 	}
 	Application* pcApp = new Application( "application/shutdown-util" );
 	pcApp->Unlock();

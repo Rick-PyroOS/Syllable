@@ -3,7 +3,7 @@
 Version    = 4
 
 #InitialLocks = CapsLock NumLock ScrollLock
-#InitialLocks = NumLock
+InitialLocks = NumLock
 
 # Qualifiers:
 #   n = Normal

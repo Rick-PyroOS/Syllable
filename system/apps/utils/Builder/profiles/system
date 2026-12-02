@@ -92,7 +92,6 @@ tree
 
 	system/drivers/appserver
 	system/drivers/appserver/decorators
-	system/drivers/appserver/input
 	system/drivers/appserver/video
 
 	system/extensions

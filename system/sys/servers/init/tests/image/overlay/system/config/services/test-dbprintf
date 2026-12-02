@@ -1,0 +1,10 @@
+# Test images only: a server whose dbprintf() goes to its own log
+# (dbprintf_test, libserver_dbprintf), for init_test's dbprintf tests.  Off
+# at boot; init_test starts it.
+description = Test: dbprintf() into its own log
+exec        = /system/servers/dbprintf_test
+ready       = started
+restart     = never
+stop        = signal
+stop_timeout = 2
+enabled     = false

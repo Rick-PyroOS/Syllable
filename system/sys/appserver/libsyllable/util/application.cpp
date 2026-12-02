@@ -28,6 +28,7 @@
 #include <util/message.h>
 #include <util/messenger.h>
 #include <appserver/protocol.h>
+#include <servers/inputserver/inputserverclient.h>
 #include <util/keymap.h>
 #include <algorithm>
 #include <unistd.h>
@@ -40,7 +41,7 @@ Application *Application::s_pcInstance = NULL;
 
 class Application::Private
 {
-	public:
+public:
 	port_id m_hServerPort;
 	port_id m_hSrvAppPort;
 	port_id m_hReplyPort;
@@ -48,6 +49,7 @@ class Application::Private
 	std::vector <os::KeyboardEvent> m_cKeyEvents;
 	Locale m_cLocale;
 	Catalog* m_pcCatalog;
+	AppType_e m_nType;
 };
 
 //----------------------------------------------------------------------------
@@ -57,13 +59,13 @@ class Application::Private
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-Application::Application( const char *pzName ):Looper( pzName )
+Application::Application( const char *pzName, enum AppType_e type ):Looper( pzName )
 {
 	m = new Private;
 	Message cReq( DR_CREATE_APP );
 
 	m->m_pcCatalog = NULL;
-	
+	m->m_nType = type;
 	assert( NULL == s_pcInstance );
 
 	m->m_hReplyPort = create_port( "app_reply", DEFAULT_PORT_SIZE );
@@ -75,6 +77,9 @@ Application::Application( const char *pzName ):Looper( pzName )
 	cReq.AddInt32( "process_id", get_process_id( NULL ) );
 	cReq.AddInt32( "event_port", GetMsgPort() );
 	cReq.AddString( "app_name", pzName );
+	/* An APP_SERVER application (a server, such as the input server) isn't
+	   closed when a user logs out (DR_CLOSE_WINDOWS) */
+	cReq.AddInt32( "app_type", type );
 
 	Message cReply;
 
@@ -989,6 +994,28 @@ void Application::CommitColorConfig()
 
 void Application::GetKeyboardConfig( String * pcKeymapName, int *pnKeyDelay, int *pnKeyRepeat )
 {
+	/* The input server owns the keyboard settings; ask it first */
+	InputServerSettings cSettings;
+	String cKeymap;
+
+	if( get_input_server_settings( cSettings, &cKeymap ) == 0 )
+	{
+		if( pcKeymapName != NULL )
+		{
+			*pcKeymapName = cKeymap;
+		}
+		if( pnKeyDelay != NULL )
+		{
+			*pnKeyDelay = (int)cSettings.GetKeyDelay();
+		}
+		if( pnKeyRepeat != NULL )
+		{
+			*pnKeyRepeat = (int)cSettings.GetKeyRepeat();
+		}
+		return;
+	}
+
+	/* No input server: fall back to the appserver */
 	Message cReq( DR_GET_KEYBOARD_CFG );
 	Message cReply;
 
@@ -1012,10 +1039,17 @@ void Application::GetKeyboardConfig( String * pcKeymapName, int *pnKeyDelay, int
 
 status_t Application::SetKeymap( const char *pzName )
 {
-	Message cReq( DR_SET_KEYBOARD_CFG );
-	
 	os::String cPath = os::Keymap::GetKeymapDirectory();
 	cPath += pzName;
+
+	/* The input server owns the keymap; it passes it on to the appserver */
+	if( set_input_server_keymap( cPath ) >= 0 )
+	{
+		return ( 0 );
+	}
+
+	/* No input server: fall back to the appserver */
+	Message cReq( DR_SET_KEYBOARD_CFG );
 	cReq.AddString( "keymap", cPath );
 	Messenger( m->m_hServerPort ).SendMessage( &cReq );
 	return ( 0 );
@@ -1023,6 +1057,20 @@ status_t Application::SetKeymap( const char *pzName )
 
 status_t Application::SetKeyboardTimings( int nDelay, int nRepeat )
 {
+	/* The input server owns the keyboard settings; it passes them on to the appserver */
+	InputServerSettings cSettings;
+
+	if( get_input_server_settings( cSettings ) == 0 )
+	{
+		cSettings.SetKeyDelay( nDelay );
+		cSettings.SetKeyRepeat( nRepeat );
+		if( set_input_server_settings( cSettings ) >= 0 )
+		{
+			return ( 0 );
+		}
+	}
+
+	/* No input server: fall back to the appserver */
 	Message cReq( DR_SET_KEYBOARD_CFG );
 
 	cReq.AddInt32( "delay", nDelay );

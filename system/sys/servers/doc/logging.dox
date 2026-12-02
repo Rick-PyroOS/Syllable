@@ -1,0 +1,196 @@
+/*!
+
+\page logging The system log
+
+Every line a service writes ends up in one place, `/var/log`, tagged with
+where it came from, without the service doing anything special.
+syslogserver (\ref syslogserver_page) writes the files; the record format,
+levels and messages are in <servers/libserver/log.h>, and os::ServerLog is
+the call a server uses.
+
+\section logging_sources Where the lines come from
+
+\mermaid
+flowchart LR
+    subgraph svc["a service"]
+        out["printf(), stdout"]
+        err["fprintf(stderr)"]
+        sl["os::ServerLog::Log()"]
+        sys["syslog() (libsyslog)"]
+        dbp["dbprintf()<br/>(libserver_dbprintf)"]
+    end
+    out -->|"pipe: info"| init["init_server<br/>64 KB per service"]
+    err -->|"pipe: warning"| init
+    dbp -->|"ring, sender thread"| sl
+    sl -->|"SYSLOG_WRITE"| syslog["syslogserver<br/>l:syslog_server"]
+    sys -->|"SYSLOG_WRITE"| syslog
+    sl -.->|"no syslogserver:<br/>stderr, with its level"| err
+    init -->|"SYSLOG_WRITE_BATCH"| syslog
+    syslog -->|"SYSLOG_ACK seq"| init
+    kern["kernel log<br/>(debug port 8)"] --> syslog
+    syslog --> f1[("/var/log/system.log")]
+    syslog --> f2[("/var/log/services/TAG.log")]
+    syslog --> f3[("/var/log/kernel.log")]
+\endmermaid
+
+| Source | Level | Tag and pid | |
+|---|---|---|---|
+| stdout | info, or `<N>` at the start of the line (0-7) | init's: the service name, never a `?` | needs no library |
+| stderr | warning, or `<N>` | init's | |
+| os::ServerLog | the call's | the sender's claim, checked against init's services | adds fields; doesn't need init |
+| syslog() (libsyslog) | the call's | `openlog()`'s ident, checked the same way | for C and ported code |
+| dbprintf() | from the text (`Error:`, `Warning:`, ...) | as os::ServerLog | servers linked with libserver_dbprintf |
+| the kernel | | `kernel` | read from debug port 8 |
+
+A line whose tag and pid only the sender vouches for, and that don't match
+a service init runs, is marked with `?`: `example_server[296]? info: ...`
+(the kernel doesn't yet say who sent a message).  Applications are tagged
+`app/NAME` and always carry the `?`.
+
+\section logging_format The line
+
+\verbatim
+2026-11-08 15:41:53.120 mediaserver[23] warning: no audio device found
+2026-11-30 19:10:09.870 example[296] info: LoadUserConfig [user=rick home=/home/rick uid=100 gid=100]
+\endverbatim
+
+The uid (when not 0) and any fields follow the text in brackets
+(log_format_line()).  Files rotate at `max_size` (1 MB), keeping `keep` (5)
+old copies, and syslogserver calls sync() after records at `sync_level`
+(crit) or worse; all three are set in `/system/config/syslogserver`.
+
+\section logging_gaps Before syslogserver is up, and when it restarts
+
+init keeps the last 64 KB of each service's output whatever happens, and
+copies each line to the kernel log too, so the first lines of the boot
+reach the serial port.  It numbers its records and sends them to
+syslogserver in batches; syslogserver acknowledges the last one it has
+flushed.  When syslogserver comes back after a crash, init sends again
+whatever wasn't acknowledged, and syslogserver skips what system.log already
+has, so the files have no gap and no duplicates.
+
+\mermaid
+sequenceDiagram
+    participant S as a service
+    participant I as init_server
+    participant L as syslogserver
+    S->>I: lines on its pipes
+    I->>I: record seq 41, 42, 43 kept (64 KB per service)
+    I->>L: SYSLOG_WRITE_BATCH 41..43
+    L->>L: write, flush
+    L-->>I: SYSLOG_ACK 43
+    Note over L: crashes, init restarts it
+    S->>I: more lines: 44, 45
+    L-->>I: M_SERVER_READY
+    I->>L: SYSLOG_WRITE_BATCH replay=true, 44..45
+    L-->>I: SYSLOG_ACK 45
+\endmermaid
+
+\section logging_reading Reading the log
+
+- `service log NAME` and `service log -f NAME`: init's buffer for one
+  service (os::ServiceManager::GetLog()), there with or without
+  syslogserver.
+- `log --tag NAME --level warning --since 10m [-f]`: the files.
+- The Services preferences' log pane, for every service, live.
+- `/var/log/system.log`, `/var/log/services/NAME.log`.
+
+\section logging_dbprintf dbprintf() in the servers
+
+`dbprintf()` normally goes to the kernel: libc's is a system call that
+writes to the kernel log and the serial port, where it is hard to tell
+which server said what.  The system servers (appserver, registrar,
+mediaserver, inputserver, dlogin, and every `syllable_server()`) link
+`libserver_dbprintf`, whose dbprintf() sends each line to the server's own
+log, `/var/log/services/NAME.log`, through os::ServerLog.  Every call in the
+process gets it: the server's own, libsyllable's, libmedia's, and those of
+add-ons it loads (video drivers, decorators, media plugins).  Kernel code
+(drivers, printk()) still goes to kernel.log.
+
+How it gets the call: libc defines dbprintf() as a weak symbol, and the ELF
+loader takes a strong definition over a weak one.  The executable's strong
+dbprintf() wins for every image in the process.  The link has
+`-u dbprintf`, so it is taken even when the server never calls it itself.
+
+dbprintf() never waits and never allocates, so it is safe from any thread,
+a signal handler, a crash path or a static constructor:
+
+\mermaid
+sequenceDiagram
+    participant T as any thread
+    participant R as LogRing
+    participant W as sender thread
+    participant L as ServerLog
+    participant Y as syslogserver
+    T->>T: vsnprintf on the stack, level from the text
+    T->>R: put the line (no allocation)
+    T->>W: wake (semaphore)
+    W->>R: take lines in order
+    W->>L: ServerLog::Write(level, text)
+    alt syslogserver is up
+        L->>Y: SYSLOG_WRITE
+    else not up, or restarting
+        L->>L: stderr, init's pipe: reaches the log later
+    end
+\endmermaid
+
+It uses the kernel's dbprintf (the system call) instead when:
+
+- the ring is full (a burst faster than the sender);
+- it is called from the sender thread itself (something on ServerLog's
+  path printing): no recursion;
+- the process isn't one of init's services (INIT_SERVICE not set, or set
+  for another process: a program the service started), or the sender
+  thread can't be started;
+- in a fork()ed child before its exec: dbprintf sees the process id change.
+
+The level comes from `<N>` at the start of the line (0-7), else `Error:`
+(err), `Warning:` (warning), `Debug:` (debug), `Panic` (crit), else info.
+
+A service file with `debug_to_kernel = true` also copies each line to the
+kernel log as `NAME[PID]: text`, for the serial port; syslogserver leaves
+those out of kernel.log, as it has the record already.  A crash dump from
+the kernel always goes to the serial port and kernel.log.
+
+The source is `system/sys/servers/libserver/dbprintf.cpp`, with the ring in
+<servers/libserver/logring.h>.
+
+\section logging_debug Debug lines: the debug switch
+
+A server's tracing lines stay in the code and cost one test of an int
+until they are wanted.  <servers/libserver/debug.h> has:
+
+| Macro | Line, at level debug |
+|---|---|
+| `SERVER_CALLED()` | `CALLED <function>` |
+| `SERVER_TRACE( "fmt", ... )` | the text (`fmt` is a string literal) |
+| `CALLED()` | the same as SERVER_CALLED() once debug.h is included: <atheos/kdebug.h>'s own prints always |
+
+They do nothing while the process's debug switch is off; on, they are a
+dbprintf() with `<7>`, so they land in `/var/log/services/NAME.log` at
+level debug (`log --level debug --tag NAME`).  There is one switch per
+process: the word is in libsyllable, so a server's add-ons (the input
+server's devices and filters, libinputserver) follow it too.
+
+It starts on when either says so:
+
+- the kernel command line has `debug=LIST`: service names separated by
+  commas, or `all` (`debug=inputserver,appserver`).  At the GRUB menu press
+  `e` and add it to the `multiboot` line, or for every boot put
+  `set pyro_serial="debug_port=1 debug_baudrate=115200 debug_plaintext=true debug=inputserver"`
+  in `/boot/boot/grub/custom.cfg`;
+- the service file has `debug = true` (init starts that service, and only
+  it, with `SERVER_DEBUG=1`).
+
+While the server runs, `service debug NAME on` or `off` turns it on or off
+(`service debug NAME` shows it), through os::ServiceManager::SetDebug():
+M_SERVER_SET_DEBUG sent to the service's own port, with `debug` (bool).
+os::ServerCore handles it, and so does os::server_handle_control() for a
+server that isn't a ServerCore yet (the input server).  That lasts until
+the process exits; it overrides the start value, which comes back at the
+next start.  The server says `debug lines on` or `off` in its log.
+
+The name the kernel's list is matched against is `INIT_SERVICE`: a server
+run by hand only matches `debug=all` (or set `SERVER_DEBUG=1` yourself).
+
+*/

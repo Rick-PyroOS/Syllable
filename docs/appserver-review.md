@@ -208,6 +208,7 @@ Recommended, lowest-risk design:
 2. Point the input server at that port. Today `InputServer::Start()` sends every event to the appserver's main port (`inputserver.cpp:116`), where the main loop's `default:` case logs "Unknown command" and drops it (`server/server.cpp:1019`).
 3. Start the input server from `start.sh` before `dlogin`, because the login window needs the keyboard. The appserver is already running by then.
 4. Remove the old `keyboard`, `ps2mouse`, `usbmouse` and similar plugins from `/system/drivers/appserver/input/` once the bridge works. Keep them available as a fallback, because if the input server dies you lose the keyboard and mouse.
+   (Done 2026-12-01: the plugins, the `appserver_input_drivers=true` boot option that loaded them, and the appserver's own keymap translation are gone. The input server is the only source of input; init restarts it on failure, and the `service` command and the serial console work without it.)
 5. Keep hotkeys, focus and window dispatch in the appserver; only it knows the window tree.
 6. Later, send already-translated key events, moving `convert_key_code()` to the input server, and add input methods and filters.
 

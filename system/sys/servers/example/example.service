@@ -1,0 +1,9 @@
+# The example server (system/sys/servers/example): the template for new
+# servers.  Test images only (sb init-test); off at boot, init_test starts it.
+description = Example server (the template for new servers)
+exec        = /system/servers/example_server
+ready       = message
+stop        = message
+restart     = on-failure
+log         = inherit
+enabled     = false

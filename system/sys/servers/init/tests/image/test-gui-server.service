@@ -1,0 +1,10 @@
+# Test images only: an os::GuiServer (tests/image/test_gui_server.cpp) for
+# the logout test.  Off at boot; init_test starts it.
+description = Test: an os::GuiServer
+exec        = /system/servers/test_gui_server
+requires    = appserver
+ready       = message
+stop        = message
+restart     = never
+log         = inherit
+enabled     = false
