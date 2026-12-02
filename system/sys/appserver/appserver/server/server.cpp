@@ -288,19 +288,17 @@ void AppServer::R_ClientDied( thread_id hClient )
 
 /** Send a keyboard event
  * \par		Description:
- *		Called by the keyboard handler to input keyboard events to
- *		the appserver. Global hotkey sequences are filtered out
+ *		Called by the input thread with each key event from the input
+ *		server, which has already translated it (keymap, dead keys,
+ *		repeat). Global hotkey sequences are filtered out
  *		here. Events that are not used by the appserver
  *		itself are passed on to the active window via SendKeyboardEvent.
- * \param	nKeyCode The raw key code (as delivered by the keyboard driver)
+ * \param	nKeyCode The raw key code
  * \param	nQual Qualifiers eg. QUAL_SHIFT, QUAL_CTRL etc.
+ * \param	pzConvString, pzRawString The key's string with and without the qualifiers
+ * \param	bDeadKey It was a dead key
  * \author Kurt Skauen, Henrik Isaksson
  *****************************************************************************/
-void AppServer::SendKeyCode( int nKeyCode, int nQual )
-{
-	SendKeyCode( nKeyCode, nQual, NULL, NULL, false );
-}
-
 void AppServer::SendKeyCode( int nKeyCode, int nQual, const char* pzConvString, const char* pzRawString, bool bDeadKey )
 {
 	ResetEventTime();
@@ -449,21 +447,7 @@ void AppServer::SendKeyCode( int nKeyCode, int nQual, const char* pzConvString, 
 
 	if( !( ( nQual & QUAL_ALT ) && ( nQual & QUAL_CTRL ) && ( 0x1e == nKeyCode || 0x9e == nKeyCode ) ) )
 	{			// BACKSPACE
-		if( pzConvString != NULL && pzRawString != NULL )
-		{
-			/* Translated by the input server */
-			SrvWindow::SendKbdEvent( nKeyCode, nQual | ( bDeadKey ? QUAL_DEADKEY : 0 ), pzConvString, pzRawString );
-			return;
-		}
-
-		char zConvString[16];
-		char zRawString[16];
-		static int nDeadKeyState = 0;	// This variable keeps track of the last dead key hit (if any), otherwise NULL
-
-		convert_key_code( zConvString, nKeyCode & 0x7f, nQual, ( nKeyCode & 0x80 ) ? NULL : &nDeadKeyState );
-		convert_key_code( zRawString, nKeyCode & 0x7f, 0, NULL );
-
-		SrvWindow::SendKbdEvent( nKeyCode, nQual | ( nDeadKeyState ? QUAL_DEADKEY : 0 ), zConvString, zRawString );
+		SrvWindow::SendKbdEvent( nKeyCode, nQual | ( bDeadKey ? QUAL_DEADKEY : 0 ), pzConvString, pzRawString );
 	}
 }
 
@@ -1331,10 +1315,6 @@ int main( int argc, char **argv )
 	{
 		dbprintf( "Error: failed to open appserver configuration file: /system/config/appserver" );
 	}
-	dbprintf( "Start keyboard thread\n" );
-
-	InitKeyboard();
-
 	AppServer *pcDevice = new AppServer();
 
 	pcDevice->Run();

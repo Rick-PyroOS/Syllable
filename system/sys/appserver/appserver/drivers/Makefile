@@ -1,4 +1,4 @@
-SUBDIRS = input video decorators
+SUBDIRS = video decorators
 
 include $(ATHEOS_SRC)/recurse.rules
 

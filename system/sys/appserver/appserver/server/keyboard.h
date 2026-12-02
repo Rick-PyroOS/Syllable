@@ -17,26 +17,13 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
-#include <stdio.h>
-#include <appserver/keymap.h>
-#include <util/locker.h>
+#ifndef __F_APPSERVER_KEYBOARD_H__
+#define __F_APPSERVER_KEYBOARD_H__
 
-extern keymap g_sDefaultKeyMap;
-extern keymap* g_psKeymap;
-extern os::Gate g_cKeymapGate;
-
-keymap* load_keymap( FILE* hFile );
+#include <atheos/types.h>
 
 uint32	GetQualifiers();
-// Qualifiers as the input server tracks them (used when it does the key handling)
+// Qualifiers as the input server tracks them (each key event carries them)
 void	SetQualifierState( uint32 nQual );
-int		convert_key_code( char* pzDst, int nRawKey, int nQual, int *nDeadKeyState );
-void	HandleKeyboard( bool bKeyEvent, int nKeyCode );
-void	InitKeyboard( void );
-bool	SetKeymap( const std::string& cKeymapPath );
 
-
-
-
-
-
+#endif // __F_APPSERVER_KEYBOARD_H__

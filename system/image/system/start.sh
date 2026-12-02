@@ -50,8 +50,7 @@ fi
 if [ -z "$INIT_SERVICE" ]
 then
 	# Start the input server: it waits for the appserver, then feeds it keyboard
-	# and mouse events. It exits by itself when booted with
-	# appserver_input_drivers=true (the appserver then uses its own drivers).
+	# and mouse events (the appserver has no input drivers of its own).
 	if [ -x /system/servers/inputserver ]
 	then
 		/system/servers/inputserver > /dev/null 2>&1 &

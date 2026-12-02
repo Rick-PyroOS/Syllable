@@ -16,7 +16,7 @@ Status as of 2026-11-29 (feat/input-server, Syllable).
 2. Track the LED state per device in the driver, so that several USB keyboards each get the report. Today the driver has one global key buffer (`g_pKeybBuffer`, read through `/dev/input/usb_keyboard`) for all USB keyboards, so the LED state has to live in the per-device HID struct rather than next to it.
 3. Inputserver `devices/usbkeyboard/keyboard.cpp`: in `InitCheck()`, do the same per-bit LED setup as the PS/2 device (`devices/keyboard/keyboard.cpp`: LEDRST, then one ioctl per `m_nLockSetting` bit). In `SetLED()`, toggle on the lock key raw codes 0x3b (Caps), 0x22 (Num) and 0x0f (Scroll), as the PS/2 device does.
 4. Hot-plug: a USB keyboard plugged in after boot should get the current locks, not `InitialLocks`. Either the kernel driver sends its current LED state when a keyboard attaches, or the input server needs a getter for `g_nLock` (only `os::SetInitialLocks()` exists now).
-5. Optional: make the appserver USB keyboard driver match, for `appserver_input_drivers=true`.
+5. ~~Optional: make the appserver USB keyboard driver match, for `appserver_input_drivers=true`.~~ Not needed: the appserver's input drivers were removed on 2026-12-01.
 
 ## Test
 QEMU with `-device usb-kbd`, American keymap (`InitialLocks = NumLock`). QEMU doesn't show the guest's keyboard LEDs, so either log the SET_REPORT byte from `hid.c` with `printk`, or pass a real USB keyboard through to the guest. The NumLock LED (or the logged byte, 0x01) should be on at boot. Pressing NumLock should turn the LED off and the keypad should give arrows. Caps and Scroll should toggle their LEDs.

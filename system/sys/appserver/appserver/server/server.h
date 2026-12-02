@@ -87,8 +87,7 @@ public:
     static int32 			CloseWindows( void* pData );
     DisplayDriver*			GetDisplayDriver( int nIndex )	{ return( m_pcDispDriver ); }
 
-    void					SendKeyCode( int nKeyCode, int nQualifiers );
-    // Key already translated by the input server (keymap, dead keys, repeat)
+    // A key from the input server, already translated (keymap, dead keys, repeat)
     void					SendKeyCode( int nKeyCode, int nQualifiers, const char* pzConvString, const char* pzRawString, bool bDeadKey );
 
     FontNode*				GetWindowTitleFont() const { return( m_pcWindowTitleFont ); }
