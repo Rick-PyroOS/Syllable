@@ -18,7 +18,9 @@ foreach(tool gcc g++ strip)
     set(flags "-L${_lib} -L${SYLLABLE_STAGING}/lib ")
   endif()
   if(tool STREQUAL "g++")                # see CXX below
-    string(PREPEND flags "-Wno-narrowing ")
+    string(PREPEND flags "-Wno-narrowing -Werror=return-type -fno-strict-aliasing ")
+  elseif(tool STREQUAL "gcc")
+    string(PREPEND flags "-fno-strict-aliasing ")
   endif()
   file(WRITE ${_bin}/${tool} "#!/bin/sh\nexec ${real} ${flags}\"$@\"\n")
   file(CHMOD ${_bin}/${tool} PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
@@ -26,11 +28,18 @@ endforeach()
 
 set(_env ${CMAKE_COMMAND} -E env --unset=TARGET
   PATH=${_bin}:${SYLLABLE_HOST_DIR}/bin:${SYLLABLE_TOOL_PATH}:${_cross_bin}:$ENV{PATH}
-  "CC=${_cross}-gcc -L${_lib} -L${SYLLABLE_STAGING}/lib"
+  # -fno-strict-aliasing: 2008 WebKit type-puns all over (e.g. QualifiedName's
+  # hashComponents reads a struct of pointers as uint16_t).  GCC 9 drops the
+  # stores it thinks nothing reads, so QNameHash::hash hashed uninitialised
+  # stack, the name table lost entries on rehash, and Webster crashed in
+  # HTMLNames::init.  WebKit's own ports built with this flag for years.
+  "CC=${_cross}-gcc -fno-strict-aliasing -L${_lib} -L${SYLLABLE_STAGING}/lib"
   # -Wno-narrowing: 2008 WebKit narrows constants in braced initializers all
   # over (tables of UChar32, ints...), which C++11 and later (GCC 9.5's
   # default gnu++14) make an error.  The values are the intended bit patterns.
-  "CXX=${_cross}-g++ -Wno-narrowing -L${_lib} -L${SYLLABLE_STAGING}/lib"
+  # -Werror=return-type: see cmake/Syllable.cmake (a missing return makes
+  # GCC 8+ run on into the next function)
+  "CXX=${_cross}-g++ -Wno-narrowing -Werror=return-type -fno-strict-aliasing -L${_lib} -L${SYLLABLE_STAGING}/lib"
   CPLUS_INCLUDE_PATH=${SYLLABLE_HEADERS}:${SYLLABLE_STAGING}/include:${SYLLABLE_STAGING}/include/libxml2
   C_INCLUDE_PATH=${SYLLABLE_HEADERS}:${SYLLABLE_STAGING}/include:${SYLLABLE_STAGING}/include/libxml2
   "CFLAGS=-include stddef.h")    # gperf 3.1's tables use size_t (Webster had gperf 3.0)
