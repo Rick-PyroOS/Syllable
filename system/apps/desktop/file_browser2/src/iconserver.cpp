@@ -196,6 +196,7 @@ Image* IconServer :: GetRootIcon( const os::String path, enum eSize size )
 				return _m->GetDriveIcon( path, NULL );
 		}
 	}
+	return( NULL );
 }
 
 Image* IconServer :: GetIcon( const os::String path, enum eSize size )

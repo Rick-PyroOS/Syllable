@@ -525,6 +525,7 @@ int32 PS2MouseDriver::EventLoopEntry( void *pData )
 
 status_t PS2MouseDriver::Control( const char *zName, uint32 nCommand, Message *pcMessage, void *pCookie )
 {
+	return EOK;
 }//----------------------------------------------------------------------------
 // NAME:
 // DESC:

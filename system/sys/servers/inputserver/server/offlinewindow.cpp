@@ -91,5 +91,6 @@ status_t OfflineWindow::HandleInputEventMessage( Message *pcMessage, MessageList
 		
 		nOffset = nNextOffset;
 	}
+	return EOK;
 }
 

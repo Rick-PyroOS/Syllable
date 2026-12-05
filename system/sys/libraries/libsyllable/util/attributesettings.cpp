@@ -303,6 +303,7 @@ AttributeSettings::Private& AttributeSettings::Private::operator=( const Attribu
 	m_pcPath = new String(cSource.GetPath());
 	m_pcSettings = new AttrContainer();
 	
+	return *this;
 }
 
 String AttributeSettings::Private::GetPath() const
@@ -574,6 +575,7 @@ AttributeSettings& AttributeSettings::operator=( const AttributeSettings& cSourc
 	CALLED();
 	
 	m = cSource.m;	
+	return *this;
 }
 
 String AttributeSettings::GetPath() const

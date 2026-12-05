@@ -113,6 +113,16 @@ if(CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL 4.3)
   add_compile_options($<$<COMPILE_LANGUAGE:C>:-fgnu89-inline>)
 endif()
 
+# A C++ function returning a value that falls off its end without a return is
+# undefined behaviour, and GCC 8+ acts on it: it emits no ret at all, so the
+# function runs on into whatever code follows (this crashed Webster at
+# startup in BookmarksMenu::SetTargetForItems).  GCC 4.1.2 just returned
+# garbage in %eax, so the old tree has many of these.  Make them errors so
+# none can slip through.
+if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 8)
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Werror=return-type>)
+endif()
+
 # Settings shared by every kind of target (A_* from the caller's parse)
 macro(_syllable_common name)
   target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${A_INCLUDES})

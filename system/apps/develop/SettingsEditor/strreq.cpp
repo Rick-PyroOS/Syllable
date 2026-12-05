@@ -81,6 +81,7 @@ void StringRequester::HandleMessage( Message* pcMessage )
   
 int  StringRequester::Go()
 {
+	return 0;
 }
 
 void StringRequester::Go( Invoker* pcInvoker )

@@ -147,6 +147,7 @@ bool EventHandler::passMouseReleaseEventToSubframe(MouseEventWithHitTestResults&
 bool EventHandler::passMousePressEventToScrollbar(MouseEventWithHitTestResults& event, PlatformScrollbar* scrollbar)
 {
     //return scrollbar->handleMousePressEvent(event.event());
+    return false;
 }
 
 }

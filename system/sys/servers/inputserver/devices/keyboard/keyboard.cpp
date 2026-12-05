@@ -204,6 +204,7 @@ int32 KeyboardDriver::EventLoopEntry( void* pData )
 
 status_t KeyboardDriver::Control( const char *zName, uint32 nCommand, Message *pcMessage, void *pCookie )
 {
+	return EOK;
 }
 
 //----------------------------------------------------------------------------

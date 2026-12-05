@@ -189,6 +189,7 @@ int32 USBKeyboardDriver::EventLoopEntry( void* pData )
 
 status_t USBKeyboardDriver::Control( const char *zName, uint32 nCommand, Message *pcMessage, void *pCookie )
 {
+	return EOK;
 }
 
 //----------------------------------------------------------------------------

@@ -234,6 +234,7 @@ int32 SerMouseDriver::EventLoopEntry( void* pData )
 
 status_t SerMouseDriver::Control( const char *zName, uint32 nCommand, Message *pcMessage, void *pCookie )
 {
+	return EOK;
 }
 
 //----------------------------------------------------------------------------

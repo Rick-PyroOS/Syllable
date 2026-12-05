@@ -148,6 +148,7 @@ const Locale& Locale::operator=( const Locale& cLocale )
 	m->Clear();
 	m->Init();
 	SetName( cLocale.GetName() );
+	return *this;
 }
 
 Locale::~Locale()

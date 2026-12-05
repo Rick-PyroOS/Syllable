@@ -258,6 +258,7 @@ int32 USBMouseDriver::EventLoopEntry( void* pData )
 
 status_t USBMouseDriver::Control( const char *zName, uint32 nCommand, Message *pcMessage, void *pCookie )
 {
+	return EOK;
 }
 
 //----------------------------------------------------------------------------

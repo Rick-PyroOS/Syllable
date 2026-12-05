@@ -1914,6 +1914,7 @@ void XPDFCore::setCursor(Cursor cursor) {
 GBool XPDFCore::doQuestionDialog(char *title, GString *msg) {
   printf( "NOT IMPLEMENTED: XPDFCore::doQuestionDialog()\n" );
   //return doDialog(XmDIALOG_QUESTION, gTrue, title, msg);
+  return gFalse;
 }
 
 void XPDFCore::doInfoDialog(char *title, GString *msg) {
@@ -1989,6 +1990,8 @@ GBool XPDFCore::doDialog(int type, GBool hasCancel,
   XtDestroyWidget(dialog);
 
   return dialogDone > 0;
+#else
+  return gFalse;
 #endif
 }
 #ifndef __SYLLABLE__

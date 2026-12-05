@@ -547,6 +547,7 @@ os::MediaInput* HDAAudioDriver::GetInput( uint32 nIndex )
 	if( !m_bRecord )
 		return( NULL );
 //	return( new HDAAudioInputStream( this, m_zDevice ) );
+	return( NULL );
 }
 #if 0
 /** Load mixer settings.
