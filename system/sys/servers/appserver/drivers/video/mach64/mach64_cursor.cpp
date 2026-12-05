@@ -1,3 +1,5 @@
+#include <string.h>
+#include <stdlib.h>
 #include "mach64.h"
 
 

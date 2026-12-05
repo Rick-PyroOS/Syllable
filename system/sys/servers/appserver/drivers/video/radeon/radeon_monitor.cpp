@@ -22,6 +22,7 @@
  *  see radeon.cpp
  */
 
+#include <string.h>
 #include "radeon.h"
 
 char* ATIRadeon::GetMonName(int type)

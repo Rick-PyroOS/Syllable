@@ -51,6 +51,7 @@
 // INCLUDES
 //
 ////////////////////////////////////////////////////////////////////////////////
+#include <string.h>
 #include <stdio.h>
 #include <atheos/kdebug.h>
 #include <util/circularbuffer.h>

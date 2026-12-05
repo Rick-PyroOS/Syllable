@@ -22,6 +22,7 @@
  *  see radeon.cpp
  */
 
+#include <stdio.h>
 #include "radeon.h"
 
 #define RADEON_I386_ROM_ADDRESS 0x000c0000

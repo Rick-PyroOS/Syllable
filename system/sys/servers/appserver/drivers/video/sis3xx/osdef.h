@@ -53,6 +53,7 @@
 
 #ifndef _SIS_OSDEF_H_
 #define _SIS_OSDEF_H_
+#include <string.h>
 
 /* The choices are: */
 //#undef  SIS_LINUX_KERNEL		/* Linux kernel framebuffer */

@@ -2,6 +2,7 @@
 
 
 
+#include <string.h>
 #include <syllable/types.h>
 #include <syllable/kernel.h>
 #include <syllable/time.h>

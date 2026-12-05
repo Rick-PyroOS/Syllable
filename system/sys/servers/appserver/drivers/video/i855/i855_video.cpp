@@ -48,6 +48,7 @@ THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define IMAGE_MAX_HEIGHT	1080
 #define Y_BUF_SIZE		(IMAGE_MAX_WIDTH * IMAGE_MAX_HEIGHT)
 
+#include <string.h>
 #include <gui/bitmap.h>
 #include "i855.h"
 

@@ -19,6 +19,10 @@
  */
 
 
+#include <limits.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include <gui/layoutview.h>
 #include <gui/separator.h>
 #include <atheos/kernel.h>

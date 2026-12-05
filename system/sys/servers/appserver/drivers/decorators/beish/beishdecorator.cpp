@@ -21,6 +21,8 @@
  *  BeIsh 0.2
  */
 
+#include <algorithm>
+#include <string.h>
 #include "beishdecorator.h"
 #include "gradient.h"
 

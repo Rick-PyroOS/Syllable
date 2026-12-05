@@ -20,6 +20,7 @@
  *  and is Copywrite (C) 2001 James Marr
  */
 
+#include <algorithm>
 #include "drowdecorator.h"
 #include <layer.h>
 

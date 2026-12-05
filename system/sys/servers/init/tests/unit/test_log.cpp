@@ -4,6 +4,7 @@
  *  file names, --since, sizes, rotation, the replay's duplicate check and
  *  which kernel log lines are init's.
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 #include <sys/stat.h>

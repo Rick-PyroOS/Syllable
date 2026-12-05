@@ -97,6 +97,7 @@
  * (for copyright notices see above)
  */
 
+#include <string.h>
 #include "radeon.h"
 
 #define CHIP_DEF(id, family, flags)					\

@@ -1359,8 +1359,15 @@ static inline void blit_convert_alpha( SrvBitmap * pcDst, SrvBitmap * pcSrc, con
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-extern uint8 g_pCopyRowCode[16384] __attribute__ ((alias ("g_nCopyRow")));
-static uint8 g_nCopyRow[16834];
+// The generated row-copy code: written through g_nCopyRow, called from inline
+// asm by its plain symbol name ("call g_pCopyRowCode").  This used to be
+// "g_pCopyRowCode __attribute__((alias(\"g_nCopyRow\")))" with a static
+// g_nCopyRow, but newer GCC mangles internal-linkage variables in C++
+// (_ZL10g_nCopyRow), so GCC 9.5 rejects the alias as "aliased to undefined
+// symbol".  So the buffer itself has C linkage and the plain name, and
+// g_nCopyRow points at it.
+extern "C" { uint8 g_pCopyRowCode[16834]; }
+static uint8* const g_nCopyRow = g_pCopyRowCode;
 Locker g_cCopyRowLock( "copy_row_lock" );
 
 static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, const IRect & cSrcRect, const IRect & cDstRect )

@@ -20,6 +20,8 @@
  */
 
 
+#include <string.h>
+#include <stdio.h>
 #include "mach64.h"
 #include <gui/bitmap.h>
 #include <atheos/kdebug.h>
