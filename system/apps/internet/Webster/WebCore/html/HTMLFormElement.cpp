@@ -23,6 +23,9 @@
  */
 
 #include "config.h"
+#include <time.h>
+#include <string.h>
+#include <stdlib.h>
 #include "HTMLFormElement.h"
 
 #include "Base64.h"

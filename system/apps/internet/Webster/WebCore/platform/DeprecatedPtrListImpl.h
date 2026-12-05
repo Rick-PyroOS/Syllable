@@ -25,6 +25,7 @@
 
 #ifndef DeprecatedPtrListImpl_h
 #define DeprecatedPtrListImpl_h
+#include <stdio.h>
 
 namespace WebCore {
 

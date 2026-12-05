@@ -21,6 +21,7 @@
 
 #ifndef WTF_HashSet_h
 #define WTF_HashSet_h
+#include <stdio.h>
 
 #include "HashTable.h"
 

@@ -19,6 +19,7 @@
  */
 
 #include "config.h"
+#include <limits.h>
 #include "CSSPrimitiveValue.h"
 
 #include "CSSHelper.h"

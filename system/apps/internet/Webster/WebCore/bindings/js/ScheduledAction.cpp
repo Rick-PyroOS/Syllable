@@ -21,6 +21,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "ScheduledAction.h"
 
 #include "CString.h"

@@ -25,6 +25,7 @@
 
 #ifndef XPathNodeSet_h
 #define XPathNodeSet_h
+#include <algorithm>
 
 #if ENABLE(XPATH)
 

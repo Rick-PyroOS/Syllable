@@ -28,6 +28,7 @@
 
 #ifndef InspectorController_h
 #define InspectorController_h
+#include <unistd.h>
 
 #include "Chrome.h"
 #include <JavaScriptCore/JSContextRef.h>

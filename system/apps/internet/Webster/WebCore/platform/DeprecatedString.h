@@ -25,6 +25,7 @@
 
 #ifndef DeprecatedString_h
 #define DeprecatedString_h
+#include <stdio.h>
 
 #include "DeprecatedCString.h"
 #include <wtf/ASCIICType.h>

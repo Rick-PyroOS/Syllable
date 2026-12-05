@@ -25,6 +25,7 @@
  */
 
 #include "config.h"
+#include <stdlib.h>
 #include "Assertions.h"
 
 #include <stdio.h>

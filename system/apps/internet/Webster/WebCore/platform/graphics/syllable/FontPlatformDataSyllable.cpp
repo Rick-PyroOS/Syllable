@@ -29,6 +29,7 @@
  */
 
 #include "config.h"
+#include <string.h>
 #include "FontPlatformData.h"
 
 #include "DeprecatedString.h"

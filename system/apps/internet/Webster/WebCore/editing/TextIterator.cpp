@@ -25,6 +25,10 @@
  */
 
 #include "config.h"
+#include <algorithm>
+#include <limits.h>
+#include <string.h>
+#include <stdlib.h>
 #include "TextIterator.h"
 
 #include "CharacterNames.h"

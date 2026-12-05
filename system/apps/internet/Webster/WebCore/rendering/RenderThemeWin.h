@@ -22,6 +22,7 @@
 
 #ifndef RenderThemeWin_h
 #define RenderThemeWin_h
+#include <unistd.h>
 
 #include "RenderTheme.h"
 

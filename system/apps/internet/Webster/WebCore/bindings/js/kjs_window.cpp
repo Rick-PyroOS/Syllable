@@ -21,6 +21,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "kjs_window.h"
 
 #include "Base64.h"

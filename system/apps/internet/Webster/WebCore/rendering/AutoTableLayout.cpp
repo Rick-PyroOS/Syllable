@@ -20,6 +20,8 @@
  */
 
 #include "config.h"
+#include <limits.h>
+#include <string.h>
 #include "AutoTableLayout.h"
 
 #include "RenderTable.h"

@@ -27,6 +27,7 @@
  */
 
 #include "config.h"
+#include <string.h>
 #include "GlyphPageTreeNode.h"
 
 #include "CharacterNames.h"

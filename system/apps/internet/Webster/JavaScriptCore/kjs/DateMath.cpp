@@ -40,6 +40,9 @@
  */
 
 #include "config.h"
+#include <time.h>
+#include <algorithm>
+#include <string.h>
 #include "DateMath.h"
 
 #include <math.h>

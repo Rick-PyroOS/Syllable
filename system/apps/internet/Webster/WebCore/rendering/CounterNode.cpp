@@ -22,6 +22,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "CounterNode.h"
 
 #include "RenderObject.h"

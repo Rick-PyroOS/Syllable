@@ -21,6 +21,10 @@
 // Original version of this file can currently be found at: http://mxr.mozilla.org/mozilla1.8/source/netwerk/streamconv/converters/ParseFTPList.cpp
 
 #include "config.h"
+#include <time.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #if ENABLE(FTPDIR)
 #include "FTPDirectoryParser.h"
 

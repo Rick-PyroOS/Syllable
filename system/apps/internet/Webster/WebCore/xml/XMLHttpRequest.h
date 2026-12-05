@@ -21,6 +21,7 @@
 
 #ifndef XMLHttpRequest_h
 #define XMLHttpRequest_h
+#include <stdlib.h>
 
 #include "EventTarget.h"
 #include "HTTPHeaderMap.h"

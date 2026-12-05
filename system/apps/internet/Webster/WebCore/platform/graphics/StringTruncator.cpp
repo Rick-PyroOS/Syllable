@@ -27,6 +27,7 @@
  */
 
 #include "config.h"
+#include <string.h>
 #include "StringTruncator.h"
 
 #include "CharacterNames.h"

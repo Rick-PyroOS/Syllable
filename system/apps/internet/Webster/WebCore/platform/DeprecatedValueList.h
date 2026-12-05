@@ -25,6 +25,7 @@
 
 #ifndef DeprecatedValueList_h
 #define DeprecatedValueList_h
+#include <stdio.h>
 
 #include "DeprecatedValueListImpl.h"
 

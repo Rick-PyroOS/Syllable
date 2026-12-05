@@ -25,6 +25,7 @@
 
 #ifndef PageCache_h
 #define PageCache_h
+#include <stdio.h>
 
 #include "HistoryItem.h"
 #include "Timer.h"

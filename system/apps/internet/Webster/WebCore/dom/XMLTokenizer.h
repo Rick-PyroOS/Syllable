@@ -25,6 +25,7 @@
 
 #ifndef XMLTokenizer_h
 #define XMLTokenizer_h
+#include <unistd.h>
 
 #include "CachedResourceClient.h"
 #include "SegmentedString.h"

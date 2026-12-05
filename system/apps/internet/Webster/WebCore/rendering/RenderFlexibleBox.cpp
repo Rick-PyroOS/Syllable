@@ -23,6 +23,7 @@
  */
 
 #include "config.h"
+#include <limits.h>
 #include "RenderFlexibleBox.h"
 
 #include "CharacterNames.h"

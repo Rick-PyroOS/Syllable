@@ -23,6 +23,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "RenderObject.h"
 
 #include "AXObjectCache.h"

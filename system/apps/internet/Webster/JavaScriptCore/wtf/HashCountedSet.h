@@ -22,6 +22,7 @@
 
 #ifndef WTF_HashCountedSet_h
 #define WTF_HashCountedSet_h
+#include <stdio.h>
 
 #include "Assertions.h"
 #include "HashMap.h"

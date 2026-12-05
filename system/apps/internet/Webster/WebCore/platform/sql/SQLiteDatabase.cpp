@@ -25,6 +25,7 @@
  */
 
 #include "config.h"
+#include <unistd.h>
 #include "SQLiteDatabase.h"
 
 #include "Logging.h"

@@ -42,6 +42,8 @@
  */
 
 #include "config.h"
+#include <algorithm>
+#include <limits.h>
 #include "RenderLayer.h"
 
 #include "CSSPropertyNames.h"

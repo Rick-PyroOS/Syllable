@@ -19,6 +19,7 @@
  */
 
 #include "config.h"
+#include <string.h>
 
 #ifdef AVOID_STATIC_CONSTRUCTORS
 #define ATOMICSTRING_HIDE_GLOBALS 1

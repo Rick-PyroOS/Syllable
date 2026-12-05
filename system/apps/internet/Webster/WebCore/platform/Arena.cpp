@@ -44,6 +44,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "Arena.h"
 
 #include <algorithm>

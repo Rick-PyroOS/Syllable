@@ -20,6 +20,7 @@
  */
 
 #include "config.h"
+#include <string.h>
 #include "string_object.h"
 #include "string_object.lut.h"
 

@@ -25,6 +25,7 @@
 
 #ifndef SVGRenderTreeAsText_h
 #define SVGRenderTreeAsText_h
+#include <unistd.h>
 
 #if ENABLE(SVG)
 

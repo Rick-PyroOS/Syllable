@@ -30,6 +30,9 @@ namespace WTF {
     enum PlacementNewAdoptType { PlacementNewAdopt };
 
     template <typename T> class PassRefPtr;
+    // Declared before RefPtr::release() uses it: GCC 4.3+ no longer finds a
+    // function declared only after the template (two-phase lookup).
+    template <typename T> PassRefPtr<T> adoptRef(T*);
 
     template <typename T> class RefPtr {
     public:

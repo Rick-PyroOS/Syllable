@@ -371,7 +371,7 @@ void RootInlineBox::setLineBreakInfo(RenderObject* obj, unsigned breakPos, const
 EllipsisBox* RootInlineBox::ellipsisBox() const
 {
     if (!m_hasEllipsisBox)
-        return false;
+        return 0;   // was "return false": not a null pointer constant since C++11
     return gEllipsisBoxMap->get(this);
 }
 

@@ -39,6 +39,7 @@
 
 #ifndef Arena_h
 #define Arena_h
+#include <string.h>
 
 #define ARENA_ALIGN_MASK 3
 

@@ -21,6 +21,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "HTMLElement.h"
 
 #include "CSSPropertyNames.h"

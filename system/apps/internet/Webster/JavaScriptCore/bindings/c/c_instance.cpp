@@ -24,6 +24,8 @@
  */
 
 #include "config.h"
+#include <stdlib.h>
+#include <stdio.h>
 
 #if !PLATFORM(DARWIN) || !defined(__LP64__)
 

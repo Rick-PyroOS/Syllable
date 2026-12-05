@@ -24,6 +24,7 @@
  */
 
 #include "config.h"
+#include <string.h>
 #include "Color.h"
 
 #include "DeprecatedString.h"

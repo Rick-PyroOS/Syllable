@@ -24,6 +24,7 @@
 
 #ifndef InlineTextBox_h
 #define InlineTextBox_h
+#include <limits.h>
 
 #include "DocumentMarker.h"
 #include "InlineRunBox.h"

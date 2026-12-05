@@ -22,6 +22,7 @@
 */
 
 #include "config.h"
+#include <time.h>
 #include "CachedResource.h"
 
 #include "Cache.h"

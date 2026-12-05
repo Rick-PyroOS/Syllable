@@ -23,6 +23,7 @@
 
 #ifndef HTMLOptionsCollection_h
 #define HTMLOptionsCollection_h
+#include <stdio.h>
 
 #include "HTMLCollection.h"
 

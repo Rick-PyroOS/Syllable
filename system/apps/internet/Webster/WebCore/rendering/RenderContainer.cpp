@@ -24,6 +24,7 @@
  */
 
 #include "config.h"
+#include <limits.h>
 #include "RenderContainer.h"
 
 #include "AXObjectCache.h"

@@ -18,6 +18,7 @@
  */
 
 #include "config.h"
+#include <limits.h>
 #include "JSHTMLOptionsCollection.h"
 
 #include "ExceptionCode.h"

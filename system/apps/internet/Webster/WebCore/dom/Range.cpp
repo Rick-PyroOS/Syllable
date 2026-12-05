@@ -22,6 +22,9 @@
  */
 
 #include "config.h"
+#include <limits.h>
+#include <string.h>
+#include <stdio.h>
 #include "Range.h"
 
 #include "Document.h"

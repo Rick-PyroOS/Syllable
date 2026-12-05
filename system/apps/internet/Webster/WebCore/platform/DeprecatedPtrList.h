@@ -25,6 +25,7 @@
 
 #ifndef DeprecatedPtrList_h
 #define DeprecatedPtrList_h
+#include <stdio.h>
 
 #include "DeprecatedPtrListImpl.h"
 

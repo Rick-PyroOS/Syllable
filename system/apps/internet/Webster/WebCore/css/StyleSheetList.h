@@ -20,6 +20,7 @@
 
 #ifndef StyleSheetList_h
 #define StyleSheetList_h
+#include <stdio.h>
 
 #include <wtf/RefCounted.h>
 #include "DeprecatedPtrList.h"

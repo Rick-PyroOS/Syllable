@@ -25,6 +25,7 @@
 
 #ifndef DataRef_h
 #define DataRef_h
+#include <unistd.h>
 
 namespace WebCore {
 

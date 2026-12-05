@@ -26,6 +26,7 @@
 
 #ifndef SQLDatabase_h
 #define SQLDatabase_h
+#include <unistd.h>
 
 #include "PlatformString.h"
 #include "Threading.h"

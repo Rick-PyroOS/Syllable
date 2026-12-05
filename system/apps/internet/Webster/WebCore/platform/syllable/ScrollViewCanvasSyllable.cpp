@@ -30,6 +30,7 @@
  */
 
 #include "config.h"
+#include <algorithm>
 
 #include "ScrollViewCanvasSyllable.h"
 

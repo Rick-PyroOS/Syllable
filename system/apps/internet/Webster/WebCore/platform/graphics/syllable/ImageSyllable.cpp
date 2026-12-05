@@ -28,6 +28,7 @@
  */
 
 #include "config.h"
+#include <algorithm>
 #include "Image.h"
 
 #include "BitmapImage.h"

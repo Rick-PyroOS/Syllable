@@ -24,6 +24,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "DeprecatedPtrListImpl.h"
 
 #include <cstddef>

@@ -35,6 +35,8 @@
  * version of this file under any of the LGPL, the MPL or the GPL.
  */
 
+#include <string.h>
+#include <unistd.h>
 #include "PNGImageDecoder.h"
 #include "png.h"
 #include "assert.h"

@@ -25,6 +25,8 @@
  */
 
 #include "config.h"
+#include <algorithm>
+#include <string.h>
 #include "JSStringRef.h"
 
 #include <wtf/Platform.h>

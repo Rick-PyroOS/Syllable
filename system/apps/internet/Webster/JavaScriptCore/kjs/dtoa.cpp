@@ -169,6 +169,7 @@
  */
 
 #include "config.h"
+#include <limits.h>
 #include "dtoa.h"
 
 #if COMPILER(MSVC)

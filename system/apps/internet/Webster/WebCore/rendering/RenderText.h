@@ -22,6 +22,7 @@
 
 #ifndef RenderText_h
 #define RenderText_h
+#include <limits.h>
 
 #include "RenderObject.h"
 

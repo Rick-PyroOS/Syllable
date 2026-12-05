@@ -23,6 +23,8 @@
  */
 #ifndef TextDocument_h
 #define TextDocument_h
+#include <algorithm>
+#include <unistd.h>
 
 #include "HTMLDocument.h"
 #include "Tokenizer.h"

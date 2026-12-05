@@ -22,6 +22,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "lexer.h"
 
 #include "dtoa.h"

@@ -21,6 +21,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "nodes.h"
 
 #include <wtf/MathExtras.h>

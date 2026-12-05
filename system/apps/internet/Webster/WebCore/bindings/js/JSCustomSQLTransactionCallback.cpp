@@ -27,6 +27,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "JSCustomSQLTransactionCallback.h"
 
 #include "CString.h"

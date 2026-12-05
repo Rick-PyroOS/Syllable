@@ -26,6 +26,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "KeyboardCodes.h"
 #include "PlatformKeyboardEvent.h"
 #include "NotImplemented.h"

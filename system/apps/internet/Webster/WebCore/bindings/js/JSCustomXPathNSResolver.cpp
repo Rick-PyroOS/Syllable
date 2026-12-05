@@ -24,6 +24,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "JSCustomXPathNSResolver.h"
 
 #if ENABLE(XPATH)

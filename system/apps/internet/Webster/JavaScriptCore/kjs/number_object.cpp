@@ -20,6 +20,7 @@
  */
 
 #include "config.h"
+#include <string.h>
 #include "number_object.h"
 #include "number_object.lut.h"
 

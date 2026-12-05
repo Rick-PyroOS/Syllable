@@ -21,6 +21,8 @@
 
 #ifndef WTF_Vector_h
 #define WTF_Vector_h
+#include <algorithm>
+#include <stdio.h>
 
 #include "Assertions.h"
 #include "FastMalloc.h"

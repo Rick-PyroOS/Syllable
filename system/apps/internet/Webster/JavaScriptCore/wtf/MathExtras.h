@@ -25,6 +25,7 @@
 
 #ifndef WTF_MathExtras_h
 #define WTF_MathExtras_h
+#include <limits.h>
 
 #include <math.h>
 #include <stdlib.h>

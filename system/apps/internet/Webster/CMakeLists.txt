@@ -17,6 +17,9 @@ foreach(tool gcc g++ strip)
   if(NOT tool STREQUAL "strip")         # the libraries' directories, as in CC/CXX
     set(flags "-L${_lib} -L${SYLLABLE_STAGING}/lib ")
   endif()
+  if(tool STREQUAL "g++")                # see CXX below
+    string(PREPEND flags "-Wno-narrowing ")
+  endif()
   file(WRITE ${_bin}/${tool} "#!/bin/sh\nexec ${real} ${flags}\"$@\"\n")
   file(CHMOD ${_bin}/${tool} PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 endforeach()
@@ -24,7 +27,10 @@ endforeach()
 set(_env ${CMAKE_COMMAND} -E env --unset=TARGET
   PATH=${_bin}:${SYLLABLE_HOST_DIR}/bin:${SYLLABLE_TOOL_PATH}:${_cross_bin}:$ENV{PATH}
   "CC=${_cross}-gcc -L${_lib} -L${SYLLABLE_STAGING}/lib"
-  "CXX=${_cross}-g++ -L${_lib} -L${SYLLABLE_STAGING}/lib"
+  # -Wno-narrowing: 2008 WebKit narrows constants in braced initializers all
+  # over (tables of UChar32, ints...), which C++11 and later (GCC 9.5's
+  # default gnu++14) make an error.  The values are the intended bit patterns.
+  "CXX=${_cross}-g++ -Wno-narrowing -L${_lib} -L${SYLLABLE_STAGING}/lib"
   CPLUS_INCLUDE_PATH=${SYLLABLE_HEADERS}:${SYLLABLE_STAGING}/include:${SYLLABLE_STAGING}/include/libxml2
   C_INCLUDE_PATH=${SYLLABLE_HEADERS}:${SYLLABLE_STAGING}/include:${SYLLABLE_STAGING}/include/libxml2
   "CFLAGS=-include stddef.h")    # gperf 3.1's tables use size_t (Webster had gperf 3.0)
@@ -48,12 +54,14 @@ ExternalProject_Add(webster
   # Generated sources first, in their own make runs: generated in the same run,
   # make has already chosen its built-in yacc rule (grammar.y -> grammar.c, as
   # C) before bison writes the .cpp.  -r: only Webster's own rules.
+  # -k: keep compiling past a failed file, so one build reports all of a
+  # library's errors (the step still fails at the end)
   BUILD_COMMAND ${_env} make -r -C JavaScriptCore -f Makefile.syllable gensources
-        COMMAND ${_env} make -r -j${SYLLABLE_JOBS} -C JavaScriptCore -f Makefile.syllable
+        COMMAND ${_env} make -r -k -j${SYLLABLE_JOBS} -C JavaScriptCore -f Makefile.syllable
         COMMAND ${_env} make -r -C WebCore -f Makefile.syllable gensources
-        COMMAND ${_env} make -r -j${SYLLABLE_JOBS} -C WebCore -f Makefile.syllable
-        COMMAND ${_env} make -r -j${SYLLABLE_JOBS} -C WebView
-        COMMAND ${_env} make -r -j${SYLLABLE_JOBS} -C ABrowse_NG
+        COMMAND ${_env} make -r -k -j${SYLLABLE_JOBS} -C WebCore -f Makefile.syllable
+        COMMAND ${_env} make -r -k -j${SYLLABLE_JOBS} -C WebView
+        COMMAND ${_env} make -r -k -j${SYLLABLE_JOBS} -C ABrowse_NG
   INSTALL_COMMAND ""
   BUILD_BYPRODUCTS ${_web}/ABrowse_NG/Webster
   LOG_BUILD ON LOG_OUTPUT_ON_FAILURE ON)

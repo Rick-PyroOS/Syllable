@@ -20,6 +20,7 @@
  */
 
 #include "config.h"
+#include <limits.h>
 #include "bidi.h"
 
 #include "CharacterNames.h"

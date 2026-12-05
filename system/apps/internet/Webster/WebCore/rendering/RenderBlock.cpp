@@ -21,6 +21,7 @@
  */
 
 #include "config.h"
+#include <limits.h>
 #include "RenderBlock.h"
 
 #include "Document.h"

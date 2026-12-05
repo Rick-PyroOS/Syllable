@@ -74,6 +74,7 @@
 //   goes from about 1100 ns to about 300 ns.
 
 #include "config.h"
+#include <unistd.h>
 #include "FastMalloc.h"
 
 #include "Assertions.h"

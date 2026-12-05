@@ -25,6 +25,7 @@
 
 #ifndef WTF_StringExtras_h
 #define WTF_StringExtras_h
+#include <string.h>
 
 #include <stdio.h>
 #include <stdarg.h>
