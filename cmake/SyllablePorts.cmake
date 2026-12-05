@@ -22,6 +22,10 @@
 #       in its source.
 #       STYLE icu: ICU (source/configure), cross-built with a host ICU built
 #       first in the same tree (ICU needs its own tools at build time).
+#       STYLE meson: a Meson project (cairo 1.18...), cross-built with the
+#       tree's own Meson (meson_host) and a cross file for i586-pc-syllable
+#       (${CMAKE_BINARY_DIR}/meson-cross.ini); CONFIGURE is Meson options
+#       (-Dxlib=disabled...).  SHARED and DEST sysroot set default_library.
 #       DEST sysroot: a static, build-time-only library (the release's "stage"
 #       packages, e.g. FreeType): installed into the staging sysroot that later
 #       components compile against (SYLLABLE_STAGING), not onto the boot volume.
@@ -67,6 +71,60 @@ ExternalProject_Add(pkgconfig_host
   BUILD_BYPRODUCTS ${SYLLABLE_HOST_PKG_CONFIG}
   LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON LOG_OUTPUT_ON_FAILURE ON)
 
+# Meson for the build host, which the STYLE meson ports (cairo 1.18, GLib,
+# Pango...) are built with: pure Python, run from its source (the build image
+# has Python 3, no Meson).  Ninja is the build image's.  1.11: fontconfig 2.18
+# needs it; 1.12 and later need Python 3.10, and the build image has 3.8.
+set(SYLLABLE_MESON_VERSION 1.11.1)
+set(SYLLABLE_MESON_SHA256 6788ae299979643f8d841bcaf64352558436cae45a0355148a3aeeccf7913866)
+set(SYLLABLE_HOST_MESON ${CMAKE_BINARY_DIR}/host-meson/meson.py)
+ExternalProject_Add(meson_host
+  PREFIX ${CMAKE_BINARY_DIR}/ports/meson_host
+  URL https://github.com/mesonbuild/meson/releases/download/${SYLLABLE_MESON_VERSION}/meson-${SYLLABLE_MESON_VERSION}.tar.gz
+  URL_HASH SHA256=${SYLLABLE_MESON_SHA256}
+  DOWNLOAD_DIR ${CMAKE_BINARY_DIR}/downloads
+  DOWNLOAD_EXTRACT_TIMESTAMP ON
+  SOURCE_DIR ${CMAKE_BINARY_DIR}/host-meson
+  CONFIGURE_COMMAND "" BUILD_COMMAND "" INSTALL_COMMAND ""
+  BUILD_BYPRODUCTS ${SYLLABLE_HOST_MESON})
+
+# The cross file the STYLE meson ports use: GCC 9.5.0 (Meson projects want
+# C99/C11; 4.1.2 is too old for them), the staging sysroot's headers,
+# libraries and pkg-config files
+set(SYLLABLE_MESON_CROSS ${CMAKE_BINARY_DIR}/meson-cross.ini)
+file(WRITE ${SYLLABLE_MESON_CROSS} "# Written by cmake/SyllablePorts.cmake
+[binaries]
+c = '${SYLLABLE_TOOLCHAIN_ROOT}/bin/i586-pc-syllable-gcc'
+cpp = '${SYLLABLE_TOOLCHAIN_ROOT}/bin/i586-pc-syllable-g++'
+ar = '${SYLLABLE_TOOLCHAIN_ROOT}/bin/i586-pc-syllable-ar'
+strip = '${SYLLABLE_TOOLCHAIN_ROOT}/bin/i586-pc-syllable-strip'
+pkg-config = '${SYLLABLE_HOST_PKG_CONFIG}'
+
+[properties]
+pkg_config_libdir = '${SYLLABLE_STAGING}/lib/pkgconfig'
+# GLib's checks that run a program, answered for glibc 2.7 on i586 (GLib's
+# cross-compiling notes)
+have_c99_vsnprintf = true
+have_c99_snprintf = true
+have_unix98_printf = true
+va_val_copy = true
+growing_stack = false
+have_strlcpy = false
+have_proc_self_cmdline = false
+
+[built-in options]
+c_args = ['-I${SYLLABLE_STAGING}/include']
+cpp_args = ['-I${SYLLABLE_STAGING}/include']
+c_link_args = ['-static-libgcc', '-L${SYLLABLE_STAGING}/lib']
+cpp_link_args = ['-static-libgcc', '-L${SYLLABLE_STAGING}/lib']
+
+[host_machine]
+system = 'syllable'
+cpu_family = 'x86'
+cpu = 'i586'
+endian = 'little'
+")
+
 function(_syllable_links prefix)
   foreach(spec ${ARGN})
     string(REPLACE ":" ";" parts ${spec})
@@ -104,7 +162,9 @@ function(syllable_port name)
   if(A_DEST STREQUAL "sysroot")
     set(A_PREFIX ${SYLLABLE_STAGING})
     set(destdir "")
-    if(NOT A_STYLE STREQUAL "openssl")       # autoconf's options; OpenSSL's Configure has its own
+    if(A_STYLE STREQUAL "meson")
+      list(APPEND A_CONFIGURE -Ddefault_library=static)
+    elseif(NOT A_STYLE STREQUAL "openssl")   # autoconf's options; OpenSSL's Configure has its own
       list(APPEND A_CONFIGURE --disable-shared --enable-static)
     endif()
   else()
@@ -133,7 +193,11 @@ function(syllable_port name)
     # (only here: a changed command rebuilds every port)
     list(APPEND env PKG_CONFIG=${SYLLABLE_HOST_PKG_CONFIG}
          PKG_CONFIG_LIBDIR=${SYLLABLE_STAGING}/lib/pkgconfig PKG_CONFIG_PATH=)
-    list(APPEND A_CONFIGURE --enable-shared --disable-static)
+    if(A_STYLE STREQUAL "meson")
+      list(APPEND A_CONFIGURE -Ddefault_library=shared)
+    else()
+      list(APPEND A_CONFIGURE --enable-shared --disable-static)
+    endif()
     list(APPEND A_DEPENDS pkgconfig_host)
   endif()
   if(A_STYLE STREQUAL "zlib")
@@ -176,15 +240,30 @@ function(syllable_port name)
               ${A_CONFIGURE})
     set(A_BUILD_COMMAND
       ${CMAKE_COMMAND} -E make_directory <BINARY_DIR>/lib <BINARY_DIR>/bin   # the top-level make would
-      COMMAND ${env} make -j${SYLLABLE_JOBS} -C common
-      COMMAND ${env} make -C stubdata
+      # ICU's lib(member) archive rules run one ar per object, which race under
+      # -j and corrupt libsicuuc.a; and its configure stores the host /usr/bin/ar
+      # (AC_PATH_PROG ignores a relative AR), so AR is given on the make line.
+      COMMAND ${env} make -j1 -C common AR=i586-pc-syllable-ar
+      COMMAND ${env} make -C stubdata AR=i586-pc-syllable-ar
       COMMAND ${hostenv} ${host}/bin/genccode -a gcc -e icudt36 -d <BINARY_DIR>
               <SOURCE_DIR>/source/data/in/icudt36l.dat   # the full data, as shipped
       COMMAND ${env} i586-pc-syllable-gcc -c <BINARY_DIR>/icudt36l_dat.s -o <BINARY_DIR>/icudt36l_dat.o
       COMMAND ${env} i586-pc-syllable-ar rcs <BINARY_DIR>/lib/libsicudata.a <BINARY_DIR>/icudt36l_dat.o)
-    set(install ${env} make -C common install DESTDIR=${destdir}
+    set(install ${env} make -C common install DESTDIR=${destdir} AR=i586-pc-syllable-ar
         COMMAND ${CMAKE_COMMAND} -E copy <BINARY_DIR>/lib/libsicudata.a ${destdir}${A_PREFIX}/lib)
     set(in_source "")
+  elseif(A_STYLE STREQUAL "meson")
+    # Meson's own build directory (a fresh one each time: the step starts
+    # again from the tarball), then ninja and meson install into dest
+    set(meson ${env} python3 ${SYLLABLE_HOST_MESON})
+    set(configure ${CMAKE_COMMAND} -E rm -rf <BINARY_DIR>/meson
+        COMMAND ${meson} setup <BINARY_DIR>/meson <SOURCE_DIR> --cross-file ${SYLLABLE_MESON_CROSS}
+                --prefix=${A_PREFIX} --libdir=lib --buildtype=release --wrap-mode=nofallback
+                -Db_staticpic=true ${A_CONFIGURE})
+    set(A_BUILD_COMMAND ${env} ninja -C <BINARY_DIR>/meson -j${SYLLABLE_JOBS})
+    set(install ${env} DESTDIR=${destdir} python3 ${SYLLABLE_HOST_MESON} install -C <BINARY_DIR>/meson --no-rebuild)
+    set(in_source "")
+    list(APPEND A_DEPENDS meson_host pkgconfig_host)
   else()
     set(configure)
     if(A_SHARED)

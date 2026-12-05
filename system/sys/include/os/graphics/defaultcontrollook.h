@@ -1,0 +1,104 @@
+/*  libos - the highlevel API library for Pyro
+ *  Copyright (C) 2026 The Pyro developers
+ *
+ *  This library is free software; you can redistribute it and/or
+ *  modify it under the terms of version 2 of the GNU Library
+ *  General Public License as published by the Free Software
+ *  Foundation.
+ *
+ *  This library is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ *  Library General Public License for more details.
+ *
+ *  You should have received a copy of the GNU Library General Public
+ *  License along with this library; if not, write to the Free
+ *  Software Foundation, Inc., 59 Temple Place - Suite 330, Boston,
+ *  MA 02111-1307, USA
+ */
+
+#ifndef __GRAPHICS_DEFAULTCONTROLLOOK_H_
+#define __GRAPHICS_DEFAULTCONTROLLOOK_H_
+
+#include <graphics/controllook.h>
+#include <graphics/colour.h>
+
+namespace graphics
+{
+
+/** The built-in look, drawn in C++ with the system colours.
+ * \par Description:
+ *	Uses the colours from os::get_default_color() (graphics::Colour's
+ *	COL_* values), so it follows the colour preferences.
+ * \par
+ *	Button is drawn; the other controls' methods are stubs that draw
+ *	nothing yet, and get filled in as each control moves to
+ *	Paint( const Rect&, Graphics& ).  The metrics already return sizes
+ *	close to what the controls use today.
+ * \sa ControlLook
+ *****************************************************************************/
+class DefaultControlLook : public ControlLook
+{
+public:
+	DefaultControlLook();
+	virtual ~DefaultControlLook();
+
+	virtual void DrawBackground( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawLabel( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const os::String& cLabel, uint32 nState, eAlignmentMode eAlign = TEXTLAYOUT_ALIGN_CENTER, eVertAlignmentMode eVertAlign = TEXTLAYOUT_ALIGN_MIDDLE );
+	virtual void DrawFocusRing( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawArrow( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, ArrowDirection eDirection, uint32 nState );
+	virtual void DrawButton( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual os::Rect GetButtonPadding( os::View* pcView );
+	virtual void DrawCheckBox( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawRadioButton( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual os::Point GetIndicatorSize( os::View* pcView );
+	virtual float GetIndicatorSpacing( os::View* pcView );
+	virtual void DrawScrollBarTrack( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState );
+	virtual void DrawScrollBarThumb( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState );
+	virtual void DrawScrollBarButton( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, ArrowDirection eDirection, uint32 nState );
+	virtual float GetScrollBarSize( os::View* pcView );
+	virtual void DrawSliderTrack( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const os::Rect& cFill, os::orientation eOrientation, uint32 nState );
+	virtual void DrawSliderKnob( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState );
+	virtual void DrawSliderTicks( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, int nCount, os::orientation eOrientation, uint32 nState );
+	virtual os::Point GetSliderKnobSize( os::View* pcView, os::orientation eOrientation );
+	virtual void DrawProgressBar( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vProgress, os::orientation eOrientation, uint32 nState );
+	virtual void DrawTextField( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual os::Rect GetTextFieldInsets( os::View* pcView );
+	virtual void DrawSpinnerButton( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, ArrowDirection eDirection, uint32 nState );
+	virtual void DrawDropdownButton( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawTabBar( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawTab( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nPosition, uint32 nState );
+	virtual void DrawTabPage( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual float GetTabBarHeight( os::View* pcView );
+	virtual void DrawMenuBar( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawMenuBackground( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawMenuItem( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawMenuSeparator( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawListHeader( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawListColumn( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawListRow( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, int nRow, uint32 nState );
+	virtual void DrawTreeExpander( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawGroupFrame( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const os::Rect& cLabelRect, uint32 nState );
+	virtual void DrawSeparator( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState );
+	virtual void DrawSplitter( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState );
+	virtual void DrawToolBar( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawStatusBar( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawStatusBarPanel( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawToolTip( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+
+protected:
+	/** cResult = cColour with each channel multiplied by vFactor (> 1 lightens, < 1 darkens), clamped to 0..1. */
+	static void Shade( Colour& cResult, const Colour& cColour, double vFactor );
+	/** cResult = cA * ( 1 - vMix ) + cB * vMix. */
+	static void Blend( Colour& cResult, const Colour& cA, const Colour& cB, double vMix );
+	/** The corner radius used for buttons and fields. */
+	virtual int GetCornerRadius( os::View* pcView ) const;
+
+private:
+	class Private;
+	Private* m;
+};
+
+} // End of namespace
+
+#endif	// __GRAPHICS_DEFAULTCONTROLLOOK_H_

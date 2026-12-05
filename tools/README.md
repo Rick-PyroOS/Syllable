@@ -22,9 +22,32 @@ clangd looks for a header in this order:
 
 | Order | Where | What |
 |---|---|---|
-| 1 | `system/sys/include` | Syllable's own headers: `<gui/...>`, `<util/...>`, `<atheos/...>`, `<posix/...>` |
+| 1 | `system/sys/include/syllable` or `system/sys/include/os` | Syllable's own headers: `<gui/...>`, `<util/...>`, `<atheos/...>`, `<posix/...>`. libsyllable's set, or libos's set (the same plus the cairo `<graphics/...>`) for code built against libos |
 | 2 | `system/libs/` | Libraries in the repo, by library name: `<codeview/codeview.h>` |
 | 3 | `.sysroot/` | Everything the repo doesn't have, copied from the box: glibc 2.7, libstdc++ 4.1.2, freetype, OpenSSL, SDL |
+| 4 | `.sysroot/staging/usr` | The ports' headers from the Docker build: cJSON, libxml2, GoogleTest, fzf, SQLite, and for libos code cairo, Pango and GLib. Optional; see below |
+
+Which code gets libos's headers is read from the `CMakeLists.txt` files, the way
+`cmake/Syllable.cmake` decides it: a folder that links libos (`LIBS ... libos`),
+uses `SYLLABLE_OS_HEADERS`, or is named in `syllable_libos_headers_in_dir()`,
+and the folders below it. Today that is `system/sys/libraries/libos` and the
+appserver (`system/sys/servers/appserver/server` and `drivers`). The run prints
+the list. The headers in `system/sys/include/os` and `.../syllable` get entries
+of their own, so clangd reads `os/gui/window.h` with libos's headers and
+`syllable/gui/window.h` with libsyllable's.
+
+To get tier 4, copy the headers out of the build volume once `sb build` has
+built the ports, then re-run the generator:
+
+```sh
+mkdir -p .sysroot/staging/usr/lib
+docker run --rm --platform linux/amd64 --entrypoint sh \
+  -v syllable-build:/build:ro -v "$PWD/.sysroot/staging/usr:/out" syllable-toolchain-x86 \
+  -c 'cp -a /build/sysroot/usr/include /out/ &&
+      { cp -a /build/sysroot/usr/lib/glib-2.0 /out/lib/ 2>/dev/null || true; } &&
+      { mkdir -p /out/libxml2-2.15 && cp -a /build/sysroot/usr/libxml2-2.15/include /out/libxml2-2.15/ 2>/dev/null || true; }'
+python3 tools/gen_compile_commands.py
+```
 
 Each file's own Makefile `-I` paths come before all three, as they would in a
 real build. Two folders in `system/libs/` are deliberately left out: `glibc` and
@@ -42,7 +65,7 @@ source instead (the Docker cross-compiler will need exactly that).
 |---|---|---|
 | `tools/gen_compile_commands.py` | yes | Reads every Makefile, takes its `-I`/`-D`/`-U` flags, adds the base flags, and writes one entry per source file to `compile_commands.json`. Adds repo folders that `#include <dir/file.h>` lines need. Runs the sync first when `.sysroot/` is missing, or always with `--sync`. |
 | `tools/sync_sysroot.py` | yes | Copies tier 3 from the box into `.sysroot/`. See below. |
-| `tools/base_flags.txt` | yes | Flags every userland file gets: target, the box gcc's macros, the three header tiers. Comments explain each one. |
+| `tools/base_flags.txt` | yes | Flags every userland file gets: target, the box gcc's macros, header tiers 1 to 3 (libsyllable's headers; the generator swaps in `system/sys/include/os` for libos code). Comments explain each one. |
 | `tools/base_flags_kernel.txt` | yes | The same for the kernel and drivers (`system/sys/kernel`, `misc/drivers`): adds `__KERNEL__`, `-ffreestanding`, no C++ library. |
 | `.clangd` | yes | Language standard by file type (gnu99 for C, gnu++98 for C++ to match GCC 4.1.2; headers outside the kernel are C++). Skips indexing the old glibc sources. |
 | `.syllable-box.example` | yes | Template for `.syllable-box`. |

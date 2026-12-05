@@ -9,11 +9,11 @@
 | librsvg 2.22.3 (2008) | `cmake/ports/30-cairo.cmake`, `Builder/packages/librsvg-2.22.3` | Built from GNOME's release tarball, downloaded like the other ports. Library only, with the port's own Makefile and `config.h`: upstream `configure` requires gdk-pixbuf. The port's patch includes the GdkPixbuf stand-in and skips embedded raster images. Installed in `/usr/librsvg/2.22.3`. |
 | GdkPixbuf stand-in | `Builder/packages/librsvg-2.22.3/patches/gdk-pixbuf.[ch]` | A small GObject holding an RGB(A) buffer, with the accessors librsvg uses. Enough for filters and `rsvg_handle_get_pixbuf()`. It has no image loaders. |
 | SVG translator | `system/sys/translators/svg/svgtrans.cpp` | Reads the whole document, has librsvg draw it with cairo into a buffer, un-premultiplies the alpha, and emits one `CS_RGB32` frame. Identify looks for the opening `svg` tag in the first 8 KB. Links libpthread. |
-| `BitmapImage::Load()` fix | `system/sys/appserver/libsyllable/gui/image.cpp` | Sends the final `AddData()` call even when the file size is an exact multiple of 8 KB (the translator draws only on that call). |
+| `BitmapImage::Load()` fix | `system/sys/libraries/libsyllable/gui/image.cpp` | Sends the final `AddData()` call even when the file size is an exact multiple of 8 KB (the translator draws only on that call). |
 | File type | AView (`main.cpp`, `MSG_MIMETYPE_IMAGE_SVG` in all 13 catalogs), `system/image/registrar-types.json`, `system/other/icons/filetypes/image_svg.png` | `image/svg+xml`, extension `svg`, handled by AView. |
 | Test files | `system/image/home/root/Desktop/SVG-Examples/` | Jonas' svgviewer examples, `transparency.svg`, `exactly-16384-bytes.svg`. |
 
-Dependencies, all from `30-cairo.cmake` and built with GCC 9.5.0: GLib 2.14.4 (no threads), cairo 1.4.14, Pango 1.20.2, FreeType 2.3.9, fontconfig 2.5.0, libxml2 2.7.8 (shared).
+Dependencies, all from `30-cairo.cmake` and built with GCC 9.5.0: GLib 2.90.2 (with threads), cairo 1.18.4, Pango 1.58.2, FreeType 2.14.3, fontconfig 2.18.4, libxml2 2.7.8 (shared).
 
 ## 2. Limits
 

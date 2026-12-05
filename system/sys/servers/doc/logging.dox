@@ -152,7 +152,7 @@ kernel log as `NAME[PID]: text`, for the serial port; syslogserver leaves
 those out of kernel.log, as it has the record already.  A crash dump from
 the kernel always goes to the serial port and kernel.log.
 
-The source is `system/sys/servers/libserver/dbprintf.cpp`, with the ring in
+The source is `system/sys/libraries/libserver/dbprintf.cpp`, with the ring in
 <servers/libserver/logring.h>.
 
 \section logging_debug Debug lines: the debug switch

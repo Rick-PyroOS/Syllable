@@ -30,16 +30,15 @@ images and releases after it: `out/syllable-VERSION.qcow2`,
 
 
 
-Building appserver/libos
+Building libos (system/sys/libraries/libos)
 ---
-You will need: 
-* gdk-pixelbuf-2.24.1 -> run `build gdk-pixelbuf-2.24.1 && build install gdk-pixelbuf-2.24.1`
-* cairo-1.4.12 -> run `build cairo-1.4.12 && build install cairo-1.4.12`
-* pango-1.20.2  -> run `build pango-1.20.2 && build install pango-1.20.2`
-* librsvg - run `build librsvg-2.22.3 && build install librsvg-2.22.3`
-* glib-2.14.0 - run `build glib-2.14.0 && build install glib-2.14.0`
-* fontconfig-2.5.0 - run `build fontconfig-2.5.0 && build install fontconfig-2.5.0`
-* expat-2.0.0 - run `build expat-2.0.0 && build install expat-2.0.0`
+The CMake build makes what libos needs as ports (`cmake/ports/30-cairo.cmake`),
+cross-built with GCC 9.5.0, most of them with Meson: cairo 1.18, Pango 1.58,
+GLib 2.90 (with PCRE2 and libffi), HarfBuzz, FriBidi, fontconfig 2.18,
+FreeType 2.14, pixman 0.46, Expat and librsvg 2.22.  `sb build libos` builds
+them first.  libos's public headers don't include Pango or GLib; its graphics
+sources share one Pango font map, lock and set of font options
+(`graphics/pangosupport.h`).
 
 
 

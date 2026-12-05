@@ -1,0 +1,30 @@
+{
+  "name": "Syllable",
+  "description": "The classic Syllable colours (the appserver's defaults before themes). It has only a light mode; dark falls back to it.",
+  "modes": {
+    "light": {
+      "normal": "#d3d3d3",
+      "shine": "#ffffff",
+      "shadow": "#969696",
+      "window_border_active": "#6688e3",
+      "window_border": "#d3d3d3",
+      "menu_text": "#000000",
+      "menu_text_selected": "#000000",
+      "menu": "#d7d7d7",
+      "menu_selected": "#6586f7",
+      "scrollbar": "#787878",
+      "scrollbar_knob": "#d3d3d3",
+      "list_header": "#d3d3d7",
+      "list_header_text": "#000000",
+      "icon_text": "#000000",
+      "icon_selected": "#bac7e3",
+      "icon_background": "#ffffff",
+      "focus": "#00cc00",
+      "disabled": "#646464",
+      "text": "#000000",
+      "text_background": "#ffffff",
+      "selection": "#0032c8",
+      "selection_text": "#ffffff"
+    }
+  }
+}

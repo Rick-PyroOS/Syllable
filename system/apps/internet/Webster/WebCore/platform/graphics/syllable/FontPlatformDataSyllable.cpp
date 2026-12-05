@@ -74,16 +74,18 @@ FontPlatformData::FontPlatformData(const FontDescription& fontDescription, const
 	os::String cLower = cFamily;
 	cLower.Lower();
 
-	/* Replace some common family names 
+	/* Replace some common family names with the metric-compatible Liberation
+	 * fonts, so pages lay out as authored
 	 * Note: If we change the fonts that ship with syllable we need to change this
+	 * (system/other/fonts; fontconfig's 30-metric-aliases.conf does the same for Pango)
 	 */
 	
 	if( cLower == "arial" || cLower == "helvetica" )
-		cFamily = "DejaVu Sans";
+		cFamily = "Liberation Sans";
 	else if( cLower == "times" || cLower == "times new roman" )
-		cFamily = "DejaVu Serif";
+		cFamily = "Liberation Serif";
 	else if( cLower == "courier" || cLower == "courier new" )
-		cFamily = "DejaVu Sans Mono";
+		cFamily = "Liberation Mono";
 again:	
 	/* Search the font
 	 * TODO: Improve the syllable font system to make this easier
@@ -140,7 +142,7 @@ again:
 	{
 		if( bUsingDefault )
 		{
-			DEBUG("Warning: DejaVu fonts not installed! Using default font!\n");
+			DEBUG("Warning: Liberation fonts not installed! Using default font!\n");
 			os::Font::GetDefaultFont( ( fontDescription.genericFamily() == FontDescription::MonospaceFamily ) ? 
 						DEFAULT_FONT_FIXED : ( bBold ? DEFAULT_FONT_BOLD : DEFAULT_FONT_REGULAR ), &sProps );
 			sProps.m_vSize = fontDescription.computedSize() * 72 / 96;
@@ -149,11 +151,11 @@ again:
 		{
 			DEBUG( "Using default font!\n");
 			if( fontDescription.genericFamily() == FontDescription::MonospaceFamily )
-				cFamily = "DejaVu Sans Mono";
+				cFamily = "Liberation Mono";
 			else if( fontDescription.genericFamily() == FontDescription::SerifFamily )
-				cFamily = "DejaVu Serif";
+				cFamily = "Liberation Serif";
 			else
-				cFamily = "DejaVu Sans";
+				cFamily = "Liberation Sans";
 			bUsingDefault = true;
 			goto again;
 		}

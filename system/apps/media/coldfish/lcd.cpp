@@ -45,8 +45,8 @@ Lcd::Lcd( const Rect & cFrame, Message* pcMessage, uint32 nResizeMask ):Control(
 	m_nTime = 0;
 	SetValue( 0, false );
 
-	m_pcLcdFont = new Font();
-	m_pcLcdFont->SetFamilyAndStyle( "Luxi Sans", "Regular" );
+	// The system's regular font (Luxi Sans, which this used, is no longer shipped)
+	m_pcLcdFont = new Font( DEFAULT_FONT_REGULAR );
 	m_pcLcdFont->SetSize( 10 );
 	m_pcLcdFont->SetFlags( GetFont()->GetFlags(  ) );
 

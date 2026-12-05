@@ -76,6 +76,7 @@ add_dependencies(git libpthread)                    # threads (cmake/ports/50-gi
 include(Layout)
 include(Documentation)                              # Doxygen's developer documentation
 add_subdirectory(system/sys/include/syllable)
+add_subdirectory(system/sys/include/os)              # libos's headers, in headers/os
 add_subdirectory(system/other/config/etc)
 add_subdirectory(system/other/config/default)
 add_subdirectory(system/image)                      # etc, home, config, boot scripts

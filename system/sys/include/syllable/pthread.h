@@ -166,6 +166,10 @@ int		pthread_cond_init(pthread_cond_t *, const pthread_condattr_t *);
 int		pthread_cond_signal(pthread_cond_t *);
 int		pthread_cond_timedwait(pthread_cond_t *, pthread_mutex_t *, const struct timespec *);
 int		pthread_cond_wait(pthread_cond_t *, pthread_mutex_t *);
+/* As pthread_cond_timedwait(), with a time to wait instead of a time to
+   wait until (as macOS has it; GLib's GCond uses it) */
+int		pthread_cond_timedwait_relative_np(pthread_cond_t *, pthread_mutex_t *,
+			const struct timespec *);
 int		pthread_condattr_destroy(pthread_condattr_t *);
 int		pthread_condattr_getpshared(const pthread_condattr_t *, int *);
 int		pthread_condattr_init(pthread_condattr_t *);

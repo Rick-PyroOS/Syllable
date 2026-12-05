@@ -2,36 +2,18 @@
  * Rounded: demo of a borderless window with rounded corners, for testing the
  * appserver's window shapes.  Drag it with the left button.  Click the right
  * button or press Escape to quit.  Put it over wallpaper and other windows,
- * and look at what shows in the corners.
+ * and look at what shows in the corners: Window::SetCornerRadius() has the
+ * appserver antialias them over whatever is below.
  */
-
-#include <math.h>
 
 #include <gui/view.h>
 #include <gui/window.h>
-#include <gui/region.h>
 #include <util/application.h>
 #include <util/message.h>
 
 using namespace os;
 
 enum { WIDTH = 360, HEIGHT = 110, RADIUS = 18 };
-
-static Region *MakeRounded( int w, int h, int r )
-{
-	Region *pcReg = new Region();
-
-	for( int y = 0; y < r; ++y )
-	{
-		float d = r - y - 0.5f;
-		int nInset = int ( r - sqrtf( r * r - d * d ) + 0.5f );
-
-		pcReg->AddRect( IRect( nInset, y, w - 1 - nInset, y ) );
-		pcReg->AddRect( IRect( nInset, h - 1 - y, w - 1 - nInset, h - 1 - y ) );
-	}
-	pcReg->AddRect( IRect( 0, r, w - 1, h - 1 - r ) );
-	return pcReg;
-}
 
 class RoundedView : public View
 {
@@ -53,7 +35,7 @@ public:
 
 		SetFgColor( 255, 255, 255, 255 );
 		SetBgColor( 66, 122, 186, 255 );
-		DrawString( Point( 28, 34 ), "Rounded window, current appserver" );
+		DrawString( Point( 28, 34 ), "Rounded window, SetCornerRadius( 18 )" );
 		SetBgColor( 46, 92, 150, 255 );
 		DrawString( Point( 28, 78 ), "Left drag moves. Right click or Esc quits." );
 	}
@@ -101,14 +83,12 @@ private:
 class RoundedWindow : public Window
 {
 public:
-	RoundedWindow( const Rect & cFrame ) : Window( cFrame, "rounded", "Rounded", WND_NO_BORDER | WND_SINGLEBUFFER )
+	RoundedWindow( const Rect & cFrame ) : Window( cFrame, "rounded", "Rounded", WND_NO_BORDER )
 	{
 		AddChild( new RoundedView( GetBounds() ) );
 
-		Region *pcReg = MakeRounded( WIDTH, HEIGHT, RADIUS );
-
-		SetShapeRegion( *pcReg );
-		delete pcReg;
+		// The appserver keeps the shape and the antialiased edge
+		SetCornerRadius( RADIUS );
 	}
 
 	bool OkToQuit()

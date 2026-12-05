@@ -111,14 +111,13 @@ int pthread_cond_init(pthread_cond_t *cond, const pthread_condattr_t *attr)
 								/* FIXME: This is a little dodgy, as we don't know what      */
 								/* values will be held in an uninitialised cond...           */
 	#endif
+	/* Our own copy of the attributes: callers (GLib's GCond among them)
+	   destroy theirs, often a local, straight after pthread_cond_init() */
+	cond_attr = &cond->__def_attr;
 	if( attr == NULL )
-	{
-		cond_attr = &cond->__def_attr;
-
-		pthread_condattr_init( cond_attr ); 
-	}
+		pthread_condattr_init( cond_attr );
 	else
-		cond_attr = (pthread_condattr_t*)attr;
+		*cond_attr = *attr;
 
 	cond->__owner = pthread_self();
 	cond->__count = 0;				/* Number of threads waiting on this conditional  */
@@ -218,6 +217,29 @@ int pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex, const s
 		ret = ETIMEDOUT;
 	
 	return( ret );
+}
+
+/* pthread_cond_timedwait() with a time to wait (reltime) instead of a time of
+   day to wait until, as macOS has it.  GLib's GCond waits this way: its
+   deadlines are on the monotonic clock, which a wait until a time of day
+   can't express (and there is no pthread_condattr_setclock()). */
+int pthread_cond_timedwait_relative_np(pthread_cond_t *cond, pthread_mutex_t *mutex, const struct timespec *reltime)
+{
+	struct timeval now;
+	struct timespec abstime;
+
+	if( reltime == NULL || reltime->tv_sec < 0 || reltime->tv_nsec < 0 || reltime->tv_nsec >= 1000000000 )
+		return( EINVAL );
+
+	(void)gettimeofday( &now, NULL );
+	abstime.tv_sec = now.tv_sec + reltime->tv_sec;
+	abstime.tv_nsec = now.tv_usec * 1000 + reltime->tv_nsec;
+	if( abstime.tv_nsec >= 1000000000 )
+	{
+		abstime.tv_sec++;
+		abstime.tv_nsec -= 1000000000;
+	}
+	return( pthread_cond_timedwait( cond, mutex, &abstime ) );
 }
 
 void __pt_timer_thread_entry( __pt_timer_args *arg )

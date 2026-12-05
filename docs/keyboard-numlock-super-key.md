@@ -3,7 +3,7 @@
 Read-only review of `~/Code/Rick-PyroOS/Syllable` on branch `feat/input-server`. All paths are relative to the repository root.
 
 Path shorthands used below:
-- `appserver/` = `system/sys/appserver/appserver/`
+- `appserver/` = `system/sys/servers/appserver/`
 - `inputserver/` = `system/sys/servers/inputserver/`
 
 ## 1. NumLock on at startup
@@ -40,7 +40,7 @@ After 1-2, step 4 alone is how you'd enable it per keymap.
 - There is no qualifier flag for Super. `system/sys/include/syllable/gui/guidefines.h:152-168` has only SHIFT/CTRL/ALT (L/R), REPEAT and DEADKEY. Bit 0x80 is free.
 - The keymap's `m_nLCommand`/`m_nRCommand`/`m_nMenu` fields (`keymap.h:68-74`) are never read. `SetQualifiers()` (`appserver/server/keyboard.cpp:89-153`) hardcodes raw codes, and treats 0x5d (Left Alt, `ps2.h:141`) as `QUAL_LALT` (`:121-126`). The default keymap calls that same key `LCommand` (`defaultkeymap.cpp:10`).
 - Window management uses **Left Alt** as the "Command" key (`appserver/server/server.cpp`): Alt+W close (`:329`), Alt+Q quit (`:343`), Alt+F1-F12 desktops and Alt+Tab switcher (`:412-436`). Ctrl+Alt is for system actions: Del reboots (`:313-318`) and Backspace reloads the config (`:358-377`). Ctrl+click raises a window (`appserver/server/swindow.cpp:1275`).
-- `ShortcutKey` (`system/sys/appserver/libsyllable/util/shortcutkey.cpp:13-21`) only knows `ALT+`, `SHIFT+` and `CTRL+`.
+- `ShortcutKey` (`system/sys/libraries/libsyllable/util/shortcutkey.cpp:13-21`) only knows `ALT+`, `SHIFT+` and `CTRL+`.
 
 **Fix needed (medium):**
 1. Kernel: map E0 5B/5C/5D to 0x66/0x67/0x68 in `system/sys/kernel/drivers/ps2/ps2.h` and in the USB table in `system/sys/kernel/drivers/input/usb_hid/hid.h`.

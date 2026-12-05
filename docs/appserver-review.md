@@ -5,10 +5,10 @@ Code review of `~/Code/Rick-PyroOS/Syllable`. Behaviour below comes from reading
 The main text describes `main` (b16c2936). `appserver/server/` is the same on `main`, `feat/openssh` and `feat/input-server`. Section 7 lists what changes on `cairo` and `feat/input-server`.
 
 Path shorthands:
-- `server/` = `system/sys/appserver/appserver/server/`
-- `decorators/` = `system/sys/appserver/appserver/drivers/decorators/`
-- `registrar/` = `system/sys/appserver/registrar/`
-- `libsyllable/` = `system/sys/appserver/libsyllable/`
+- `server/` = `system/sys/servers/appserver/server/`
+- `decorators/` = `system/sys/servers/appserver/drivers/decorators/`
+- `registrar/` = `system/sys/servers/registrar/`
+- `libsyllable/` = `system/sys/libraries/libsyllable/`
 - `include/` = `system/sys/include/syllable/`
 - `kernel-drivers/` = `system/sys/kernel/drivers/`
 
@@ -544,7 +544,7 @@ Checked by reading the branches with git, without checking them out or building 
 The branch (83e0a251) is 45 commits ahead of `main` and 31 behind. It adds a new drawing stack and leaves the window system alone. In `appserver/server/` only `layer.cpp`, `layer.h`, `swindow.cpp` and `Makefile` change, plus the new `graphics_cairo.cpp` and `.h`. `toplayer.cpp`, `desktop.cpp`, `server.cpp` and the decorators match `main`, so Sections 1 and 4 still apply, and so does `Region`.
 
 What it adds:
-- **`libos`:** a copy of libsyllable with a new `graphics::` API (`system/sys/appserver/libos/graphics/`, headers in `system/sys/include/pyro/pyro/graphics/`). Old `libsyllable` stays alongside it for old apps. The appserver links `-los` instead.
+- **`libos`:** a copy of libsyllable with a new `graphics::` API (`system/sys/libraries/libos/graphics/`, headers in `system/sys/include/os/graphics/`). Old `libsyllable` stays alongside it for old apps. The appserver links `-los` instead.
 - **New paint path:** `View::Paint( const Rect&, graphics::Graphics& )`. `Window` calls it after the old `Paint()`, with a new `GraphicsView` each time (`libos/gui/window.cpp:1608`).
 - **Drawing API:** `DrawRoundRectangle`, `FillRoundRectangle`, circles, curves, shapes, `SetAntiAlias`, `SetClip( Shape )`, fill and pen styles, and Pango text layouts.
 - **Protocol:** `GFX_*` commands, numbered from 40000, travel in the normal render packets, so the 8180-byte limit applies to paths too. `R_Render` sends anything it doesn't know to `Layer::m_pcGraphicsCairo` (`swindow.cpp:999-1002`).
@@ -585,7 +585,7 @@ CMake builds that file only with `SYLLABLE_ATTRIBUTE_SETTINGS`, which is off (`l
 
 ## 8. Cursors, and shake to enlarge
 
-Added 2026-11-13. This section was checked against GitHub `Rick-PyroOS/Syllable` `main` at 755304a (2026-11-12), not the Mac checkout, so line numbers can drift slightly from the b16c2936 numbers above. Everything here is by reading; nothing was tested. Extra shorthands: `video/` = `system/sys/appserver/appserver/drivers/video/`, `prefs/` = `system/apps/utils/Preferences/`.
+Added 2026-11-13. This section was checked against GitHub `Rick-PyroOS/Syllable` `main` at 755304a (2026-11-12), not the Mac checkout, so line numbers can drift slightly from the b16c2936 numbers above. Everything here is by reading; nothing was tested. Extra shorthands: `video/` = `system/sys/servers/appserver/drivers/video/`, `prefs/` = `system/apps/utils/Preferences/`.
 
 ### 8.1 How cursors work today
 

@@ -281,7 +281,7 @@ Rick asked on 2026-11-08 for one base library that all servers are built on. Wit
 
 ### Where it lives
 
-- Source: `system/sys/servers/libserver/`, next to the servers.
+- Source: `system/sys/libraries/libserver/`, next to the servers.
 - Installed as `/system/libraries/libserver.so.1`, with headers in `/system/development/headers/server/`.
 - Depends on libsyllable only. It has no GUI code, so servers that don't need the appserver don't pull it in.
 - A CMake helper, `syllable_server( name SOURCES ... SERVICE <file> )`, links libserver, installs the binary in `/system/servers/` (the existing servers keep their current paths, such as `/system/mediaserver`, until there's a reason to move them) and installs its service file in `/system/config/services/`. Adding a server is then a directory, a CMakeLists.txt with one call, and a service file.

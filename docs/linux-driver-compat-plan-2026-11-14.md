@@ -42,7 +42,7 @@ Source: `Rick-PyroOS/Syllable` at `755304a1` (2026-11-12), read on Rick's Mac. P
 | Block | `DeviceOperations_s` read/write on a node, `decode_disk_partitions()`, `bcache` | `kernel/device.h` | Disks publish `/dev/disk/<bus>/<n>/raw` and partition nodes. It's synchronous with no request queue. |
 | USB | `USB_bus_s`, `USB_driver_s{AddDevice,RemoveDevice}`, `USB_packet_s` (a 2.4 URB) | `kernel/usb.h` | Close to Linux 2.4 `usb_driver`/`urb`, but with many memory-safety bugs (USB audit). |
 | Audio | `GenericStream_s` ring helper (`drivers/audio/hda/audio.h`), plus old OSS `soundcard.h` ioctls for `drivers/sound/*` | `drivers/audio/hda/audio.h`, `atheos/soundcard.h` | There are two generations: `audio/` (hda, i8xx, vt82xx, used by the media server) and `sound/` (OSS ports from Linux). |
-| Video | Kernel side is only a PCI claim stub (`drivers/graphics/*`, 200 to 600 lines each). The real driver is a C++ appserver plugin in `appserver/appserver/drivers/video/*`. | | Linux fbdev/DRM don't map onto this. See section 7. |
+| Video | Kernel side is only a PCI claim stub (`drivers/graphics/*`, 200 to 600 lines each). The real driver is a C++ appserver plugin in `servers/appserver/drivers/video/*`. | | Linux fbdev/DRM don't map onto this. See section 7. |
 
 ### 2.3 Inventory
 
@@ -320,7 +320,7 @@ These are small, native changes. Each one also helps existing drivers.
 
 ## 7. What not to put through the layer
 
-- **Graphics.** Pyro's display drivers are appserver userland plugins (`appserver/appserver/drivers/video/*`) with a kernel claim stub. Linux DRM/KMS assumes TTM/GEM, dma-buf, fences, a large chunk of `drivers/gpu/drm` core and, for real GPUs, a userspace Mesa driver. FreeBSD's `drm-kmod` shows it can be done, but it's the biggest single consumer of LinuxKPI and needs constant maintenance. For Pyro, follow the existing plans (`vmware`, SPICE/QXL, virtio-gpu written natively against the appserver interface). One reasonable exception later: reuse Linux's *register headers and modesetting tables* for a native driver by copying them, not by running DRM.
+- **Graphics.** Pyro's display drivers are appserver userland plugins (`servers/appserver/drivers/video/*`) with a kernel claim stub. Linux DRM/KMS assumes TTM/GEM, dma-buf, fences, a large chunk of `drivers/gpu/drm` core and, for real GPUs, a userspace Mesa driver. FreeBSD's `drm-kmod` shows it can be done, but it's the biggest single consumer of LinuxKPI and needs constant maintenance. For Pyro, follow the existing plans (`vmware`, SPICE/QXL, virtio-gpu written natively against the appserver interface). One reasonable exception later: reuse Linux's *register headers and modesetting tables* for a native driver by copying them, not by running DRM.
 - **HDA audio.** Native `audio/hda` exists and fits the media server. ALSA's `snd-hda-intel` + codec drivers are tens of thousands of lines. Better approach: port codec quirk *tables* by hand where a machine needs them.
 - **Legacy ISA/early-PCI hardware.** The existing hand ports work, and a 2001 driver for a 3c509 isn't worth re-importing.
 - **Wi-Fi, for now.** It's possible (FreeBSD runs iwlwifi through LinuxKPI plus an 802.11 bridge), but it needs `mac80211`/`cfg80211` (about 100 kloc), firmware, and a wireless control plane in Pyro's network stack that doesn't exist. Revisit after the net and USB bridges are proven.

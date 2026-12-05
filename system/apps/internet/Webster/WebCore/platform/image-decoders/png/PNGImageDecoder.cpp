@@ -96,7 +96,7 @@ public:
         m_decodingSizeOnly = sizeOnly;
 
         // We need to do the setjmp here. Otherwise bad things will happen
-        if (setjmp(m_png->jmpbuf)) {
+        if (setjmp(png_jmpbuf(m_png))) {
             close();
             return;
         }
@@ -202,7 +202,7 @@ void PNGImageDecoder::decode(bool sizeOnly) const
 void decodingFailed(png_structp png, png_const_charp errorMsg)
 {
     static_cast<PNGImageDecoder*>(png_get_progressive_ptr(png))->decodingFailed();
-    longjmp(png->jmpbuf, 1);
+    longjmp(png_jmpbuf(png), 1);
 }
 
 void decodingWarning(png_structp png, png_const_charp warningMsg)
@@ -222,13 +222,13 @@ void PNGImageDecoder::headerAvailable()
 {
     png_structp png = reader()->pngPtr();
     png_infop info = reader()->infoPtr();
-    png_uint_32 width = png->width;
-    png_uint_32 height = png->height;
+    png_uint_32 width = png_get_image_width(png, info);
+    png_uint_32 height = png_get_image_height(png, info);
     
     // Protect against large images.
-    if (png->width > cMaxPNGSize || png->height > cMaxPNGSize) {
+    if (width > cMaxPNGSize || height > cMaxPNGSize) {
         m_failed = true;
-        longjmp(png->jmpbuf, 1);
+        longjmp(png_jmpbuf(png), 1);
         return;
     }
     
@@ -288,8 +288,9 @@ void PNGImageDecoder::headerAvailable()
 
     if (reader()->decodingSizeOnly()) {
         // If we only needed the size, halt the reader.     
-        reader()->setReadOffset(m_data->size() - png->buffer_size);
-        png->buffer_size = 0;
+        // (libpng 1.4 and later: the png struct is opaque; this stops the
+        // reader and says how much of the data it hadn't used)
+        reader()->setReadOffset(m_data->size() - png_process_data_pause(png, 0));
     }
 }
 
@@ -314,7 +315,7 @@ void PNGImageDecoder::rowAvailable(unsigned char* rowBuffer, unsigned rowIndex, 
         // For PNGs, the frame always fills the entire image.
         buffer.setRect(IntRect(0, 0, m_size.width(), m_size.height()));
 
-        if (reader()->pngPtr()->interlaced)
+        if (png_get_interlace_type(reader()->pngPtr(), reader()->infoPtr()) != PNG_INTERLACE_NONE)
             reader()->createInterlaceBuffer((reader()->hasAlpha() ? 4 : 3) * m_size.width() * m_size.height());
     }
 

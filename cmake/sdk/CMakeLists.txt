@@ -6,9 +6,12 @@
 #
 # A folder is added as it is: its CMakeLists.txt uses the tree's helpers
 # (syllable_program(), syllable_resources()...) and libraries (libsyllable,
-# syllable::png...).  A single source file becomes a program installed in
-# usr/sb/bin, linked with libsyllable.  `cmake --install` puts the result in
-# the install prefix as the boot volume would have it.
+# libos, syllable::png...); a target with LIBS libos is built against libos's
+# headers (system/sys/include/os), the others against libsyllable's.  A single
+# source file becomes a program installed in usr/sb/bin, linked with
+# SYLLABLE_SDK_LIB: libsyllable, or libos (sb compile --libos).
+# `cmake --install` puts the result in the install prefix as the boot volume
+# would have it.
 
 cmake_minimum_required(VERSION 3.20)
 project(SyllableProgram LANGUAGES C CXX)
@@ -32,6 +35,13 @@ option(SYLLABLE_SDK_DEBUG "The program built for debugging: -O0, debug info, not
 if(SYLLABLE_SDK_DEBUG)
   set(SYLLABLE_DEBUG_INFO ON CACHE BOOL "" FORCE)
 endif()
+# SYLLABLE_SDK_LIB (sb compile --libos): the library a single source file is
+# linked with, and whose headers it is built against
+set(SYLLABLE_SDK_LIB libsyllable CACHE STRING "The library a single source file is built on")
+set_property(CACHE SYLLABLE_SDK_LIB PROPERTY STRINGS libsyllable libos)
+if(NOT SYLLABLE_SDK_LIB MATCHES "^(libsyllable|libos)$")
+  message(FATAL_ERROR "SYLLABLE_SDK_LIB must be libsyllable or libos, not ${SYLLABLE_SDK_LIB}")
+endif()
 
 # The host tools and staging sysroot the tree built
 set(SYLLABLE_HOST_DIR ${SYLLABLE_BUILD}/host)
@@ -45,6 +55,7 @@ set(SYLLABLE_BUILDER_PORTS ${SYLLABLE_SOURCE_DIR}/system/apps/utils/Builder/pack
 add_custom_target(hosttools)
 add_custom_target(libkernel)
 add_custom_target(freetype)
+add_custom_target(pango)
 
 include(Syllable)
 set(SYLLABLE_KERNEL_LIBDIR ${SYLLABLE_BUILD}/system/sys/kernel/kernel)
@@ -62,7 +73,7 @@ if(IS_DIRECTORY ${SYLLABLE_APP})
   add_subdirectory(${SYLLABLE_APP} app)
 else()
   get_filename_component(_name ${SYLLABLE_APP} NAME_WE)
-  syllable_program(${_name} SOURCES ${SYLLABLE_APP} LIBS libsyllable INSTALL usr/sb/bin)
+  syllable_program(${_name} SOURCES ${SYLLABLE_APP} LIBS ${SYLLABLE_SDK_LIB} INSTALL usr/sb/bin)
 endif()
 
 # --debug: -O0 last on every target the program's folder (and its subfolders)

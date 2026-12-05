@@ -112,7 +112,7 @@ isn't an os::Server), and calls os::server_notify_ready() once it has set
 the kernel's appserver port, so os::Application objects can connect from
 then on.
 
-Source: `system/sys/appserver/appserver/server/`.
+Source: `system/sys/servers/appserver/server/`.
 
 | Service file | |
 |---|---|
@@ -182,7 +182,7 @@ port appears (`ready = port:l:registrar`).  On M_SERVER_QUIT (`stop =
 message`) it saves the database of every user still logged in, replies and
 exits.  `requires = appserver`, `restart = always`, `control = system`.
 
-Source: `system/sys/appserver/registrar/`.
+Source: `system/sys/servers/registrar/`.
 
 Planned: M_SERVER_READY instead of the port check, and `os/System/ProcessHasQuit`
 in place of the appserver's forwarded process messages.

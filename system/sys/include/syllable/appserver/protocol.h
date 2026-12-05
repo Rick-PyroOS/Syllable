@@ -48,8 +48,8 @@ enum
     DR_SET_WINDOW_DECORATOR,
     DR_SET_COLOR_CONFIG,
     DR_CREATE_APP_NEW,
-    DR_GET_KEYBOARD_CFG,
-    DR_SET_KEYBOARD_CFG,
+    DR_RETIRED_GET_KEYBOARD_CFG,	/* input server; the appserver answers ENOSYS */
+    DR_RETIRED_SET_KEYBOARD_CFG,	/* input server; the appserver answers ENOSYS */
     DR_SET_APPSERVER_CONFIG,
     DR_GET_APPSERVER_CONFIG,
     DR_GET_DEFAULT_FONT_NAMES,
@@ -65,8 +65,8 @@ enum
     DR_SET_DESKTOP_MAX_WINFRAME,
     DR_GET_DESKTOP_MAX_WINFRAME,
     DR_MINIMIZE_ALL,
-    DR_GET_MOUSE_CFG,
-    DR_SET_MOUSE_CFG,
+    DR_RETIRED_GET_MOUSE_CFG,	/* input server; the appserver answers ENOSYS */
+    DR_RETIRED_SET_MOUSE_CFG,	/* input server; the appserver answers ENOSYS */
 	DR_REGISTER_KEY_EVNT,
 	DR_UNREGISTER_KEY_EVNT,
 	DR_REGISTERED_KEY_EVNTS,
@@ -196,7 +196,9 @@ enum
     DRC_SET_SHAPE_REGION,
     DRC_DRAW_TEXT,
     DRC_DRAW_SELECTED_TEXT,
-    DRC_GET_SELECTION
+    DRC_GET_SELECTION,
+    DRC_SET_CORNER_RADIUS,	// GRndCornerRadius_s: a window's rounded corners (Window::SetCornerRadius())
+    DRC_SET_SHAPE_MASK		// GRndShapeMask_s: a window's shape from an image's alpha (Window::SetShapeMask())
 };
 
 typedef	struct
@@ -336,6 +338,17 @@ struct GRndRegion_s : GRndHeader_s
     int m_nClipCount;
 };
 
+struct GRndCornerRadius_s : GRndHeader_s
+{
+    int m_nRadius;	// 0: square corners
+    uint32 m_nCorners;	// os::Region::CORNER_* flags
+};
+
+struct GRndShapeMask_s : GRndHeader_s
+{
+    int m_hBitmap;	// a CS_RGBA32 bitmap's handle, or -1 for none
+};
+
 struct GRndTextLayout_s : GRndHeader_s
 {
     os::Point cPos;
@@ -395,8 +408,10 @@ struct GRndFillStyle_s : GRndHeader_s
 {
    int m_nNoColourStops;
    int m_nType;
+   int nType;			// 0 solid, 1 linear, 2 radial
+   // Last: the sender writes past the end (a gradient's points and colour
+   // stops), so nothing may follow it
    double m_zColourData[4];
-   int nType;
 };
 
 struct GRndRectangle_s : GRndHeader_s

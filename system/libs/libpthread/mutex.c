@@ -47,22 +47,21 @@ int pthread_mutex_getprioceiling(const pthread_mutex_t *mutex, int *prioceiling)
 int pthread_mutex_init(pthread_mutex_t *mutex, const pthread_mutexattr_t *attr)
 {
 	int flags;
-	pthread_mutexattr_t* mutex_attr = NULL;
+	pthread_mutexattr_t* mutex_attr = &mutex->__def_attr;
 
 	if( mutex == NULL )
 		return( EINVAL );
 
+	/* Our own copy of the attributes: callers (GLib's GRecMutex among them)
+	   destroy theirs, often a local, straight after pthread_mutex_init() */
 	if( attr == NULL )
-	{
-		mutex_attr = &mutex->__def_attr;
-		pthread_mutexattr_init( mutex_attr ); 
-	}
+		pthread_mutexattr_init( mutex_attr );
 	else
-		mutex_attr = (pthread_mutexattr_t*)attr;
+		*mutex_attr = *attr;
 
 	mutex->__owner = pthread_self();		/* Mutex owner */
 	mutex->__count = 0;						/* Lock count  */
-	mutex->__attr = mutex_attr;				/* Our own copy of the mutex attributes */
+	mutex->__attr = mutex_attr;
 
 	switch( mutex_attr->__mutexkind )
 	{
@@ -81,7 +80,8 @@ int pthread_mutex_init(pthread_mutex_t *mutex, const pthread_mutexattr_t *attr)
 
 		default:
 		{
-			pthread_mutex_destroy( mutex );
+			mutex->__attr = NULL;
+			mutex->__mutex = 0;
 			return( EINVAL );
 		}
 	};
@@ -96,6 +96,21 @@ int pthread_mutex_init(pthread_mutex_t *mutex, const pthread_mutexattr_t *attr)
 	return( 0 );
 }
 
+/* First use of a mutex that pthread_mutex_init() hasn't set up: a static
+   PTHREAD_MUTEX_INITIALIZER or PTHREAD_RECURSIVE_MUTEX_INITIALIZER, or zeroed
+   memory.  Keeps the kind the initialiser gave; process-private, as before. */
+static int __pt_mutex_init_lazy( pthread_mutex_t *mutex )
+{
+	pthread_mutexattr_t attr;
+
+	pthread_mutexattr_init( &attr );
+	if( mutex->__def_attr.__mutexkind == PTHREAD_MUTEX_RECURSIVE ||
+		mutex->__def_attr.__mutexkind == PTHREAD_MUTEX_ERRORCHECK ||
+		mutex->__def_attr.__mutexkind == PTHREAD_MUTEX_NORMAL )
+		attr.__mutexkind = mutex->__def_attr.__mutexkind;
+	return( pthread_mutex_init( mutex, &attr ) );
+}
+
 int pthread_mutex_lock(pthread_mutex_t *mutex)
 {
 	__pt_assert( mutex != NULL );
@@ -104,13 +119,14 @@ int pthread_mutex_lock(pthread_mutex_t *mutex)
 		return( EINVAL );
 
 	if( ( mutex->__attr == 0 ) || ( mutex->__mutex == 0 ) )
-		pthread_mutex_init( mutex, NULL );
+		__pt_mutex_init_lazy( mutex );
 
 	if( mutex->__attr->__mutexkind == PTHREAD_MUTEX_ERRORCHECK )
 		if( ( mutex->__count > 0 ) && ( pthread_equal( mutex->__owner, pthread_self() ) ) )
 			return( EDEADLK );
 
 	__pt_lock_mutex( mutex->__mutex );
+	mutex->__owner = pthread_self();	/* for unlock's and trylock's checks */
 	atomic_add( (atomic_t*)&mutex->__count, 1 );		/* This takes care of PTHREAD_MUTEX_RECURSIVE */
 
 	return( 0 );
@@ -129,9 +145,11 @@ int pthread_mutex_trylock(pthread_mutex_t *mutex)
 		return( EINVAL );
 
 	if( ( mutex->__attr == 0 ) || ( mutex->__mutex == 0 ) )
-		pthread_mutex_init( mutex, NULL );
+		__pt_mutex_init_lazy( mutex );
 
-	if( mutex->__count > 0 )
+	/* A recursive mutex this thread holds is taken again */
+	if( mutex->__count > 0 && !( mutex->__attr->__mutexkind == PTHREAD_MUTEX_RECURSIVE &&
+		pthread_equal( mutex->__owner, pthread_self() ) ) )
 		return( EBUSY );
 
 	return( pthread_mutex_lock( mutex ) );
@@ -143,7 +161,7 @@ int __pt_mutex_cannot_unlock(pthread_mutex_t *mutex)
 		return( EINVAL );
 
 	if( ( mutex->__attr == 0 ) || ( mutex->__mutex == 0 ) )
-		return( pthread_mutex_init( mutex, NULL ) );
+		return( __pt_mutex_init_lazy( mutex ) );
 
 	if( ( mutex->__attr->__mutexkind == PTHREAD_MUTEX_ERRORCHECK ) || ( mutex->__attr->__mutexkind == PTHREAD_MUTEX_RECURSIVE ))
 		if( ( mutex->__count == 0 ) || ( pthread_equal( mutex->__owner, pthread_self() ) == 0 ) )

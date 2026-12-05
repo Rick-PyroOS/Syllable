@@ -64,7 +64,7 @@ function(_syllable_doc name dir doxyfile)
   set(_doc_stamps ${_doc_stamps} ${out}.stamp PARENT_SCOPE)
 endfunction()
 
-set(_libsyllable ${PROJECT_SOURCE_DIR}/system/sys/appserver/libsyllable)
+set(_libsyllable ${PROJECT_SOURCE_DIR}/system/sys/libraries/libsyllable)
 _syllable_doc(libsyllable ${_libsyllable} libsyllable.dox
   "INPUT=. util gui storage translation ${_hdr}/util ${_hdr}/gui ${_hdr}/storage ${_hdr}/translation"
   "INCLUDE_PATH=${_hdr}")

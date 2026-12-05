@@ -1,0 +1,72 @@
+{
+  "name": "Pyro",
+  "description": "Pyro's own colours, from the website (pyro-os.org): neutral greys with the flame colours of the logo (red, orange, amber) as accents.",
+  "modes": {
+    "light": {
+      "normal": "#e9e9ec",
+      "shine": "#ffffff",
+      "shadow": "#a3a2a8",
+      "window_border_active": "#e8432e",
+      "window_border": "#c9c8cd",
+      "menu_text": "#121214",
+      "menu_text_selected": "#ffffff",
+      "menu": "#f6f6f7",
+      "menu_selected": "#e8432e",
+      "scrollbar": "#d6d5da",
+      "scrollbar_knob": "#f2f2f4",
+      "list_header": "#dcdbe0",
+      "list_header_text": "#121214",
+      "icon_text": "#121214",
+      "icon_selected": "#ffb48f",
+      "icon_background": "#ffffff",
+      "focus": "#ff7a3c",
+      "disabled": "#75747b",
+      "text": "#121214",
+      "text_background": "#ffffff",
+      "selection": "#e8432e",
+      "selection_text": "#ffffff",
+      "gradients": {
+        "title_active": [ "#fbfbfc", "#e6e6ea" ],
+        "title": [ "#f1f1f3", "#e9e9ec" ],
+        "accent": [ "#e8432e", "#f9a825" ],
+        "button_hover": [ "#dededf", "#d0cfd5" ],
+        "button_pressed": [ "#c4c3c9", "#b8b7bd" ],
+        "close_hover": [ "#f0553f", "#d8392a" ],
+        "close_pressed": [ "#c9301f", "#ad2617" ]
+      }
+    },
+    "dark": {
+      "normal": "#202024",
+      "shine": "#3a3a41",
+      "shadow": "#0c0c0e",
+      "window_border_active": "#e8432e",
+      "window_border": "#2a2a2f",
+      "menu_text": "#e7e6e3",
+      "menu_text_selected": "#ffffff",
+      "menu": "#1a1a1d",
+      "menu_selected": "#b32c34",
+      "scrollbar": "#1a1a1d",
+      "scrollbar_knob": "#33333a",
+      "list_header": "#2a2a2f",
+      "list_header_text": "#e7e6e3",
+      "icon_text": "#e7e6e3",
+      "icon_selected": "#6a1f24",
+      "icon_background": "#121214",
+      "focus": "#ff7a3c",
+      "disabled": "#75747b",
+      "text": "#e7e6e3",
+      "text_background": "#121214",
+      "selection": "#b32c34",
+      "selection_text": "#ffffff",
+      "gradients": {
+        "title_active": [ "#36363d", "#26262b" ],
+        "title": [ "#29292e", "#222226" ],
+        "accent": [ "#e8432e", "#f9a825" ],
+        "button_hover": [ "#4a4a53", "#3c3c44" ],
+        "button_pressed": [ "#18181b", "#121214" ],
+        "close_hover": [ "#ee4a34", "#c8341f" ],
+        "close_pressed": [ "#a82a1c", "#8a2114" ]
+      }
+    }
+  }
+}

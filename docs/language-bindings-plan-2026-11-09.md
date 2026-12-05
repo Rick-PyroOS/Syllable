@@ -10,7 +10,7 @@ Recommended order: C layer, then Python (cheapest, proves the design), then Rust
 
 ## 2. What there is to bind
 
-**Two libraries, one name.** On `main`, `libos.so` is just a symlink to `libsyllable.so.8` (`libsyllable/Makefile:73`, `CMakeLists.txt:47`). On `cairo`, `system/sys/appserver/libos` is a new library, `libos.so.1`, built on cairo and pango, with headers under `include/pyro/pyro/` (about 340 headers). The lambda-handlers plan already targets that libos. **Bindings should target cairo's libos only**, and treat libsyllable as the frozen compatibility library.
+**Two libraries, one name.** On `main`, `libos.so` is just a symlink to `libsyllable.so.8` (`libsyllable/Makefile:73`, `CMakeLists.txt:47`). On `cairo`, `system/sys/libraries/libos` is a new library, `libos.so.1`, built on cairo and pango, with headers under `include/os/` (about 340 headers). The lambda-handlers plan already targets that libos. **Bindings should target cairo's libos only**, and treat libsyllable as the frozen compatibility library.
 
 **The C++ GUI/app kit** (namespace `os::`): `util/` (32 headers: Application, Looper, Handler, Message, Messenger, String, Settings, Thread...), `gui/` (58 headers: Window, View and the widgets), `storage/` (16), `translation/`, `media/`.
 
@@ -165,7 +165,7 @@ Checked on 2026-11-10 against `main` and `cairo` in `~/Code/Rick-PyroOS/Syllable
 
 ### 10.0 How Dock plugins work today
 
-- **Header:** `system/sys/include/syllable/appserver/dockplugin.h` (cairo also has a copy at `pyro/pyro/appserver/dockplugin.h`). `class os::DockPlugin` has pure virtuals `Initialize()`, `Delete()` and `GetIdentifier()`, two optional hooks `ScreenModeChanged()` and `DesktopActivated()`, and helpers `AddView(os::View*)`, `RemoveView(view, thread)`, `GetApp()` (the Dock window), `GetPath()`.
+- **Header:** `system/sys/include/syllable/appserver/dockplugin.h` (cairo also has a copy at `system/sys/include/os/appserver/dockplugin.h`). `class os::DockPlugin` has pure virtuals `Initialize()`, `Delete()` and `GetIdentifier()`, two optional hooks `ScreenModeChanged()` and `DesktopActivated()`, and helpers `AddView(os::View*)`, `RemoveView(view, thread)`, `GetApp()` (the Dock window), `GetPath()`.
 - **Entry point:** one `extern "C" DockPlugin* init_dock_plugin()`. There is **no API version** constant or check. Clock, CpuSpeed, Address and Camera declare it with `(os::Path, os::Looper*)` arguments, but the Dock calls it with none, so those arguments are garbage (unused, so harmless today).
 - **Loading:** `DockWin::AddPlugin()` (`dock/Dock.cpp:852`) accepts only `.so` files in `/system/extensions/dock` (or `/boot/system/extensions/dock`), then calls `load_library(..., IM_ADDON_SPACE)`, `get_symbol_address("init_dock_plugin")`, `SetApp(this, id)` and `Initialize()`. The list of plugins comes from the Dock's settings and the `os/Dock/SetPlugins` event; there's no folder scan. A plugin whose `Initialize()` fails is leaked, not unloaded.
 - **Threading:** plugins are not Loopers. `Initialize()`, `Delete()`, the hooks, and every plugin view's `Paint`/`MouseDown`/`TimerTick` run on the **Dock window's thread**, because `AddView` makes the view a child of the Dock's own view (`Dock.cpp:699`). Plugins that need background work bring their own thread (Clock's `os::Thread`, Eyes' own `Looper`), and `RemoveView(view, thread)` makes the Dock wait for that thread before unloading.

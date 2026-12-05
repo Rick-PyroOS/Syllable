@@ -94,7 +94,7 @@ Webster, or offline, their source shows instead.
 A static library every server links with (`LIBS libserver`, which
 `syllable_server()` in CMake adds).  Headers in
 `system/sys/include/servers/libserver/`, sources in
-`system/sys/servers/libserver/`.
+`system/sys/libraries/libserver/`.
 
 \mermaid
 classDiagram

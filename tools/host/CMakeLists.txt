@@ -21,7 +21,7 @@ project(SyllableHostTools C CXX)
 
 get_filename_component(SYLLABLE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../.. ABSOLUTE)
 set(SYS ${SYLLABLE_SOURCE_DIR}/system)
-set(LIBSYL ${SYS}/sys/appserver/libsyllable)
+set(LIBSYL ${SYS}/sys/libraries/libsyllable)
 set(UTILS ${SYS}/apps/utils)
 
 find_program(PATCH patch REQUIRED)

@@ -42,6 +42,9 @@ public:
     status_t	SetDoubleClickTime( bigtime_t nDelay );
     bigtime_t	GetDoubleClickTime() const;
 
+    /* Deprecated: the input server owns key repeat; these only keep the
+       ABI and return defaults.  Use Application::GetKeyboardConfig() and
+       Application::SetKeyboardTimings(). */
     status_t	SetKeyDelay( bigtime_t nDelay );
     status_t	SetKeyRepeat( bigtime_t nDelay );
     

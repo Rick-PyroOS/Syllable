@@ -9,7 +9,7 @@ Status as of 2026-11-29 (feat/input-server, Syllable).
 ## Why
 - `system/sys/servers/inputserver/devices/usbkeyboard/keyboard.cpp`: `SetLED()` is `/* TODO: */` (`:127`) and `InitCheck()` says `/* TODO: LEDS */` (`:209`).
 - The kernel `usb_hid` driver (`system/sys/kernel/drivers/input/usb_hid/hid.c`) has no LED support. `usbkeyb_ioctl()` (`:164`) just returns 0, and the driver never sends a HID output report: it only reads the interrupt-in reports.
-- The appserver's own `system/sys/appserver/appserver/drivers/input/usbkeyboard/keyboard.cpp` doesn't set LEDs either: its `SetLED()` (`:94`) is `/* TODO: */` too.
+- The appserver's own `system/sys/servers/inputserver/devices/usbkeyboard/keyboard.cpp` doesn't set LEDs either: its `SetLED()` (`:94`) is `/* TODO: */` too.
 
 ## What's needed
 1. Kernel `usb_hid`: add an LED ioctl. Either reuse the PS/2 codes in `system/sys/include/syllable/posix/ioctl.h` (`IOCTL_KBD_LEDRST` at `:93`, then `NUMLOC`, `CAPLOC`, `SCRLOC`, which toggle, as `ps2.c` handles them), or better, add a "set absolute" variant. On each call, send a HID output report on the keyboard's interface: a SET_REPORT control request (bmRequestType 0x21, bRequest 0x09, wValue 0x0200, wIndex = interface number, 1 byte) through `g_psBus->control_msg()`. `hid.c:484` uses `control_msg` for GET_DESCRIPTOR and is a model. Keyboards that use report IDs need the ID in wValue's low byte and as the first data byte. The LED bits in the boot protocol are 0x01 NumLock, 0x02 CapsLock, 0x04 ScrollLock and 0x08 Compose. Note the order differs from PS/2 (`ps2.c` `g_nKbdLedStatus`), which uses 0x01 Scroll, 0x02 Num and 0x04 Caps.

@@ -259,18 +259,24 @@ syllable_port(zlib
         include/zlib.h:/usr/index/include/zlib.h include/zconf.h:/usr/index/include/zconf.h
         lib/pkgconfig/zlib.pc:/usr/index/lib/pkgconfig/zlib.pc)
 
-# FreeType and LibPNG are linked in statically, as in the release (Builder's
-# "stage" packages): the staging sysroot only, not the boot volume
-syllable_port(freetype
-  PORT FreeType-2.3.9
-  URL https://download.savannah.gnu.org/releases/freetype/freetype-old/freetype-2.3.9.tar.bz2
-  SHA256 51a033bce9904d73e0821e8e2bba24bd319619d7d1b2e9eeccac611580242ab6
-  DEST sysroot BYPRODUCTS ${SYLLABLE_STAGING}/lib/libfreetype.a)
+# LibPNG, shared: the only libpng (the PNG translator, Webster, the
+# appserver's screenshots, cairo).  One copy in a process: an application
+# on libos has cairo's and loads the PNG translator, and Syllable's loader
+# has no symbol versioning, so two would mix.  Linked from /system/libraries
+# too, as zlib is: the translator is loaded by programs init starts.
+# FreeType is shared the same way (cmake/ports/30-cairo.cmake).
 syllable_port(libpng
-  PORT LibPNG-1.2.37
-  URL https://download.sourceforge.net/libpng/libpng-1.2.37.tar.bz2
-  SHA256 682960b55527b54bada90e959c2d42679444a1db43677c77eb645a29645f86d1
-  DEST sysroot DEPENDS zlib BYPRODUCTS ${SYLLABLE_STAGING}/lib/libpng.a)
+  PORT libpng-1.6.59
+  URL https://download.sourceforge.net/libpng/libpng-1.6.59.tar.xz
+  SHA256 d80dd2a38a37f803cb9b6ac7b14bd6e74ddc3b654780a8380bdf93523fdb4389
+  PREFIX /usr/libpng/1.6.59
+  COMPILER 9.5.0
+  CONFIGURE "CFLAGS=-O2" --disable-tools --enable-hardware-optimizations=no
+  SHARED SYSROOT DEPENDS zlib
+  BYPRODUCTS ${SYLLABLE_STAGING}/lib/libpng16.so
+  LINKS lib/libpng16.so.16:/system/libraries/libpng16.so.16
+        @bin:/usr/index/bin @lib:/usr/index/lib @lib/pkgconfig:/usr/index/lib/pkgconfig
+        @include:/usr/index/include)
 
 # ---- Webster's libraries: static, build-time only --------------------------------
 
@@ -422,13 +428,13 @@ add_library(syllable::z ALIAS syllable_z)
 add_library(syllable_freetype INTERFACE)
 target_include_directories(syllable_freetype SYSTEM INTERFACE
   ${SYLLABLE_STAGING}/include/freetype2 ${SYLLABLE_STAGING}/include)
-target_link_libraries(syllable_freetype INTERFACE ${SYLLABLE_STAGING}/lib/libfreetype.a syllable_z)
+target_link_libraries(syllable_freetype INTERFACE ${SYLLABLE_STAGING}/lib/libfreetype.so syllable_z)
 add_dependencies(syllable_freetype freetype)
 add_library(syllable::freetype ALIAS syllable_freetype)
 
 add_library(syllable_png INTERFACE)
 target_include_directories(syllable_png SYSTEM INTERFACE ${SYLLABLE_STAGING}/include)
-target_link_libraries(syllable_png INTERFACE ${SYLLABLE_STAGING}/lib/libpng.a syllable_z)
+target_link_libraries(syllable_png INTERFACE ${SYLLABLE_STAGING}/lib/libpng16.so syllable_z)
 add_dependencies(syllable_png libpng)
 add_library(syllable::png ALIAS syllable_png)
 
@@ -487,9 +493,20 @@ add_library(syllable::fzf ALIAS syllable_fzf)
 # syllable::gtest: Google Test; syllable::gtest_main adds its main().
 # syllable::gmock carries Google Test as well.  Not SYSTEM: GCC 4.1.2 for
 # Syllable takes -isystem headers as extern "C", which C++ headers can't be.
+# Nor by ${SYLLABLE_STAGING}/include itself: other ports (cairo, cJSON,
+# libxml2...) put that folder on -isystem, and GCC drops a -I that is also a
+# system folder, so a test linking libos got Google Test as extern "C".  A
+# folder of its own holds links to just gtest/ and gmock/, found by -I first.
+set(_gtest_include ${CMAKE_BINARY_DIR}/googletest-include)
+file(MAKE_DIRECTORY ${_gtest_include})
+foreach(dir gtest gmock)
+  if(NOT IS_SYMLINK ${_gtest_include}/${dir})
+    file(CREATE_LINK ${SYLLABLE_STAGING}/include/${dir} ${_gtest_include}/${dir} SYMBOLIC)
+  endif()
+endforeach()
 foreach(lib gtest gtest_main gmock gmock_main)
   add_library(syllable_${lib} INTERFACE)
-  target_include_directories(syllable_${lib} INTERFACE ${SYLLABLE_STAGING}/include)
+  target_include_directories(syllable_${lib} INTERFACE ${_gtest_include})
   target_link_libraries(syllable_${lib} INTERFACE ${SYLLABLE_STAGING}/lib/lib${lib}.a)
   add_dependencies(syllable_${lib} googletest)
   add_library(syllable::${lib} ALIAS syllable_${lib})

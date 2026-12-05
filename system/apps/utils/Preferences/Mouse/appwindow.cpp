@@ -46,7 +46,8 @@ public:
 
 	void _SetMouseConfig( float speed, float accel, int32 doubleclick, bool swapbuttons )
 	{
-		/* The input server owns the mouse settings; it passes them on to the appserver */
+		/* The input server owns the mouse settings; it passes the
+		   double-click delay on to the appserver */
 		InputServerSettings cSettings;
 
 		if( get_input_server_settings( cSettings ) == 0 )
@@ -56,18 +57,9 @@ public:
 			cSettings.SetDoubleClickDelay( doubleclick );	/* microseconds */
 			cSettings.SetDoubleClickTime( doubleclick );
 			cSettings.SetMouseSwapButtons( swapbuttons );
-			if( set_input_server_settings( cSettings ) >= 0 )
-				return;
+			set_input_server_settings( cSettings );
 		}
-
-		/* No input server: fall back to the appserver */
-		Message cReq( DR_SET_MOUSE_CFG );
-
-		cReq.AddFloat( "speed", speed );
-		cReq.AddFloat( "acceleration", accel );
-		cReq.AddInt32( "doubleclick", doubleclick );
-		cReq.AddBool( "swapbuttons", swapbuttons );
-		Messenger( Application::GetInstance()->GetServerPort() ).SendMessage( &cReq );
+		/* No input server: nothing to set (there's no mouse without it) */
 	}
 
 	void _GetMouseConfig( float& speed, float& accel, int32& doubleclick, bool& swapbuttons )
@@ -82,17 +74,7 @@ public:
 			swapbuttons = cSettings.GetMouseSwapButtons();
 			return;
 		}
-
-		/* No input server: fall back to the appserver */
-		Message cReq( DR_GET_MOUSE_CFG );
-		Message cReply;
-
-		Messenger( Application::GetInstance()->GetServerPort() ).SendMessage( &cReq, &cReply );
-
-		cReply.FindFloat( "speed", &speed );
-		cReply.FindFloat( "acceleration", &accel );
-		cReply.FindInt32( "doubleclick", &doubleclick );
-		cReply.FindBool( "swapbuttons", &swapbuttons );
+		/* No input server: the values are left as the caller set them */
 	}
 
 	void _SetSliders( float speed, float accel, int32 doubleclick, bool swapbuttons )
