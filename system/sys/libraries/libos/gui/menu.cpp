@@ -19,6 +19,7 @@
  */
 
 
+#include <algorithm>
 #include <stdio.h>
 #include <assert.h>
 #include <gui/desktop.h>

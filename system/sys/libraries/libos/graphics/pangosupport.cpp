@@ -13,6 +13,7 @@
 // One Pango font map, one lock and one set of font options for the process
 // (pangosupport.h)
 
+#include <string.h>
 #include <util/locker.h>
 #include <gui/fontdefaults.h>
 

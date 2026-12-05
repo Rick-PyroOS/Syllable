@@ -29,6 +29,7 @@
 
 */
 
+#include <stdlib.h>
 #include <assert.h>
 #include <gui/window.h>
 #include <gui/tableview_v2.h>

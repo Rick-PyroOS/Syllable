@@ -2,6 +2,7 @@
  *  parents, on a path that is already there, and on files in the way.
  */
 
+#include <unistd.h>
 #include "test_util.h"
 
 #include <storage/directory.h>

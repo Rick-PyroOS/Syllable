@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "view.h"
 
 #include <gui/stringview.h>

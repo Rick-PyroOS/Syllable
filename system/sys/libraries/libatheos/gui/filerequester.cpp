@@ -17,6 +17,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <stdlib.h>
 #include <gui/filerequester.h>
 #include <gui/directoryview.h>
 #include <gui/textview.h>

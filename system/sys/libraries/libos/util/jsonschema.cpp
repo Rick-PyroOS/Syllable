@@ -29,6 +29,7 @@
  *  with \d \w \s (and \D \W \S) of ECMA-262's.
  */
 
+#include <stdlib.h>
 #include "jsonschema.h"
 #include <cjson/cJSON.h>
 

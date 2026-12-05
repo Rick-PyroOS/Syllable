@@ -1,3 +1,5 @@
+#include <stdlib.h>
+#include <stdio.h>
 #include <util/keymap.h>
 
 using namespace os;

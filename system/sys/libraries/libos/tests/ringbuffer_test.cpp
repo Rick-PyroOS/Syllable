@@ -3,6 +3,7 @@
  *  and a random run of each kind against std::deque.
  */
 
+#include <algorithm>
 #include <gtest/gtest.h>
 
 #include <util/ringbuffer.h>

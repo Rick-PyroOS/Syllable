@@ -3,6 +3,7 @@
  *  random run checked against a plain list.
  */
 
+#include <algorithm>
 #include <gtest/gtest.h>
 
 #include <util/hashmap.h>

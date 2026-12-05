@@ -1,3 +1,4 @@
+#include <string.h>
 #include <translation/translator.h>
 #include <gui/view.h>
 #include <util/exceptions.h>

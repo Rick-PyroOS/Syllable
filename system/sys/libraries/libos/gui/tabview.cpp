@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <algorithm>
 #include <stdio.h>
 
 #include <gui/tabview.h>

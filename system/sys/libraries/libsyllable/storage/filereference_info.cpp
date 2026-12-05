@@ -18,6 +18,9 @@
  *  MA 02111-1307, USA
  */
 
+#include <algorithm>
+#include <limits.h>
+#include <string.h>
 #include <atheos/types.h>
 #include <atheos/kernel.h>
 #include <atheos/fs_attribs.h>

@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "view.h"
 #include <gui/button.h>
 #include <gui/view.h>

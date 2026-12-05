@@ -1,6 +1,7 @@
 /*  os::JSON: the Get/Set methods, nesting, files, Flattenable and os::Message.
  */
 
+#include <string.h>
 #include "test_util.h"
 
 #include <util/json.h>

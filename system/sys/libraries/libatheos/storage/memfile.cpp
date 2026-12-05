@@ -1,6 +1,9 @@
+#include <string.h>
 #include <storage/memfile.h>
 #include <stdlib.h>
-#include <iostream.h>
+#include <iostream>	// pre-standard <iostream.h> is gone from GCC 9.5's libstdc++
+using std::cout;
+using std::endl;
 
 #define MIN_BLOCK_SIZE		1024
 //#define MIN_BLOCK_SIZE		2

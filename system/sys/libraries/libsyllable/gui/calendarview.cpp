@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <gui/calendarview.h>
 #include <util/application.h>
 

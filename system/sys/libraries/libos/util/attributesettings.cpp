@@ -18,6 +18,7 @@
  */
 
 
+#include <stdlib.h>
 #include "syllable/kdebug.h"
 #include <atheos/kernel.h>
 #include <atheos/types.h>

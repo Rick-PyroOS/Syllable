@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <string.h>
 #include <gui/checkmenu.h>
 #include <util/message.h>
 

@@ -1,3 +1,4 @@
+#include <string.h>
 #include <gui/checknode.h>
 using namespace os;
 

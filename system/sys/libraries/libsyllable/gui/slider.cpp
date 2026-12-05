@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <algorithm>
 #include <assert.h>
 #include <stdio.h>
 

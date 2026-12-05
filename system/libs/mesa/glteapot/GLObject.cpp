@@ -22,6 +22,7 @@
  * resources, and the object's menu (colour, solidity) is ObjectView's.
  */
 
+#include <stdlib.h>
 #include "GLObject.h"
 
 #include <math.h>

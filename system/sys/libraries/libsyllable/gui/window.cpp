@@ -18,6 +18,8 @@
  *  MA 02111-1307, USA
  */
 
+#include <limits.h>
+#include <string.h>
 #include <assert.h>
 #include <stdio.h>
 

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <gui/bitmap.h>
 #include <gui/guidefines.h>
 #include <util/message.h>

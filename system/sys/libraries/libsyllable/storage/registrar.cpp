@@ -18,6 +18,8 @@
  *  MA 02111-1307, USA
  */
 
+#include <limits.h>
+#include <stdlib.h>
 #include <gui/stringview.h>
 #include <gui/treeview.h>
 #include <gui/button.h>

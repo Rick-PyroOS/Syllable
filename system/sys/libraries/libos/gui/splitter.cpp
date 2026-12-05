@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <algorithm>
 #include <gui/view.h>
 #include <gui/rect.h>
 #include <gui/splitter.h>

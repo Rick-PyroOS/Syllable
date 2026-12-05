@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "view.h"
 
 ControlsLayoutView::ControlsLayoutView(const os::Rect& cFrame) : BaseView(cFrame){

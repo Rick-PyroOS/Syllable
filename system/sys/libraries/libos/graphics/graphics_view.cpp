@@ -20,6 +20,8 @@
 /*																			 */
 ///////////////////////////////////////////////////////////////////////////////
 
+#include <string.h>
+#include <stdio.h>
 #include <string>
 #include <appserver/protocol.h>
 #include <cairo/cairo.h>

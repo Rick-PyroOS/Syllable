@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "view.h"
 
 TextViewsLayoutView::TextViewsLayoutView(const os::Rect& cFrame) : BaseView(cFrame){

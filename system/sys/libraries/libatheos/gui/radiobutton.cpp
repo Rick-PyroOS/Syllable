@@ -34,6 +34,7 @@
  */
 
 
+#include <string.h>
 #include <gui/radiobutton.h>
 
 #include <gui/bitmap.h>

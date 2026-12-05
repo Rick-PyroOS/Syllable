@@ -25,6 +25,7 @@
  *
  */
 
+#include <string.h>
 #include <assert.h>
 #include <atheos/types.h>
 

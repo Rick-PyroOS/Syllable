@@ -1,3 +1,4 @@
+#include <string.h>
 #include <storage/memfile.h>
 #include <stdlib.h>
 #include <iostream>

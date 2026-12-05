@@ -1,3 +1,5 @@
+#include <string.h>
+#include <stdlib.h>
 #include <util/settings.h>
 #include <util/application.h>
 #include <util/variant.h>

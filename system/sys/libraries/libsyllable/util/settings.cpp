@@ -1,3 +1,5 @@
+#include <string.h>
+#include <stdlib.h>
 #include <util/settings.h>
 #include <util/json.h>
 #include <util/xml.h>

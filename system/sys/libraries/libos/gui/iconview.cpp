@@ -18,6 +18,8 @@
  *  MA 02111-1307, USA
  */
  
+#include <algorithm>
+#include <stdio.h>
 #include <atheos/time.h>
 #include <gui/image.h>
 #include <gui/font.h>

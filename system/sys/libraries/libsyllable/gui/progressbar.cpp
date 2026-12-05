@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <algorithm>
 #include <gui/progressbar.h>
 #include <gui/font.h>
 

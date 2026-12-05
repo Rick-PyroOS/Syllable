@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <string.h>
 #include <util/circularbuffer.h>
 #include <errno.h>
 #include <memory.h>

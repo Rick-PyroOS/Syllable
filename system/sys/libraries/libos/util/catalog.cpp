@@ -17,6 +17,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <algorithm>
 #include <util/catalog.h>
 #include <util/application.h>
 #include <gui/exceptions.h>

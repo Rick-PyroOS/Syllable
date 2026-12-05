@@ -1,3 +1,5 @@
+#include <time.h>
+#include <stdlib.h>
 #include <util/random.h>
 
 using namespace os;

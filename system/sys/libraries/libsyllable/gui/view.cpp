@@ -18,6 +18,8 @@
  *  MA 02111-1307, USA
  */
 
+#include <algorithm>
+#include <string.h>
 #include <stdio.h>
 #include <atheos/types.h>
 

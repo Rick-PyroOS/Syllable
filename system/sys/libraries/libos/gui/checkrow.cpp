@@ -1,3 +1,4 @@
+#include <string.h>
 #include <gui/checkrow.h>
 #include <gui/font.h>
 #include <gui/guidefines.h>

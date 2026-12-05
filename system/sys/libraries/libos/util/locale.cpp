@@ -17,6 +17,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <stdlib.h>
 #include <util/locale.h>
 #include <util/resources.h>
 #include <util/settings.h>
