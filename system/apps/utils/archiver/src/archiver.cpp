@@ -15,6 +15,8 @@
   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 */
 
+#include <string.h>
+#include <stdio.h>
 #include "archiver.h"
 #include "flowlayout.h"
 #include "settings.h"

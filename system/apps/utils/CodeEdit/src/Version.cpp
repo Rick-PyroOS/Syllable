@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "Version.h"
 
 const char* Version(void)

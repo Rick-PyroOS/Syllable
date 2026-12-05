@@ -27,6 +27,9 @@
 **
 ***********************************************/ 
 
+#include <time.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include "locator_window.h"
 
 /***********************************************

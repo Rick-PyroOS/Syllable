@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "provider.h"
 #include "../../fuzzy.h"
 #include "atheos/filesystem.h"

@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <stdio.h>
 #include <util/application.h>
 #include <util/message.h>

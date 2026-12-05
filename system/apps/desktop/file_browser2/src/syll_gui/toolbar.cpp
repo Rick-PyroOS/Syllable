@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "toolbar.h"
 #include <gui/imagebutton.h>
 #include <gui/popupmenu.h>

@@ -1,5 +1,6 @@
 #ifndef APPLICATION_H
 #define APPLICATION_H
+#include <stdio.h>
 
 #include <util/application.h>
 #include <gui/window.h>

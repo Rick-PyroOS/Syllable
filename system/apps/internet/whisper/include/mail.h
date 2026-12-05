@@ -20,6 +20,8 @@
 
 #ifndef WHISPER_MAIL_H_
 #define WHISPER_MAIL_H_
+#include <string.h>
+#include <stdlib.h>
 
 #include <time.h>
 

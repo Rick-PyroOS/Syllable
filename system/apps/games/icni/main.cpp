@@ -1,3 +1,5 @@
+#include <time.h>
+#include <stdlib.h>
 #include <gui/window.h>
 #include <gui/requesters.h>
 #include <util/application.h>

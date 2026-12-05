@@ -1,3 +1,7 @@
+#include <limits.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include "mainwindow.h"
 #include "messages.h"
 #include <unistd.h>

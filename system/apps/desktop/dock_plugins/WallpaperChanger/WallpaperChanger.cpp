@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include "WallpaperChanger.h"
 #include "messages.h"                                                                                                                                                                                                   
 #include <util/event.h>

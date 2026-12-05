@@ -17,6 +17,8 @@
  *  MA 02111-1307, USA
  */
 
+#include <algorithm>
+#include <stdio.h>
 #include "MediaPlayer.h"
 #include <iostream>
 #include <cassert>

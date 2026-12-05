@@ -18,6 +18,7 @@
  */
  
 
+#include <stdio.h>
 #include <atheos/image.h>
 #include <appserver/protocol.h>
 #include <gui/requesters.h>

@@ -18,6 +18,7 @@
  * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA
  */
 
+#include <stdio.h>
 #include <transport.h>
 #include <pop3_transport.h>
 #include <smtp_transport.h>

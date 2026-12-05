@@ -19,6 +19,9 @@
  
 
 
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include <iostream>
 #include <util/settings.h>
 #include "mainwindow.h"

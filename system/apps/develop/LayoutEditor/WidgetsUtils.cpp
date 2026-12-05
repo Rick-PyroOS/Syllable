@@ -1,3 +1,5 @@
+#include <string.h>
+#include <stdio.h>
 #include "Widgets.h"
 #include "WidgetsUtils.h"
 

@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "SettingsTab_Font.h"
 
 #include <gui/button.h>

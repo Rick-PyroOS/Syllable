@@ -8,7 +8,7 @@
 #include <gui/desktop.h>
 #include <gui/requesters.h>
 #include <gui/imagebutton.h>
-#include <fstream.h>
+#include <fstream>	// pre-standard <fstream.h> is gone from GCC 9.5's libstdc++
 #include <gui/menu.h>
 #include <util/application.h>
 

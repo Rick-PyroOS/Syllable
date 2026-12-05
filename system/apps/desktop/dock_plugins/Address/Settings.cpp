@@ -1,3 +1,5 @@
+#include <stdlib.h>
+#include <stdio.h>
 #include "Settings.h"
 
 NewEditWindow::NewEditWindow(bool bIsNew,Window* pcParent) : Window(Rect(0,0,250,100),"newedit_wind","NewEditWindow",WND_NOT_RESIZABLE)

@@ -1,5 +1,6 @@
 #ifndef __TRANSFERTHREAD_H__
 #define __TRANSFERTHREAD_H__
+#include <stdio.h>
 
 #include <util/thread.h>
 #include <util/message.h>

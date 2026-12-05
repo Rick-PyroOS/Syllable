@@ -18,6 +18,11 @@
  *  MA 02111-1307, USA
  */
 
+#include <algorithm>
+#include <limits.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include "ColdFish.h"
 #include <iostream>
 #include <fstream>
@@ -766,7 +771,7 @@ bool CFApp::OpenList( os::String zFileName )
 		return ( false );
 	}
 	/* Read header */
-	if ( hIn.getline( zTemp, 255, '\n' ) < 0 )
+	if ( !hIn.getline( zTemp, 255, '\n' ) )
 		return ( false );
 
 	if ( strcmp( zTemp, "<PLAYLIST-V1>" ) )
@@ -792,7 +797,7 @@ bool CFApp::OpenList( os::String zFileName )
 
 	while ( !hIn.eof() )
 	{
-		if ( hIn.getline( zTemp, 255, '\n' ) < 0 )
+		if ( !hIn.getline( zTemp, 255, '\n' ) )
 			return ( false );
 		if ( !strcmp( zTemp, "<END>" ) )
 		{
@@ -905,7 +910,7 @@ bool CFApp::OpenList( os::String zFileName )
 			continue;
 		}
 		/* We expect a second line with data */
-		if ( hIn.getline( zTemp2, 255, '\n' ) < 0 )
+		if ( !hIn.getline( zTemp2, 255, '\n' ) )
 			return ( false );
 		if ( !strcmp( zTemp, "<FILE>" ) )
 		{

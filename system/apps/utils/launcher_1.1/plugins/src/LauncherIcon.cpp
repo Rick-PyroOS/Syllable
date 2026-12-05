@@ -29,6 +29,8 @@
 	
 ************************************************************/
 
+#include <stdlib.h>
+#include <stdio.h>
 #include "../../include/launcher_plugin.h"
 #include "../../include/launcher_bar.h"
 #include "../../include/launcher_mime.h"

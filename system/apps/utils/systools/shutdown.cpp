@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <atheos/kernel.h>
 
 #include <util/application.h>

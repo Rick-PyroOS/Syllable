@@ -17,6 +17,10 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <limits.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include <util/application.h>
 #include <util/message.h>
 #include <util/resources.h>

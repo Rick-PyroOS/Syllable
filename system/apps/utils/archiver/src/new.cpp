@@ -1,3 +1,5 @@
+#include <string.h>
+#include <unistd.h>
 #include "new.h"
 #include "loadbitmap.h"
 #include <gui/font.h>

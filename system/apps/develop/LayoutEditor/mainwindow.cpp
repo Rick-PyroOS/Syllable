@@ -1,3 +1,5 @@
+#include <string.h>
+#include <stdio.h>
 #include <typeinfo>
 #include <gui/menu.h>
 #include <gui/toolbar.h>

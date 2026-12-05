@@ -4,6 +4,8 @@
 
 //This is used to open a file using the registrar through the command line
 
+#include <stdlib.h>
+#include <stdio.h>
 #include <storage/registrar.h>
 #include <storage/path.h>
 #include <gui/image.h>

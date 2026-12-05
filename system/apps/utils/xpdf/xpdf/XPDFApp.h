@@ -8,6 +8,7 @@
 
 #ifndef XPDFAPP_H
 #define XPDFAPP_H
+#include <unistd.h>
 
 #include <aconf.h>
 

@@ -18,6 +18,7 @@
  * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA
  */
 
+#include <stdio.h>
 #include <posix/errno.h>
 #include <gui/image.h>
 #include <gui/requesters.h>

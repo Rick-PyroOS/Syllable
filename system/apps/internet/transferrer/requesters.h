@@ -1,5 +1,6 @@
 #ifndef REQUESTERS_H
 #define REQUESTERS_H
+#include <stdio.h>
 
 #include <gui/window.h>
 #include <gui/textview.h>

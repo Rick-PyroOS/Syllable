@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "application.h"
 #include "mainwindow.h"
 #include "messages.h"

@@ -1,4 +1,5 @@
 
+#include <algorithm>
 #include <util/catalog.h>
 #include <util/application.h>
 #include <gui/exceptions.h>

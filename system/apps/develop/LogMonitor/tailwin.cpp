@@ -18,6 +18,8 @@
  *  MA 02111-1307, USA
  */
 
+#include <string.h>
+#include <stdio.h>
 #include <util/application.h>
 #include <gui/requesters.h>
 #include <gui/filerequester.h>

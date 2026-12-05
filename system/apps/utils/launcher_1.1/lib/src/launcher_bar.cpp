@@ -20,6 +20,8 @@
 */
 
 
+#include <stdlib.h>
+#include <unistd.h>
 #include "../../include/launcher_bar.h"
 #include "../../include/launcher_mime.h"
 

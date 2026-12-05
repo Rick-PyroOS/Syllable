@@ -79,7 +79,7 @@ class Server
 		void SetData( os::Variant cData ){m_cData = cData;};
 		os::Variant GetData( void ){return m_cData;};
 
-		Server & operator=( Server &cServer )
+		Server & operator=( const Server &cServer )	// const: std::vector<Server>::erase() assigns from rvalues
 		{
 			m_cTransport = cServer.m_cTransport;
 			m_cServer = cServer.m_cServer;

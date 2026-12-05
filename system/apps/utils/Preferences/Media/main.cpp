@@ -19,6 +19,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <string.h>
 #include <unistd.h>
 #include <iostream>
 #include <gui/desktop.h>

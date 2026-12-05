@@ -1,5 +1,6 @@
 #ifndef __GAMEVIEW_H__
 #define __GAMEVIEW_H__
+#include <time.h>
 
 #include <gui/button.h>
 #include <gui/window.h>

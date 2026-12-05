@@ -1,3 +1,5 @@
+#include <stdlib.h>
+#include <stdio.h>
 #include "mainwindow.h"
 #include "server.h"
 #include "settings.h"

@@ -14,6 +14,11 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 
+#include <time.h>
+#include <limits.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <stdio.h>
 #include "commonfuncs.h"
 #include <codeview/format_c.h>
 #include <codeview/format_java.h>

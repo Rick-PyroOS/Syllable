@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <string.h>
 #include "LoadBitmap.h"
 #include <gui/font.h>
 #include <stdio.h>

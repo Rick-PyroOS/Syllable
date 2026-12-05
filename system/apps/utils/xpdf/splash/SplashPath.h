@@ -6,6 +6,7 @@
 
 #ifndef SPLASHPATH_H
 #define SPLASHPATH_H
+#include <unistd.h>
 
 #include <aconf.h>
 

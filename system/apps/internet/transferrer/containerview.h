@@ -1,5 +1,6 @@
 #ifndef CONTAINER_VIEW_H
 #define CONTAINER_VIEW_H
+#include <stdio.h>
 
 #include <gui/layoutview.h>
 #include <util/message.h>

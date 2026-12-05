@@ -1,3 +1,7 @@
+#include <time.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include "Settings.h"
 #include "messages.h"
 #include <util/datetime.h>

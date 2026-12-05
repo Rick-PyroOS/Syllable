@@ -5,6 +5,7 @@
 //========================================================================
 
 #include <aconf.h>
+#include <string.h>
 
 #if HAVE_FREETYPE_FREETYPE_H || HAVE_FREETYPE_H
 

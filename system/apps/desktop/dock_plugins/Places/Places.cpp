@@ -22,6 +22,8 @@
 //TODO: Add settings dialog
 //TODO: Drag/Drop
                                                                                                                    
+#include <stdlib.h>
+#include <stdio.h>
 #include <vector>
 #include <gui/button.h>
 #include <gui/imagebutton.h>

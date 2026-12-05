@@ -18,6 +18,8 @@
  * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA
  */
 
+#include <string.h>
+#include <stdlib.h>
 #include <gui/filerequester.h>
 #include <storage/file.h>
 #include <util/regexp.h>

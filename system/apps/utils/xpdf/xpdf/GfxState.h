@@ -8,6 +8,7 @@
 
 #ifndef GFXSTATE_H
 #define GFXSTATE_H
+#include <unistd.h>
 
 #include <aconf.h>
 
