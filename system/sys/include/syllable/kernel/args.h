@@ -20,10 +20,18 @@
 #ifndef __F_KERNEL_ARGS_H__
 #define __F_KERNEL_ARGS_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 bool get_str_arg( char* pzValue, const char* pzName, const char* pzArg, int nArgLen );
 bool get_num_arg( uint32* pnValue, const char* pzName, const char* pzArg, int nArgLen );
 bool get_bool_arg( bool* pnValue, const char* pzName, const char* pzArg, int nArgLen );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_ARGS_H__ */

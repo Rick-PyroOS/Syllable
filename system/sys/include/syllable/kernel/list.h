@@ -1,6 +1,10 @@
 #ifndef __F_KERNEL_LIST_H_
 #define __F_KERNEL_LIST_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /*
  * Simple doubly linked list implementation.
  *
@@ -192,5 +196,9 @@ static __inline__ void list_splice(struct list_head *list, struct list_head *hea
 	for (pos = list_entry((head)->next, typeof(*pos), member);	\
 	     &pos->member != (head);					\
 	     pos = list_entry(pos->member.next, typeof(*pos), member))
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_LIST_H_ */

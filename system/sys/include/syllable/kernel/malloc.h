@@ -20,6 +20,10 @@
 #ifndef	__F_KERNEL_MALLOC_H_
 #define	__F_KERNEL_MALLOC_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <kernel/areas.h>
 
@@ -35,5 +39,9 @@ void free_real( void* Block );
 
 void protect_dos_mem( void );
 void unprotect_dos_mem( void );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_MALLOC_H_ */

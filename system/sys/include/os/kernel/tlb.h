@@ -30,7 +30,7 @@ static inline void flush_tlb( void )
 /* Flush one local pte */
 static inline void flush_tlb_page( uint32 nVirtualAddress )
 {
-	__asm__ __volatile__( "invlpg %0" : : "m" ( *( char * ) nVirtualAddress ) );
+	__asm__ __volatile__( "invlpg %0" : : "m" ( *( char * ) nVirtualAddress ) : "memory" );
 }
 
 void flush_tlb_global( void );	/* Invalidate page table on all processors	*/

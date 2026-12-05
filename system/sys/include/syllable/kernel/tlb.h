@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_TLB_H__
 #define __F_KERNEL_TLB_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Invalidate local page table */
 static inline void flush_tlb( void )
 {
@@ -30,9 +34,13 @@ static inline void flush_tlb( void )
 /* Flush one local pte */
 static inline void flush_tlb_page( uint32 nVirtualAddress )
 {
-	__asm__ __volatile__( "invlpg %0" : : "m" ( *( char * ) nVirtualAddress ) );
+	__asm__ __volatile__( "invlpg %0" : : "m" ( *( char * ) nVirtualAddress ) : "memory" );
 }
 
 void flush_tlb_global( void );	/* Invalidate page table on all processors	*/
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_TLB_H__ */

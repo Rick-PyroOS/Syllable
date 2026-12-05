@@ -1,6 +1,10 @@
 #ifndef __F_KERNEL_LP_H_
 #define __F_KERNEL_LP_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <syllable/lp.h>
 
 /*
@@ -34,5 +38,9 @@
  * It is used only in the lp_init() and lp_reset() routine.
  */
 #define LP_DELAY 	50
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_LP_H_ */

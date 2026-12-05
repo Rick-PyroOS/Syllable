@@ -24,6 +24,10 @@
 #ifndef __F_KERNEL_SCSI_H_
 #define __F_KERNEL_SCSI_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <kernel/semaphore.h>
 #include <kernel/atomic.h>
@@ -399,5 +403,9 @@ typedef struct
 } SCSI_bus_s;
 
 extern const unsigned char nSCSICmdSize[8];
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_SCSI_H_ */

@@ -20,6 +20,10 @@
 #ifndef	__F_KERNEL_SEMAPHORES_H__
 #define	__F_KERNEL_SEMAPHORES_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <kernel/threads.h>
 #include <syllable/semaphore.h>
@@ -87,5 +91,9 @@ status_t rwl_count_all_writers( sem_id hSema );
 /* Downgrade a read-write lock to read-only */
 #define RWL_DOWNGRADE( sem ) \
         rwl_unlock_write( sem )
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_SEMAPHORES_H__ */

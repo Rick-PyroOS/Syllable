@@ -22,6 +22,10 @@
 #ifndef __F_KERNEL_CONFIG_H_
 #define __F_KERNEL_CONFIG_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 status_t write_kernel_config_entry_header( char* pzName, size_t nSize );
@@ -29,5 +33,9 @@ status_t write_kernel_config_entry_data( uint8* pBuffer, size_t nSize );
 status_t read_kernel_config_entry( char* pzName, uint8** pBuffer, size_t* pnSize );
 void write_kernel_config( void );
 void init_kernel_config( void );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_CONFIG_H_ */

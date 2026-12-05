@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_ATTRIBS_H__
 #define __F_KERNEL_ATTRIBS_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <syllable/fs_attribs.h>
 #include <posix/dirent.h>
@@ -42,5 +46,9 @@ int open_attrdir( int nFile );
 int close_attrdir( int nFile );
 int rewind_attrdir( int nFile );
 int read_attrdir( int nFile, struct kernel_dirent* psBuffer, int nCount );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_ATTRIBS_H__ */

@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_IP_H__
 #define __F_KERNEL_IP_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <syllable/inttypes.h>
 #include <kernel/kdebug.h>
 
@@ -84,5 +88,9 @@ struct _IpHeader {
 	ipaddr_t iph_nDstAddr;
 	/*The options start here. */
 };
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_IP_H__ */

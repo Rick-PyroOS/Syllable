@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_PACKET_H__
 #define __F_KERNEL_PACKET_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <net/nettypes.h>
 
 struct _PacketBuf
@@ -68,5 +72,9 @@ struct _NetQueue
 	sem_id       nq_hSyncSem;
 	sem_id       __nq_hProtSem;
 };
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_PACKET_H__ */

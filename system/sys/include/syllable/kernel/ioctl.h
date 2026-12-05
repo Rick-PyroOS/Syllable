@@ -21,8 +21,16 @@
 #ifndef __F_KERNEL_IOCTL_H__
 #define __F_KERNEL_IOCTL_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 int ioctl( int fd, int cmd, ...);
 
 #include <posix/ioctl.h>
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_IOCTL_H__ */

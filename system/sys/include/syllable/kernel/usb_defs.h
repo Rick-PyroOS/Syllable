@@ -33,6 +33,10 @@
 #ifndef __F_KERNEL_USB_DEFS_H_
 #define __F_KERNEL_USB_DEFS_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 /* Standard descriptor header */
@@ -303,5 +307,9 @@ enum {
 #define USB_REQ_SET_REPORT			0x09
 #define USB_REQ_SET_IDLE			0x0A
 #define USB_REQ_SET_PROTOCOL		0x0B
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_USB_DEFS_H_ */

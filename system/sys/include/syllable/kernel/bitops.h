@@ -21,6 +21,10 @@
 #ifndef	__F_KERNEL_BITOPS_H__
 #define	__F_KERNEL_BITOPS_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /*
  * These have to be done with inline assembly: that way the bit-setting
  * is guaranteed to be atomic. All bit operations return 0 if the bit
@@ -65,7 +69,7 @@ INLINE void set_bit(int nr, volatile void * addr)
 	__asm__ __volatile__( LOCK_PREFIX
 		"btsl %1,%0"
 		:"=m" (ADDR)
-		:"Ir" (nr));
+		:"Ir" (nr) : "memory");	/* bit nr may be past the word ADDR names */
 }
 
 INLINE void clear_bit(int nr, volatile void * addr)
@@ -73,7 +77,7 @@ INLINE void clear_bit(int nr, volatile void * addr)
 	__asm__ __volatile__( LOCK_PREFIX
 		"btrl %1,%0"
 		:"=m" (ADDR)
-		:"Ir" (nr));
+		:"Ir" (nr) : "memory");	/* bit nr may be past the word ADDR names */
 }
 
 INLINE void change_bit(int nr, volatile void * addr)
@@ -81,7 +85,7 @@ INLINE void change_bit(int nr, volatile void * addr)
 	__asm__ __volatile__( LOCK_PREFIX
 		"btcl %1,%0"
 		:"=m" (ADDR)
-		:"Ir" (nr));
+		:"Ir" (nr) : "memory");	/* bit nr may be past the word ADDR names */
 }
 
 INLINE int test_and_set_bit(int nr, volatile void * addr)
@@ -91,7 +95,7 @@ INLINE int test_and_set_bit(int nr, volatile void * addr)
 	__asm__ __volatile__( LOCK_PREFIX
 		"btsl %2,%1\n\tsbbl %0,%0"
 		:"=r" (oldbit),"=m" (ADDR)
-		:"Ir" (nr));
+		:"Ir" (nr) : "memory");	/* bit nr may be past the word ADDR names */
 	return oldbit;
 }
 
@@ -102,7 +106,7 @@ INLINE int test_and_clear_bit(int nr, volatile void * addr)
 	__asm__ __volatile__( LOCK_PREFIX
 		"btrl %2,%1\n\tsbbl %0,%0"
 		:"=r" (oldbit),"=m" (ADDR)
-		:"Ir" (nr));
+		:"Ir" (nr) : "memory");	/* bit nr may be past the word ADDR names */
 	return oldbit;
 }
 
@@ -113,7 +117,7 @@ INLINE int test_and_change_bit(int nr, volatile void * addr)
 	__asm__ __volatile__( LOCK_PREFIX
 		"btcl %2,%1\n\tsbbl %0,%0"
 		:"=r" (oldbit),"=m" (ADDR)
-		:"Ir" (nr));
+		:"Ir" (nr) : "memory");	/* bit nr may be past the word ADDR names */
 	return oldbit;
 }
 
@@ -233,6 +237,10 @@ INLINE int ffs(int x)
 #define hweight8(x) generic_hweight8(x)
 
 #undef INLINE
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_BITOPS_H__ */
 

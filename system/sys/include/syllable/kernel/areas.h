@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_AREA_H__
 #define __F_KERNEL_AREA_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <syllable/areas.h>
 
@@ -67,5 +71,9 @@ status_t strncpy_from_user( char* pzDst, const char* pzSrc, size_t nLen );
 status_t strcpy_to_user( char* pzDst, const char* pzSrc );
 status_t strlen_from_user( const char* pzstring );
 status_t strndup_from_user( const char* pzSrc, size_t nMaxLen, char** ppzDst );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_AREA_H__ */

@@ -20,6 +20,10 @@
 #ifndef	__F_KERNEL_SIGNAL_H_
 #define	__F_KERNEL_SIGNAL_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define _NSIG		64		/* Biggest signal number */
 #define _NSIG_BPW	32
 #define _NSIG_WORDS	( _NSIG / _NSIG_BPW )
@@ -195,5 +199,9 @@ __SIGSETFN (sigaddset, ((__set->__val[__word] |= __mask), 0), )
 __SIGSETFN (sigdelset, ((__set->__val[__word] &= ~__mask), 0), )
 
 #undef __SIGSETFN
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_SIGNAL_H_ */

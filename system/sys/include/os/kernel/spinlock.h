@@ -93,6 +93,11 @@ static inline void spinunlock( SpinLock_s* psLock )
   atomic_dec( &psLock->sl_nNest );
   if ( atomic_read( &psLock->sl_nNest ) == 0 ) {
     psLock->sl_nProc = -1;
+    /* Compiler barrier: atomic_set() is a plain (volatile) store, and GCC 9.5
+       may otherwise sink the critical section's ordinary stores past it, out
+       of the lock.  (x86 keeps stores in order in hardware; this stops the
+       compiler.)  atomic_swap() in spinlock() already has "memory". */
+    __asm__ __volatile__( "" : : : "memory" );
     atomic_set( &psLock->sl_nLocked, 0 );
   }
 }

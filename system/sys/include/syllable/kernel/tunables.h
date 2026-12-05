@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_TUNABLES_H__
 #define __F_KERNEL_TUNABLES_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Define the maximum number of CPUs supported. */
 #define MAX_CPU_COUNT			16
 
@@ -48,5 +52,9 @@
 #define	IRQ_COUNT	16
 
 #include <syllable/stddef.h>
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_TUNABLES_H__ */

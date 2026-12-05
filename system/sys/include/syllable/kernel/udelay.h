@@ -7,6 +7,10 @@
 #ifndef __F_KERNEL_UDELAY_H__
 #define __F_KERNEL_UDELAY_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern void __udelay(unsigned long usecs);
 extern void __ndelay(unsigned long nsecs);
 extern void __const_udelay(unsigned long usecs);
@@ -17,5 +21,9 @@ extern void __delay(unsigned long loops);
 
 #define ndelay(n) (__builtin_constant_p(n) ? \
 	(__const_udelay((n) * 5ul)) : __ndelay(n))
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_UDELAY_H__ */

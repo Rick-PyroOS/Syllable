@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_IF_H__
 #define __F_KERNEL_IF_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <net/nettypes.h>
 #include <net/if.h>
 
@@ -146,5 +150,9 @@ int set_interface_flags( NetInterface_s* psIf, uint32 nFlags );
 int netif_ioctl( int nCmd, void* pBuf );
 void load_interface_drivers(void);
 void init_net_interfaces(void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_IF_H__ */

@@ -20,6 +20,10 @@
 #ifndef	__F_KERNEL_IMAGE_H__
 #define	__F_KERNEL_IMAGE_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <syllable/image.h>
 
@@ -29,5 +33,9 @@ int get_symbol_by_address( int nLibrary, const char* pAddress, char* pzName, int
 
 int load_kernel_driver( const char* pzPath );
 int unload_kernel_driver( int nLibrary );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_IMAGE_H__ */

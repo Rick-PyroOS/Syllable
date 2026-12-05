@@ -21,6 +21,10 @@
 #ifndef __F_NET_IF_ETHER_H__
 #define __F_NET_IF_ETHER_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <syllable/types.h>
 #include <net/nettypes.h>
 
@@ -98,5 +102,9 @@ struct _EthernetHeader
  */
 
 #define enet_statistics net_device_stats
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_NET_IF_ETHER_H__ */

@@ -20,6 +20,10 @@
 #ifndef	__F_KERNEL_MSGPORTS_H__
 #define	__F_KERNEL_MSGPORTS_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <syllable/msgport.h>
 
@@ -42,5 +46,9 @@ port_id sys_find_port( const char* pzPortname );
 size_t sys_get_msg_size( port_id hPort );
 
 port_id	 sys_get_app_server_port( void );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_MSGPORTS_H__ */

@@ -20,6 +20,10 @@
 #ifndef __F_NET_SIOCTL_H__
 #define __F_NET_SIOCTL_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Socket-level I/O control calls. */
 
 #define SIO_FIRST_SOCK		0x89000000
@@ -125,5 +129,9 @@
  */
 
 #define SIOCPROTOPRIVATE 	0x89E0 /* to 89EF */
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_NET_SIOCTL_H__ */

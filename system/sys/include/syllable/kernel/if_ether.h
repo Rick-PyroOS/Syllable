@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_IF_ETHER_H__
 #define __F_KERNEL_IF_ETHER_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <net/if_ether.h>
 
 #include <kernel/packet.h>
@@ -69,5 +73,9 @@ struct _EthInterface
 void arp_in( EthInterface_s* psInterface, PacketBuf_s* psPkt );
 int arp_send_packet( EthInterface_s* psInterface, PacketBuf_s* psPkt, ipaddr_t pAddress );
 void arp_expire_interface( EthInterface_s* psInterface );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_IF_ETHER_H__ */

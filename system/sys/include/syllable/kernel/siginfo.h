@@ -20,6 +20,10 @@
 #ifndef	__F_KERNEL_SIGINFO_H_
 #define	__F_KERNEL_SIGINFO_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Type for data associated with a signal.  */
 typedef union sigval
   {
@@ -29,5 +33,9 @@ typedef union sigval
 
 
 #include <posix/siginfo.h>
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_SIGINFO_H_ */

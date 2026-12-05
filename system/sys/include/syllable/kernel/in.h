@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_IN_H__
 #define __F_KERNEL_IN_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <net/in.h>
 
 #include <kernel/types.h>
@@ -137,5 +141,9 @@ static inline unsigned short htons(unsigned short _val)
 #define BADCLASS(x)		(((x) & htonl(0xf0000000)) == htonl(0xf0000000))
 #define ZERONET(x)		(((x) & htonl(0xff000000)) == htonl(0x00000000))
 #define LOCAL_MCAST(x)	(((x) & htonl(0xFFFFFF00)) == htonl(0xE0000000))
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_IN_H__ */

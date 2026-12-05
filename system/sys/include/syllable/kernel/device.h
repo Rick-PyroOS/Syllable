@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_DEVICE_H__
 #define __F_KERNEL_DEVICE_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <kernel/filesystem.h>
 #include <syllable/device.h>
@@ -149,5 +153,9 @@ typedef struct
 typedef size_t disk_read_op( void* pCookie, off_t nOffset, void* pBuffer, size_t nSize );
 
 int decode_disk_partitions( device_geometry* psDiskGeom, Partition_s* pasPartitions, int nMaxPartitions, void* pCookie, disk_read_op* pfReadCallback );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_DEVICE_H__ */

@@ -16,6 +16,10 @@
 #ifndef __F_NET_IF_H__
 #define __F_NET_IF_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <syllable/types.h>		/* for "__kernel_caddr_t" et al	*/
 #include <syllable/socket.h>	/* for "struct sockaddr" et al	*/
 
@@ -132,5 +136,9 @@ struct ifconf
 };
 #define	ifc_buf	ifc_ifcu.ifcu_buf		/* buffer address	*/
 #define	ifc_req	ifc_ifcu.ifcu_req		/* array of structures	*/
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_NET_IF_H__ */

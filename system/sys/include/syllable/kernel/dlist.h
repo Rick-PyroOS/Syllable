@@ -19,6 +19,10 @@
 #ifndef __F_KERNEL_DLIST_H__
 #define __F_KERNEL_DLIST_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Typesafe doubly linked list.
 
 /** Double list head type
@@ -273,5 +277,9 @@
  ****************************************************************************/
 #define DLIST_FOR_EACH_SAFE(head, entry, tmp, field)						\
 	for ( (entry) = (head)->list_head, (tmp) = ((entry) ? (entry)->field.list_next : NULL); (entry); (entry) = (tmp), (tmp) = ((tmp) ? (tmp)->field.list_next : NULL))
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_DLIST_H__ */

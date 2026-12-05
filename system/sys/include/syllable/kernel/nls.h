@@ -1,6 +1,10 @@
 #ifndef __F_KERNEL_NLS_H__
 #define __F_KERNEL_NLS_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 enum code_page
@@ -65,5 +69,9 @@ int nls_conv_utf8_to_cp(enum code_page eDstCodePage,
 			char * pzDest,
 			int nSrcLen,
 			int nDestLen);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_NLS_H__ */

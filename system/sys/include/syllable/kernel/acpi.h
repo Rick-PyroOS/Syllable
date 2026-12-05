@@ -27,6 +27,10 @@
 #ifndef __F_KERNEL_ACPI_H__
 #define __F_KERNEL_ACPI_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <syllable/acpi.h>
 #include <acpi/acpi.h>
@@ -360,5 +364,9 @@ typedef struct
 	acpi_status ( *set_register )( u32 register_id, u32 value );
 	acpi_status ( *get_register )( u32 register_id, u32 *return_value );
 } ACPI_bus_s;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_ACPI_H__ */

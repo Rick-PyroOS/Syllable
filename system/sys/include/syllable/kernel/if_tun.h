@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_IF_TUN_H__
 #define __F_KERNEL_IF_TUN_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <kernel/device.h>
 #include <kernel/filesystem.h>
@@ -66,5 +70,9 @@ void tun_wake_writers( TunInterface_s *psTun );
 
 int tun_create_if( TunInterface_s *psTun, char acName[IFNAMSIZ] );
 int tun_delete_if( TunInterface_s *psTun );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_IF_TUN_H__ */

@@ -20,6 +20,10 @@
 #ifndef __F_NET_NETTYPES_H__
 #define __F_NET_NETTYPES_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <syllable/inttypes.h>
 
 /* This is pretty horible, but the network structures are all highly dependent
@@ -48,5 +52,9 @@ typedef struct _PacketBuf PacketBuf_s;
 #define IP_ADR_LEN	4
 typedef uint8 ipaddr_t[IP_ADR_LEN];
 typedef uint8* ipaddr_p;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_NET_NETTYPES_H__ */

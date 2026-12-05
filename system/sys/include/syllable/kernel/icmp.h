@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_ICMP_H__
 #define __F_KERNEL_ICMP_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 #define ICMP_ECHOREPLY		0	/* Echo Reply			*/
@@ -126,5 +130,9 @@ struct	_ICMPHeader
     uint32	nZero;    /* must be zero         */
   } ic_uMsg;
 };
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_ICMP_H__ */

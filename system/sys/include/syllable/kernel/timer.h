@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_TIMER_H__
 #define __F_KERNEL_TIMER_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 typedef void* ktimer_t;
@@ -28,5 +32,9 @@ typedef void timer_callback( void* pData );
 ktimer_t create_timer( void );
 void start_timer( ktimer_t hTimer, timer_callback* pfCallback, void* pData, bigtime_t nPeriode, bool bOneShot );
 void delete_timer( ktimer_t hTimer );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_TIMER_H__ */

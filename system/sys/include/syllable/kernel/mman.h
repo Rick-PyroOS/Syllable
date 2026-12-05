@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_MMAN_H__
 #define __F_KERNEL_MMAN_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define __USE_MISC
 #include <posix/mman.h>
 #undef __USE_MISC
@@ -31,5 +35,9 @@
 void* sys_mmap( void *pAddr, size_t nLen, int nFlags, int nFile, off_t nOffset );
 int sys_munmap( void *pAddr, size_t nLen );
 int sys_mprotect( void *pAddr, size_t nLen, int nProt );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_MMAN_H__ */

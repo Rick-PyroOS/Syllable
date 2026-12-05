@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_IRQ_H_
 #define __F_KERNEL_IRQ_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <kernel/syscall.h>
 
@@ -89,5 +93,9 @@ int request_irq( int nIrqNum, irq_top_handler* pTopHandler, irq_bottom_handler* 
 int release_irq( int nIrqNum, int nHandle );
   
 int reflect_irq_to_realmode( SysCallRegs_s* pCallsRegs, int num );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_IRQ_H_ */

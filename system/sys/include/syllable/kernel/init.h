@@ -20,9 +20,17 @@
 #ifndef __F_KERNEL_INIT_H__
 #define __F_KERNEL_INIT_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 thread_id create_init_proc( const char* pzName );
 void make_kernel_image( void );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_INIT_H__ */

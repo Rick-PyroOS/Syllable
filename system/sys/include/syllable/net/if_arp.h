@@ -22,6 +22,10 @@
 #ifndef __F_NET_IF_ARP_H_
 #define __F_NET_IF_ARP_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <net/nettypes.h>
 
 /* ARP protocol HARDWARE identifiers. */
@@ -78,5 +82,9 @@
 #define	ARPOP_REPLY		2		/* ARP reply			*/
 #define	ARPOP_RREQUEST	3		/* RARP request			*/
 #define	ARPOP_RREPLY	4		/* RARP reply			*/
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_NET_IF_ARP_H_ */

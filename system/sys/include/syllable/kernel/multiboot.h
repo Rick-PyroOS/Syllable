@@ -1,6 +1,10 @@
 #ifndef __F_KERNEL_MULTIBOOT_H__
 #define __F_KERNEL_MULTIBOOT_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 typedef struct
@@ -139,5 +143,9 @@ typedef struct
  */
 
 #define MULTIBOOT_VALID         0x2BADB002
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_MULTIBOOT_H__ */

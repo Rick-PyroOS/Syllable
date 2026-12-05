@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_DMA_H__
 #define __F_KERNEL_DMA_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 #define DMA_NUM_CHANNELS	0x08
@@ -53,5 +57,9 @@ extern status_t set_dma_mode( uint nDMAChannel, uint8 nMode );
 extern status_t set_dma_page( uint nDMAChannel, uint8 nPage );
 extern status_t set_dma_address( uint nDMAChannel, void* pAddress );
 extern status_t set_dma_count( uint nDMAChannel, uint16 nCount );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_DMA_H__ */

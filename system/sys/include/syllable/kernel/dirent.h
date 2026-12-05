@@ -20,9 +20,17 @@
 #ifndef __F_KERNEL_DIRENT_H_
 #define __F_KERNEL_DIRENT_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <posix/dirent.h>
 
 int getdents( int nFile, struct kernel_dirent *psDirEnt, int nCount );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_DIRENT_H_ */
 

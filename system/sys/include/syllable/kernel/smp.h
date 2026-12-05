@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_SMP_H__
 #define __F_KERNEL_SMP_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 #ifndef __BUILD_KERNEL__
@@ -55,5 +59,9 @@ void update_cpu_speed(int nPhysicalCPUId, uint64 nCoreSpeed, uint32 nDelayCount 
 
 void set_idle_loop_handler( void ( *pHandler )( int ) );
 void set_cpu_time_handler( bigtime_t ( *pHandler )( int ) );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_SMP_H__ */

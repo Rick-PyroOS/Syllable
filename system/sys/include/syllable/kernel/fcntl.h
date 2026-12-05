@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_FCNTL_H__
 #define __F_KERNEL_FCNTL_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 int	open(const char *_path, int _oflag, ...);
@@ -28,5 +32,9 @@ int	creat(const char *_path, mode_t _mode);
 int	fcntl(int _fildes, int _cmd, ...);
 
 #include <posix/fcntl.h>
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_FCNTL_H__ */
