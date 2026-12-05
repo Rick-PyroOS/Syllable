@@ -20,6 +20,7 @@
 
 #ifndef __F_APPSERVER_DOCKPLUGIN_H__
 #define __F_APPSERVER_DOCKPLUGIN_H__
+#include <limits.h>
 
 #include <atheos/types.h>
 #include <atheos/filesystem.h>

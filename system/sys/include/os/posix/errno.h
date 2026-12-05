@@ -145,3 +145,20 @@
 #define	EDQUOT		122	/* Quota exceeded */
 
 #endif	/* __F_POSIX_ERRNO_H_ */
+
+/* EDOM, EILSEQ and ERANGE are defined again outside the include guard.
+ * glibc's <bits/errno.h> (glibc-2.7 port, sysdeps/unix/sysv/syllable) does
+ * "#undef EDOM / EILSEQ / ERANGE" and then includes this header.  If this
+ * header was already included (e.g. a source file includes <posix/errno.h>
+ * before <errno.h>), the guard skips it and the three stay undefined.  GCC
+ * 9.5's libstdc++ <string> includes <cerrno> (for std::stoi() etc.), which
+ * made that visible as "'ERANGE' was not declared in this scope". */
+#ifndef EDOM
+#define	EDOM		33	/* Math argument out of domain of func */
+#endif
+#ifndef ERANGE
+#define	ERANGE		34	/* Math result not representable */
+#endif
+#ifndef EILSEQ
+#define	EILSEQ		84	/* Illegal byte sequence */
+#endif

@@ -21,6 +21,7 @@
 #ifndef __F_STORAGE_DIRITERATOR_H__
 #define __F_STORAGE_DIRITERATOR_H__
 
+#include <atheos/types.h>
 #include <string>
 
 namespace os {
