@@ -368,7 +368,7 @@ void handle_illegal_inst_exception( SysCallRegs_s * psRegs, int nErrorCode )
 
 uint32 handle_exec_ptrace( int dummy )
 {
-	SysCallRegs_s *psRegs = (SysCallRegs_s *) &dummy;
+	SysCallRegs_s *psRegs = syscall_regs( &dummy );
 	Thread_s *psThread = CURRENT_THREAD;
 
 	if ( atomic_read( &psThread->tr_nPTraceFlags ) & PT_PTRACED )

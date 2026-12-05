@@ -2000,7 +2000,7 @@ void DoSchedule( SysCallRegs_s* psRegs )
 
 void sys_do_schedule( void* pPtr )
 {
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) &pPtr;
+	SysCallRegs_s *psRegs = syscall_regs( &pPtr );
 	DoSchedule( psRegs );
 }
 

@@ -347,7 +347,7 @@ static int do_call_v86( Virtual86Struct_s * psState, SysCallRegs_s * psCallRegs 
 
 int sys_call_v86( Virtual86Struct_s * psState )
 {
-	int nError = do_call_v86( psState, ( SysCallRegs_s * ) & psState );
+	int nError = do_call_v86( psState, syscall_regs( &psState ) );
 
 	return ( nError );
 }
@@ -355,7 +355,7 @@ int sys_call_v86( Virtual86Struct_s * psState )
 int call_v86( Virtual86Struct_s * psState )
 {
 	int nError;
-	__asm__ volatile ( "int $0x80":"=a" ( nError ):"0"( __NR_call_v86 ), "b"( ( int )psState ) );
+	__asm__ volatile ( "int $0x80":"=a" ( nError ):"0"( __NR_call_v86 ), "b"( ( int )psState ) : "memory" );	// "memory": the kernel writes the results back into *psState
 
 	return ( nError );
 }

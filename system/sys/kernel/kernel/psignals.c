@@ -87,7 +87,7 @@ void signal_parent( Thread_s *psThread )
 void EnterSyscall( int dummy )
 {
 	Thread_s *psThread = CURRENT_THREAD;
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) & dummy;
+	SysCallRegs_s *psRegs = syscall_regs( &dummy );
 
 	if ( NULL != psThread )
 	{
@@ -108,7 +108,7 @@ void EnterSyscall( int dummy )
 void ExitSyscall( int dummy )
 {
 	Thread_s *psThread = CURRENT_THREAD;
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) & dummy;
+	SysCallRegs_s *psRegs = syscall_regs( &dummy );
 
 	if ( psRegs->cs == 0x13 && ( psRegs->eflags & EFLG_IF ) == 0 && psRegs->orig_eax >= 0 )
 	{
@@ -199,7 +199,7 @@ int get_signal_mode( int nSigNum )
 int sys_sig_return( const int dummy )
 {
 	Thread_s *psThread = CURRENT_THREAD;
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) & dummy;
+	SysCallRegs_s *psRegs = syscall_regs( &dummy );
 	SigContext_s sContext;
 
 	memcpy( &sContext, ( void * )psRegs->oldesp, sizeof( sContext ) );
@@ -424,7 +424,7 @@ void handle_signal_ptrace( Thread_s *psThread, SysCallRegs_s *psRegs )
 
 int handle_signals( int dummy )
 {
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) & dummy;
+	SysCallRegs_s *psRegs = syscall_regs( &dummy );
 	Thread_s *psThread = CURRENT_THREAD;
 	Process_s *psProc = psThread->tr_psProcess;
 	sigset_t sOldBlockMask = psThread->tr_sSigBlock;

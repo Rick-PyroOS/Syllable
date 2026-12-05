@@ -328,7 +328,7 @@ static void strace_print_errno( long nReturnVal )
 void HandleSTrace( int dummy )
 {
 	Thread_s *psThread = CURRENT_THREAD;
-	SysCallRegs_s *psRegs = ( SysCallRegs_s* ) &dummy;
+	SysCallRegs_s *psRegs = syscall_regs( &dummy );
 	SyscallExc_s *psExc;
 	bool bExcluded = false;
 	int nSyscall;

@@ -12,8 +12,21 @@ if(SYLLABLE_KERNEL_DEBUG)
 endif()
 set(KERNEL_FLAGS
   -Wall -O2 ${KERNEL_DEBUG_FLAGS} -std=gnu99 -fno-optimize-sibling-calls -Wstrict-prototypes
-  -D__KERNEL__ -D__BUILD_KERNEL__ -ffreestanding -no-fPIC
-  -mpreferred-stack-boundary=2 -fno-strict-aliasing)
+  -D__KERNEL__ -D__BUILD_KERNEL__ -ffreestanding -fno-PIC
+  -mpreferred-stack-boundary=2 -fno-strict-aliasing
+  # -fno-omit-frame-pointer: GCC 4.1.2's -O2 kept %ebp as the frame pointer on
+  # i386; GCC 4.6+ drops it.  init.c's Fork() relies on it: the child thread
+  # gets a new kernel stack holding only the syscall register frame, so it
+  # can only reach system_init()'s locals through the %ebp it inherits (the
+  # parent's frame).  Without a frame pointer they are %esp-relative and the
+  # child reads its empty stack (boot-shell: "execve() failed to clone
+  # argument list").
+  -fno-omit-frame-pointer
+  # As Linux does: real-mode/BIOS code works with low memory (address 0 is a
+  # valid address here), and GCC 9.5 at -O2 deletes NULL checks after a
+  # dereference and turns known-NULL dereferences into traps; and old code
+  # assumes signed overflow wraps.
+  -fno-delete-null-pointer-checks -fno-strict-overflow)
 
 # Generated sources go in gen/; smp.c includes "objs/smp_entry.hex"
 set(GEN ${CMAKE_CURRENT_BINARY_DIR}/gen)

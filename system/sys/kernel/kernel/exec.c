@@ -178,7 +178,7 @@ static uint32 *init_stack( uint32 *pnStack, char **argv, char **envv )
 
 int sys_execve( const char *a_pzPath, char *const *argv, char *const *envv )
 {
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) & a_pzPath;
+	SysCallRegs_s *psRegs = syscall_regs( &a_pzPath );
 	Thread_s *psThread;
 	Process_s *psProc;
 	ElfImageInst_s *psImageInst;
@@ -496,7 +496,7 @@ int sys_execve( const char *a_pzPath, char *const *argv, char *const *envv )
 int execve( const char *pzPath, char *const *argv, char *const *envv )
 {
 	int nError;
-	__asm__ volatile ( "int $0x80":"=a" ( nError ):"0"( __NR_execve ), "b"( ( int )pzPath ), "c"( ( int )argv ), "d"( ( int )envv ) );
+	__asm__ volatile ( "int $0x80":"=a" ( nError ):"0"( __NR_execve ), "b"( ( int )pzPath ), "c"( ( int )argv ), "d"( ( int )envv ) : "memory" );	// "memory": the kernel reads argv/envv
 
 	return ( nError );
 }

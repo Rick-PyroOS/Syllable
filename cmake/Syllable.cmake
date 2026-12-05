@@ -52,7 +52,8 @@
 # Userland targets see the Syllable headers through C_INCLUDE_PATH and
 # CPLUS_INCLUDE_PATH, as the Makefiles did: system headers (so GCC overlooks
 # what it overlooks in system headers), and, unlike -isystem, not wrapped in
-# extern "C" for C++ by this target's GCC.
+# extern "C" for C++ by GCC 4.1.2 (see syllable_driver() for why that no
+# longer matters with GCC 9.5).
 #
 # Every target helper also takes STRIP: strip it after linking (the
 # Makefiles' install -s / strip).
@@ -96,6 +97,21 @@ set(SYLLABLE_KERNEL_LIBDIR ${CMAKE_BINARY_DIR}/system/sys/kernel/kernel)
 
 set(_SYLLABLE_ONE INSTALL OUTPUT_NAME SONAME)
 set(_SYLLABLE_MULTI SOURCES INCLUDES DEFINES OPTIONS LIBS LINKS)
+
+# C inline semantics: keep GNU89 rules for every C target (kernel, drivers and
+# userland alike).  GCC 4.1.2 always used GNU89 inline: a plain "inline"
+# function definition also emits a normal external symbol, and "extern inline"
+# never does.  From GCC 4.3 on, -std=gnu99/gnu11 (GCC 9.5's default is gnu11)
+# use C99 rules instead, which swap those meanings: a plain "inline"
+# definition emits no symbol, so callers in other files fail to link (e.g.
+# load_fpu_state() in kernel/save_i387.c, called from fault.c), and
+# "extern inline" in headers emits one in every file ("multiple definition").
+# The old AtheOS/Syllable sources rely on the GNU89 meaning throughout, so
+# -fgnu89-inline restores it.  GCC 4.1.2 doesn't know the flag (and doesn't
+# need it), so only pass it to newer compilers.
+if(CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL 4.3)
+  add_compile_options($<$<COMPILE_LANGUAGE:C>:-fgnu89-inline>)
+endif()
 
 # Settings shared by every kind of target (A_* from the caller's parse)
 macro(_syllable_common name)
@@ -182,8 +198,21 @@ function(syllable_driver name)
   add_executable(${name} ${A_SOURCES})
   _syllable_common(${name})
   target_include_directories(${name} BEFORE PRIVATE ${SYLLABLE_KERNEL_HEADER_VIEW})
+  # -isystem: GCC 4.1.2 treated every header in an -isystem directory as if
+  # wrapped in extern "C" (Syllable's target never defined
+  # NO_IMPLICIT_EXTERN_C), so C++ drivers (bfs, fatfs's textencoding, cpia)
+  # saw the kernel's C API with C linkage without the headers saying so.  Newer
+  # GCC made that opt-in (SYSTEM_IMPLICIT_EXTERN_C, set only for AIX), so with
+  # GCC 9.5 the kernel headers (include/syllable/kernel/) carry their own
+  # #ifdef __cplusplus extern "C" guards.  Without them C++ drivers declare
+  # kernel functions with C++ linkage: "conflicting declaration ... with 'C'
+  # linkage" errors, and mangled names libkernel.so doesn't export.
   target_include_directories(${name} SYSTEM PRIVATE ${SYLLABLE_HEADERS})
-  target_compile_options(${name} PRIVATE -kernel -fno-PIC)
+  # -fno-omit-frame-pointer: as the kernel (its CMakeLists.txt): GCC 9.5's -O2
+  # omits it, and the kernel's trace_stack() walks the %ebp chain through
+  # driver frames too.  The NULL-check and overflow flags: also as the kernel.
+  target_compile_options(${name} PRIVATE -kernel -fno-PIC -fno-omit-frame-pointer
+    -fno-delete-null-pointer-checks -fno-strict-overflow)
   target_link_options(${name} PRIVATE -kernel -L${SYLLABLE_KERNEL_LIBDIR})
   add_dependencies(${name} libkernel)
 endfunction()
@@ -239,7 +268,8 @@ function(syllable_static_library name)
     _syllable_common(${name})
     target_include_directories(${name} BEFORE PRIVATE ${SYLLABLE_KERNEL_HEADER_VIEW})
     target_include_directories(${name} SYSTEM PRIVATE ${SYLLABLE_HEADERS})
-    target_compile_options(${name} PRIVATE -kernel -fno-PIC -ffreestanding)
+    target_compile_options(${name} PRIVATE -kernel -fno-PIC -ffreestanding -fno-omit-frame-pointer
+    -fno-delete-null-pointer-checks -fno-strict-overflow)
   else()
     set(_syllable_userland TRUE)
     _syllable_common(${name})

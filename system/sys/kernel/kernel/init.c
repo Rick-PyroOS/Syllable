@@ -144,7 +144,7 @@ extern int32 g_nPrintkMax; /* for printk_max parameter */
 static inline int Fork( const char *pzName )
 {
 	int nError;
-	__asm__ volatile ( "int $0x80":"=a" ( nError ):"0"( __NR_Fork ), "b"( ( (int)pzName ) ) );
+	__asm__ volatile ( "int $0x80":"=a" ( nError ):"0"( __NR_Fork ), "b"( ( (int)pzName ) ) : "memory" );	// "memory": locals stored before the fork (see CMakeLists.txt, -fno-omit-frame-pointer)
 
 	return ( nError );
 }
@@ -478,7 +478,8 @@ static int kernel_init( void )
 
 void system_init( void )
 {
-	char *apzBootShellArgs[32], **ppzArg = apzBootShellArgs;
+	static char *apzBootShellArgs[32];	// static: read by the Fork()ed boot-shell thread (see Fork())
+	char **ppzArg = apzBootShellArgs;
 	int i;
 	
 	if ( Fork( "init" ) != 0 )
