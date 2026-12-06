@@ -224,7 +224,11 @@ GENERATE_TESTLIST      = YES
 # will result in a user defined paragraph with heading "Side Effects:". 
 # You can put \n's in the value part of an alias to insert newlines. 
 
-ALIASES                = 
+# Diagrams are Mermaid, between \mermaid and \endmermaid: Doxygen copies
+# them into the page as they are, and docs/mermaid-init.js draws them in the
+# browser (Doxygen 1.9.8 has no Mermaid support of its own).
+ALIASES                = "mermaid=\htmlonly[block]<pre class=\"mermaid\">" \
+                         "endmermaid=</pre><script type=\"module\" src=\"mermaid-init.js\"></script>\endhtmlonly"
 
 # The MAX_INITIALIZER_LINES tag determines the maximum number of lines 
 # the initial value of a variable or define consist of for it to appear in 
@@ -287,6 +291,7 @@ WARN_LOGFILE           =
 # with spaces. 
 
 INPUT                  = ./ \
+                         docs/native_tls.dox \
                          vfs \
                          net \
                          inc \
@@ -414,6 +419,10 @@ HTML_FOOTER            =
 # will generate a default style sheet 
 
 HTML_STYLESHEET        = 
+
+# Files copied into the HTML output: the script that draws the Mermaid diagrams
+
+HTML_EXTRA_FILES       = docs/mermaid-init.js
 
 # If the HTML_ALIGN_MEMBERS tag is set to YES, the members of classes, 
 # files or namespaces will be aligned in HTML using tables. If set to 

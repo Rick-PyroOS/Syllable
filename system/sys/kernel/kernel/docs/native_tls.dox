@@ -1,0 +1,176 @@
+/*!
+
+\page native_tls Native thread-local storage (ELF TLS)
+
+How `__thread` and C++ `thread_local` variables work on Pyro (i386): what
+the ELF file carries, what the kernel's loader (`elf.c`) does with it, how
+each thread gets its own copy, and how \%gs reaches it.  The system calls
+are set_thread_area(), get_thread_area() and get_image_tls_info().  The
+test programs are in `system/sys/kernel/tests/tls/`.
+
+\section native_tls_overview The big picture
+
+TLS in an ELF file is a template: nothing uses `.tdata` and `.tbss` in
+place.  Every thread gets its own block, copied from the template, and finds
+it through \%gs.
+
+\mermaid
+flowchart LR
+    subgraph ELF["ELF file (program or library)"]
+        TDATA[".tdata<br/>initial values<br/>__thread int x = 5"]
+        TBSS[".tbss<br/>zero-filled, no file bytes<br/>__thread int y"]
+        PTTLS["PT_TLS program header<br/>vaddr, filesz, memsz, align"]
+        RELOC["TLS relocations<br/>TPOFF, TPOFF32,<br/>DTPMOD32, DTPOFF32"]
+    end
+    subgraph KERNEL["Kernel"]
+        LOADER["ELF loader (elf.c)<br/>read PT_TLS, module id,<br/>static offset, apply relocations"]
+        EXEC["exec.c<br/>choose TLS mode,<br/>freeze static layout"]
+        SCHED["schedule.c<br/>%gs base and limit<br/>on every switch"]
+        SYSC["system calls<br/>set_thread_area 228<br/>get_thread_area 229<br/>get_image_tls_info 230"]
+    end
+    subgraph USER["User space (the C library later, tls_rt.c today)"]
+        RT["TLS runtime<br/>allocate TCB and blocks,<br/>copy the template,<br/>___tls_get_addr"]
+    end
+    subgraph THREAD["Each thread at run time"]
+        BLOCK["its own TLS blocks"]
+        TCB["its own TCB<br/>%gs:0 = self pointer"]
+    end
+    PTTLS --> LOADER
+    RELOC --> LOADER
+    LOADER --> EXEC
+    LOADER -- "layout" --> SYSC
+    SYSC -- "get_image_tls_info" --> RT
+    TDATA -. "copied by" .-> RT
+    TBSS -. "zeroed by" .-> RT
+    RT --> BLOCK
+    RT --> TCB
+    RT -- "set_thread_area(tcb)" --> SYSC
+    SYSC --> SCHED
+    SCHED -- "%gs base = TCB" --> TCB
+\endmermaid
+
+\section native_tls_layout One thread's memory (i386 TLS variant II)
+
+The thread pointer (TP) is the address of the thread control block (TCB),
+and \%gs points at it.  The static TLS blocks lie below the TP, so code
+reaches them with negative \%gs offsets.  The program (module 1) is closest
+to the TP; the libraries loaded at exec come below it.
+
+\mermaid
+flowchart TB
+    HIGH["higher addresses"]
+    TCB["TCB at TP<br/>%gs:0 = TP (self pointer)<br/>then a copy of the TLD fields:<br/>process id +4, errno address +8, ..."]
+    M1["module 1: the program's block<br/>.tdata copy, then .tbss zeroed<br/>at TP - offset1, e.g. %gs:-8"]
+    M2["module 2: libfoo.so's block<br/>at TP - offset2"]
+    M3["module 3: libbar.so's block<br/>at TP - offset3"]
+    LOW["lower addresses"]
+    HIGH --- TCB --- M1 --- M2 --- M3 --- LOW
+\endmermaid
+
+`__thread int x` in the program compiles to about `mov %gs:-8, %eax`.  That
+only works if `%gs:-8` wraps around to TP - 8, so a TLS-mode process gets a
+flat 4 GB \%gs limit (\ref native_tls_mode).
+
+A library loaded after exec with load_library() gets a module id but no
+static block (`ti_static_offset` is 0).  Its blocks are allocated by the
+C library and found through `___tls_get_addr` and the thread's DTV.
+
+\section native_tls_exec From exec to the first __thread access
+
+\mermaid
+sequenceDiagram
+    autonumber
+    participant P as Parent (execve)
+    participant E as exec.c
+    participant L as elf.c loader
+    participant S as schedule.c
+    participant R as TLS runtime (user)
+    participant T as Thread code
+    P->>E: execve(program)
+    E->>L: load the program and its libraries
+    L->>L: read_tls_segment(): PT_TLS
+    L->>L: assign_tls_block(): module id, static offset
+    L->>L: do_tls_reloc(): TPOFF, DTPMOD32, DTPOFF32
+    E->>E: pr_bTLSMode = image_context_has_tls()
+    E->>E: freeze_static_tls(), tr_nTLSBase = 0
+    S->>S: switch in: 4 GB limit, base = TLD (no TCB yet)
+    R->>L: get_image_tls_info() for each image
+    R->>R: allocate TCB and blocks, copy .tdata, zero .tbss
+    R->>S: set_thread_area(tcb)
+    S->>S: tr_nTLSBase = tcb, reload the %gs base
+    T->>T: mov %gs:-8, %eax reads its own x
+\endmermaid
+
+\section native_tls_mode Old mode and TLS mode
+
+The mode is chosen once per process, at exec, and fork() passes it on.
+Old programs never see a change.
+
+\mermaid
+flowchart TD
+    A["execve()"] --> B{"Program, or a library<br/>loaded at exec,<br/>has PT_TLS?"}
+    B -- no --> OLD["Old mode<br/>%gs base = TLD block<br/>limit = TLD_SIZE (16 KB)<br/>%gs:0 = thread id<br/>exactly as before"]
+    B -- yes --> NEW["TLS mode (pr_bTLSMode)<br/>limit = 4 GB<br/>base = the TCB if set,<br/>else the TLD block"]
+    OLD --> C{"set_thread_area()"}
+    C --> ERR["-EINVAL"]
+    NEW --> D{"set_thread_area(tcb)"}
+    D -- "user address" --> OK["tr_nTLSBase = tcb<br/>%gs:0 = self pointer"]
+    D -- "NULL" --> BACK["back to the TLD base"]
+    D -- "kernel address" --> ERR
+\endmermaid
+
+What keeps a thread's TCB:
+
+| Event | The thread's \%gs base | Where |
+| --- | --- | --- |
+| Task switch | Reloaded from `tr_nTLSBase` (or the TLD) with the mode's limit | schedule.c |
+| Signal handler | Runs with the same TCB | schedule.c |
+| fork() | The child copies `tr_nTLSBase` (the TCB is at the same address in the copy) and `pr_bTLSMode` | fork.c |
+| v86 calls | Kept across the call | virt86.c |
+| execve() | `tr_nTLSBase` is reset to 0 and the mode is chosen again | exec.c |
+
+\section native_tls_relocs The four relocations
+
+S is the symbol's offset inside its module's PT_TLS segment; off is the
+module's static offset (its block starts at TP - off).
+
+| Relocation | Value written | Used by | Needs static TLS |
+| --- | --- | --- | --- |
+| `R_386_TLS_DTPMOD32` | module id | general and local dynamic (`___tls_get_addr`) | no |
+| `R_386_TLS_DTPOFF32` | S, the offset inside the block | general and local dynamic | no |
+| `R_386_TLS_TPOFF` | S - off, negative, added to the TP | initial exec | yes |
+| `R_386_TLS_TPOFF32` | off - S, positive, subtracted from the TP | initial and local exec | yes |
+
+The loader refuses a TPOFF relocation against a library loaded after exec
+("needs static TLS in ..., which was loaded after the program started").
+
+Pyro executables are ET_DYN and built with `-fpic`, so even a program's own
+`__thread` variables go through these dynamic relocations unless it is
+built with `-ftls-model=local-exec` or `-ftls-model=initial-exec`.
+
+\section native_tls_calls System calls
+
+| No. | Call | What it does |
+| --- | --- | --- |
+| 228 | set_thread_area() | Points the calling thread's \%gs at a TCB.  TLS-mode processes only; NULL goes back to the TLD; kernel addresses are refused. |
+| 229 | get_thread_area() | Returns the current TCB, or NULL. |
+| 230 | get_image_tls_info() | Module id, static offset, initialisation image, block size and alignment of one image, and the process's total static TLS size. |
+
+get_image_info() is unchanged: its structure has a fixed size that existing
+programs depend on, so the TLS layout has a call of its own.
+
+\section native_tls_todo Still to do in the C library
+
+- Build the main thread's TCB before any constructor runs, and one for each
+  thread the C library creates (a new thread starts without a TCB).
+- A TCB that keeps the old TLD fields where old code reads them (process id
+  +4, errno address +8, the alloc_tld() slots); the thread id moves off
+  offset 0.
+- A DTV per thread and `___tls_get_addr`, for libraries loaded after exec.
+- errno as a `__thread` variable.
+
+Until then only test programs with their own runtime
+(`tests/tls/tls_rt.c`) use TLS mode, and they call nothing in the C library
+while their TCB is installed.
+
+*/
