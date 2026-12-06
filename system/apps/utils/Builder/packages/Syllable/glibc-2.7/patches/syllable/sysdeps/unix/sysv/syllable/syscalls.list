@@ -148,3 +148,8 @@ event			EXTRA	event			i:iiipi	__event		event
 mprotect		-		mprotect		i:aii		__mprotect		mprotect
 munmap			-		munmap			i:ai		__munmap		munmap
 msync			-		msync			i:aii		__msync			msync
+madvise			-		madvise			i:aii		__madvise		madvise
+mlock			-		mlock			i:bn		__mlock			mlock
+munlock			-		munlock			i:ai		__munlock		munlock
+mlockall		-		mlockall		i:i		__mlockall		mlockall
+munlockall		-		munlockall		i:		__munlockall		munlockall
