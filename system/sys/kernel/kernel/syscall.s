@@ -821,3 +821,4 @@ SysCallTable:
 
 .long	_C_SYM( sys_aio_worker )
 .long	_C_SYM( sys_aio_request )	/* 227 */
+.long	_C_SYM( sys_sample_profile )	/* 228 */
