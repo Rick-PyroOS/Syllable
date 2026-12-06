@@ -3,8 +3,9 @@
 # containers os::Map, os::UnorderedMap, os::HashMap, os::Stack, os::Queue,
 # os::RingBuffer, os::Deque, os::PriorityQueue, os::Set, os::HashSet and
 # os::LRUCache, the thread-safe os::ConcurrentQueue and
-# os::ConcurrentRingBuffer, os::FuzzyString, and os::Directory's static
-# Exists() and Create().
+# os::ConcurrentRingBuffer, os::FuzzyString, os::Directory's static
+# Exists() and Create(), os::CallbackList, and os::Looper's callback timers
+# and Post().
 # They need no app server: run them from a Terminal, all or some,
 #
 #   /system/development/tests/LibosTests
@@ -26,6 +27,7 @@ syllable_program(libos_tests OUTPUT_NAME LibosTests
           deque_test.cpp priorityqueue_test.cpp set_test.cpp lrucache_test.cpp
           concurrent_test.cpp
           fuzzystring_test.cpp directory_test.cpp
+          looper_callback_test.cpp callbacklist_test.cpp
   OPTIONS -O2 -Wall
   LIBS libos syllable::gtest_main ${_install})
 

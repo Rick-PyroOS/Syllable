@@ -1543,7 +1543,10 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 				{
 					int32 nTransition;
 
-					if( pcMsg->FindInt32( "_transit", &nTransition ) != 0 )
+					// The queued move's transit, not this one's: comparing this
+					// message with itself made every queued move look like the
+					// same transit, so an enter/exit pair could be dropped
+					if( pcNextMsg->FindInt32( "_transit", &nTransition ) != 0 )
 					{
 						dbprintf( "Warning: Window::DispatchMessage() could not find '_transit' in M_MOUSE_MOVED message\n" );
 					}

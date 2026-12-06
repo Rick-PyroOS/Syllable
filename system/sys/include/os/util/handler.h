@@ -24,6 +24,7 @@
 #include <atheos/types.h>
 #include <util/string.h>
 #include <list>
+#include <functional>
 
 namespace os
 {
@@ -72,6 +73,13 @@ public:
     const MsgFilterList& GetFilterList() const;
     
 	const uint32 GetToken();
+
+    /** A timer started with on_timer_tick() or after(); 0 or less means none */
+    typedef int32 TimerId;
+
+    TimerId	on_timer_tick( bigtime_t nPeriod, std::function<void()> cCallback );
+    TimerId	after( bigtime_t nDelay, std::function<void()> cCallback );
+    bool	remove_timer( TimerId nTimerID );
 private:
     friend class Looper;
     friend class Message;

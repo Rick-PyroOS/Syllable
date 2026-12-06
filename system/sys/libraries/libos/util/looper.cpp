@@ -41,6 +41,15 @@
 
 using namespace os;
 
+// Looper::Post()'s message: a Callback* in "callback".  Handled in _Loop()
+// before filters and DispatchMessage(), so a Window or any other subclass
+// that overrides DispatchMessage() still runs it.
+static const uint32 M_LOOPER_CALLBACK = 0x4c4f4f50;	// 'LOOP'
+
+// Ids of callback timers (AddTimer() with a Callback) start here, well above
+// the small ids apps pass to AddTimer( Handler*, int, ... )
+static const int32 FIRST_CALLBACK_TIMER_ID = 0x40000000;
+
 class Looper::Private
 {
       public:
@@ -68,6 +77,7 @@ class Looper::Private
 	Locker *m_pcMutex;
 	Looper *m_pcNextLooper;
 	bigtime_t m_nNextEvent;
+	int32 m_nNextTimerID;
 	std::list <MessageFilter * >m_cCommonFilterList;
 };
 
@@ -119,6 +129,7 @@ Looper::Looper( const String & cName, int nPriority, int nPortSize ):Handler( cN
 	m->m_pcFirstTimer = NULL;
 	m->m_pcFirstRestartTimer = NULL;
 	m->m_nNextEvent = INFINITE_TIMEOUT;
+	m->m_nNextTimerID = FIRST_CALLBACK_TIMER_ID;
 
 	m->m_pcCurrentMessage = NULL;
 	m->m_pcMsgQueue = new MessageQueue();
@@ -150,6 +161,7 @@ Looper::~Looper()
 {
 	_RemoveLooper( this );
 	RemoveHandler( this );
+	_DeletePendingCallbacks();
 	delete_port( m->m_hPort );
 
 	while( m->m_pcFirstTimer != NULL )
@@ -320,7 +332,7 @@ bool Looper::RemoveTimer( Handler * pcTarget, int nID )
 	{
 		TimerNode *pcTimer = *ppcTmp;
 
-		if( pcTimer->m_pcHandler == pcTarget && pcTimer->m_nID == nID )
+		if( pcTimer->m_pcHandler == pcTarget && pcTimer->m_nID == nID && !pcTimer->m_cCallback )
 		{
 			*ppcTmp = pcTimer->m_pcNext;
 			delete pcTimer;
@@ -332,7 +344,7 @@ bool Looper::RemoveTimer( Handler * pcTarget, int nID )
 	{
 		TimerNode *pcTimer = *ppcTmp;
 
-		if( pcTimer->m_pcHandler == pcTarget && pcTimer->m_nID == nID )
+		if( pcTimer->m_pcHandler == pcTarget && pcTimer->m_nID == nID && !pcTimer->m_cCallback )
 		{
 			*ppcTmp = pcTimer->m_pcNext;
 			delete pcTimer;
@@ -342,6 +354,199 @@ bool Looper::RemoveTimer( Handler * pcTarget, int nID )
 	}
 
 	return ( false );
+}
+
+/** Start a timer that runs a function.
+ * \par Description:
+ *	As AddTimer( Handler*, int, bigtime_t, bool ), but cCallback is run
+ *	instead of pcOwner->TimerTick().  It runs on the looper's thread with
+ *	the looper locked, like TimerTick().
+ * \par
+ *	The timer belongs to pcOwner: it is removed when pcOwner is removed
+ *	from the looper (RemoveHandler(), which ~Handler() and detaching a
+ *	View call), so the callback never runs after its owner is gone.
+ * \par
+ *	A callback may remove its own timer, or delete its owner, while it
+ *	runs: it runs from a copy, so its captures stay valid until it returns.
+ * \par Note:
+ *	The caller must hold the looper lock, as for every other timer call.
+ * \param pcOwner
+ *	The handler the timer belongs to (must be in this looper).  NULL means
+ *	the looper itself.
+ * \param nPeriod
+ *	The delay, and for a repeating timer the period, in microseconds.
+ * \param bOneShot
+ *	True to run once and remove the timer; false to repeat until removed.
+ * \param cCallback
+ *	The function to run.
+ * \return The timer's id, for RemoveTimer( int32 ), or -1 on error.
+ * \sa RemoveTimer( int32 ), Handler::on_timer_tick(), Handler::after()
+ *****************************************************************************/
+
+int32 Looper::AddTimer( Handler * pcOwner, bigtime_t nPeriod, bool bOneShot, Callback cCallback )
+{
+	if( !cCallback )
+	{
+		return ( -1 );
+	}
+	if( pcOwner == NULL )
+	{
+		pcOwner = this;
+	}
+	if( pcOwner->m_pcLooper != this )
+	{
+		dbprintf( "Error: Looper::AddTimer() owner %p is not a handler of looper %s\n", pcOwner, m->m_cName.c_str() );
+		return ( -1 );
+	}
+
+	int32 nID = m->m_nNextTimerID;
+
+	m->m_nNextTimerID = ( nID == 0x7fffffff ) ? FIRST_CALLBACK_TIMER_ID : nID + 1;
+
+	TimerNode *pcTimer = new TimerNode( pcOwner, nID, nPeriod, bOneShot );
+
+	pcTimer->m_cCallback = std::move( cCallback );
+	_InsertTimer( pcTimer );
+	return ( nID );
+}
+
+/** Remove a timer started by AddTimer( Handler*, bigtime_t, bool, Callback ).
+ * \par Description:
+ *	Safe to call from the timer's own callback.
+ * \param nTimerID
+ *	The id AddTimer() returned.
+ * \return True if the timer was found, false otherwise (already fired
+ *	as a one-shot, already removed, or its owner was removed).
+ *****************************************************************************/
+
+bool Looper::RemoveTimer( int32 nTimerID )
+{
+	TimerNode **appcLists[] = { &m->m_pcFirstTimer, &m->m_pcFirstRestartTimer };
+
+	for( uint i = 0; i < 2; ++i )
+	{
+		for( TimerNode **ppcTmp = appcLists[i]; NULL != *ppcTmp; ppcTmp = &( *ppcTmp )->m_pcNext )
+		{
+			TimerNode *pcTimer = *ppcTmp;
+
+			if( pcTimer->m_nID == nTimerID && pcTimer->m_cCallback )
+			{
+				*ppcTmp = pcTimer->m_pcNext;
+				delete pcTimer;
+
+				return ( true );
+			}
+		}
+	}
+	return ( false );
+}
+
+/** Run a function on the looper's thread.
+ * \par Description:
+ *	Queues cCallback behind the messages already sent to the looper.  The
+ *	looper runs it on its own thread with the looper locked.  Callable
+ *	from any thread without holding the lock: this is how a worker thread
+ *	updates a window, and how one window reaches another without locking
+ *	both.
+ * \par
+ *	If the looper quits before running it, the callback is destroyed
+ *	without being run.
+ * \param cCallback
+ *	The function to run.
+ * \return 0 on success, or a negative error code if the message could
+ *	not be sent (the callback is then destroyed without being run).
+ *****************************************************************************/
+
+status_t Looper::Post( Callback cCallback )
+{
+	if( !cCallback )
+	{
+		return ( -EINVAL );
+	}
+
+	Callback *pcCallback = new Callback( std::move( cCallback ) );
+	Message cMsg( M_LOOPER_CALLBACK );
+
+	cMsg.AddPointer( "callback", pcCallback );
+
+	status_t nError = PostMessage( &cMsg, this );
+
+	if( nError < 0 )
+	{
+		delete pcCallback;
+	}
+	return ( nError );
+}
+
+// Remove every timer that belongs to pcHandler, plain or callback.  Called
+// from RemoveHandler(), so a deleted or detached handler's timers never fire
+// on freed memory.
+void Looper::_RemoveTimersFor( Handler * pcHandler )
+{
+	TimerNode **appcLists[] = { &m->m_pcFirstTimer, &m->m_pcFirstRestartTimer };
+
+	for( uint i = 0; i < 2; ++i )
+	{
+		TimerNode **ppcTmp = appcLists[i];
+
+		while( NULL != *ppcTmp )
+		{
+			TimerNode *pcTimer = *ppcTmp;
+
+			if( pcTimer->m_pcHandler == pcHandler )
+			{
+				*ppcTmp = pcTimer->m_pcNext;
+				delete pcTimer;
+			}
+			else
+			{
+				ppcTmp = &pcTimer->m_pcNext;
+			}
+		}
+	}
+}
+
+// Destroy Post() callbacks that were never run: those still in the queue,
+// and those still in the port.
+void Looper::_DeletePendingCallbacks()
+{
+	void *pBuffer = malloc( 8192 );
+	uint32 nCode;
+
+	if( pBuffer != NULL )
+	{
+		while( get_msg_x( m->m_hPort, &nCode, pBuffer, 8192, 0 ) >= 0 )
+		{
+			if( nCode == M_LOOPER_CALLBACK )
+			{
+				Message cMsg( pBuffer );
+				void *pCallback = NULL;
+
+				if( cMsg.FindPointer( "callback", &pCallback ) == 0 )
+				{
+					delete static_cast < Callback * >( pCallback );
+				}
+			}
+		}
+		free( pBuffer );
+	}
+
+	if( m->m_pcMsgQueue->Lock() )
+	{
+		Message *pcMsg;
+
+		while( ( pcMsg = m->m_pcMsgQueue->NextMessage() ) != NULL )
+		{
+			void *pCallback = NULL;
+
+			if( pcMsg->GetCode() == M_LOOPER_CALLBACK && pcMsg->FindPointer( "callback", &pCallback ) == 0 )
+			{
+				delete static_cast < Callback * >( pCallback );
+			}
+			delete pcMsg;
+		}
+		m->m_pcMsgQueue->Unlock();
+	}
 }
 
 /** Obtain the low-level message port used by this looper.
@@ -899,6 +1104,8 @@ bool Looper::RemoveHandler( Handler * pcHandler )
 	handler_map::iterator i;
 
 	AutoLocker _lock_( m->m_pcMutex );
+
+	_RemoveTimersFor( pcHandler );
 
 	if( pcHandler == m->m_pcDefaultHandler )
 	{
@@ -1728,18 +1935,37 @@ void Looper::_Loop()
 
 			Handler *pcTarget = pcTimer->m_pcHandler;
 			int nID = pcTimer->m_nID;
+			// A callback runs from a copy, so it may remove its own timer
+			// or delete its owner without destroying itself mid-call
+			Callback cCallback;
 
 			if( pcTimer->m_bOnShot )
 			{
+				cCallback = std::move( pcTimer->m_cCallback );
 				delete pcTimer;
 			}
 			else
 			{
+				cCallback = pcTimer->m_cCallback;
 				pcTimer->m_nTimeout = nCurTime + pcTimer->m_nPeriode;
 				pcTimer->m_pcNext = m->m_pcFirstRestartTimer;
 				m->m_pcFirstRestartTimer = pcTimer;
 			}
-			pcTarget->TimerTick( nID );
+			if( cCallback )
+			{
+				try
+				{
+					cCallback();
+				}
+				catch( ... )
+				{
+					dbprintf( "Error: Looper::_Loop() uncaught exception in a timer callback\n" );
+				}
+			}
+			else
+			{
+				pcTarget->TimerTick( nID );
+			}
 		}
 		while( m->m_pcFirstRestartTimer != NULL )
 		{
@@ -1788,6 +2014,31 @@ void Looper::_Loop()
 				}
 			}
 			
+			if( m->m_pcCurrentMessage->GetCode() == M_LOOPER_CALLBACK )
+			{
+				void *pCallback = NULL;
+
+				if( m->m_pcCurrentMessage->FindPointer( "callback", &pCallback ) == 0 && pCallback != NULL )
+				{
+					Callback *pcCallback = static_cast < Callback * >( pCallback );
+
+					Lock();
+					try
+					{
+						( *pcCallback )();
+					}
+					catch( ... )
+					{
+						dbprintf( "Error: Looper::_Loop() uncaught exception in a Post() callback\n" );
+					}
+					Unlock();
+					delete pcCallback;
+				}
+				delete m->m_pcCurrentMessage;
+				m->m_pcCurrentMessage = NULL;
+				continue;
+			}
+
 			Handler *pcTarget;
 			
 			if( -1 != m->m_pcCurrentMessage->m_nTargetToken )

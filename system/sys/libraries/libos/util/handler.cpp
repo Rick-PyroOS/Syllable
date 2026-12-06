@@ -140,6 +140,70 @@ const uint32 Handler::GetToken()
 	return ( m_nToken );
 }
 
+/** Run a function repeatedly.
+ * \par Description:
+ *	Runs cCallback every nPeriod microseconds on the looper's thread, with
+ *	the looper locked, until remove_timer() is called or the handler is
+ *	removed from its looper (deleted, or for a View, detached).
+ *	It doesn't go through TimerTick(), so an override of TimerTick() that
+ *	doesn't call the base class can't swallow it.
+ * \par Note:
+ *	The handler must be in a looper (for a View: attached to a window),
+ *	and the caller must hold the looper lock.  Start timers from
+ *	AttachedToWindow() or later.
+ * \code
+ *	m_nBlink = on_timer_tick( 530000, [this]() { ToggleCaret(); } );
+ *	...
+ *	remove_timer( m_nBlink );
+ * \endcode
+ * \return The timer's id, or -1 if the handler isn't in a looper.
+ * \sa after(), remove_timer(), Looper::AddTimer()
+ *****************************************************************************/
+
+Handler::TimerId Handler::on_timer_tick( bigtime_t nPeriod, std::function<void()> cCallback )
+{
+	if( m_pcLooper == NULL )
+	{
+		dbprintf( "Error: Handler::on_timer_tick() called on %s, which is not in a looper\n", m_cName.c_str() );
+		return ( -1 );
+	}
+	return ( m_pcLooper->AddTimer( this, nPeriod, false, std::move( cCallback ) ) );
+}
+
+/** Run a function once, after a delay.
+ * \par Description:
+ *	As on_timer_tick(), but runs cCallback once, nDelay microseconds from
+ *	now.  remove_timer() cancels it before it runs.
+ * \return The timer's id, or -1 if the handler isn't in a looper.
+ * \sa on_timer_tick(), remove_timer()
+ *****************************************************************************/
+
+Handler::TimerId Handler::after( bigtime_t nDelay, std::function<void()> cCallback )
+{
+	if( m_pcLooper == NULL )
+	{
+		dbprintf( "Error: Handler::after() called on %s, which is not in a looper\n", m_cName.c_str() );
+		return ( -1 );
+	}
+	return ( m_pcLooper->AddTimer( this, nDelay, true, std::move( cCallback ) ) );
+}
+
+/** Stop a timer started with on_timer_tick() or after().
+ * \par Description:
+ *	Safe to call from the timer's own callback, and with an id that has
+ *	already fired or been removed.
+ * \return True if the timer was running.
+ *****************************************************************************/
+
+bool Handler::remove_timer( TimerId nTimerID )
+{
+	if( m_pcLooper == NULL || nTimerID <= 0 )
+	{
+		return ( false );
+	}
+	return ( m_pcLooper->RemoveTimer( nTimerID ) );
+}
+
 /** Get a pointer to the looper this handler belongs to.
  * \par Description:
  *	GetLooper() returns a pointer to the looper this handler have been

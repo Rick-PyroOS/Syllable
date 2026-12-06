@@ -30,6 +30,7 @@
 #include <util/string.h>
 
 #include <map>
+#include <functional>
 
 namespace os
 {
@@ -113,6 +114,13 @@ public:
     void		AddTimer( Handler* pcTarget, int nID, bigtime_t nTimeout, bool bOneShot = true );
     bool		RemoveTimer( Handler* pcTarget, int nID );
 
+    /** A function run on the looper's thread with the looper locked */
+    typedef std::function<void()> Callback;
+
+    int32		AddTimer( Handler* pcOwner, bigtime_t nPeriod, bool bOneShot, Callback cCallback );
+    bool		RemoveTimer( int32 nTimerID );
+    status_t		Post( Callback cCallback );
+
     
     const handler_map&	GetHandlerMap() const;
     void		AddHandler( Handler* pcHandler );
@@ -149,6 +157,7 @@ private:
 	int	       m_nID;
 	bigtime_t  m_nPeriode;
 	bool       m_bOnShot;
+	Callback   m_cCallback;	// Set: run instead of m_pcHandler->TimerTick()
     };
   
 
@@ -158,6 +167,8 @@ private:
     static uint32 _Entry( void* pData );
     port_id	  _GetPort() const;
     void	  _InsertTimer( TimerNode* pcTimer );
+    void	  _RemoveTimersFor( Handler* pcHandler );
+    void	  _DeletePendingCallbacks();
     void	  _SetThread( thread_id hThread );
 
     class Private;
