@@ -29,9 +29,11 @@
 #include <util/messenger.h>
 #include <signal.h>
 #include <gui/desktop.h>
+#include <gui/window.h>
 
 #include "sapplication.h"
 #include "swindow.h"
+#include "layer.h"
 #include "server.h"
 #include "sfont.h"
 #include "bitmap.h"
@@ -265,6 +267,28 @@ void SrvApplication::NotifyWindowFontChanged( bool bToolWindow )
 	g_pcTopView->UpdateRegions();
 	SrvWindow::HandleMouseTransaction();
 	g_cLayerGate.Open();
+}
+
+SrvWindow *SrvApplication::FindModalBlocker( const SrvWindow * pcWindow )
+{
+	SrvWindow *pcBlocker = NULL;
+	std::set < SrvWindow * >::iterator i;
+
+	for( i = m_cWindows.begin(); i != m_cWindows.end(  ); ++i )
+	{
+		SrvWindow *pcModal = *i;
+
+		if( pcModal == pcWindow || ( pcModal->GetFlags() & WND_MODAL ) == 0 || ( pcModal->GetFlags() & WND_SYSTEM ) )
+			continue;
+		if( pcModal->IsOffScreen() || pcModal->IsMinimized() || pcModal->GetTopView() == NULL || pcModal->GetTopView()->IsVisible() == false )
+			continue;
+		/* Only windows that were showing before the modal was shown */
+		if( pcModal->GetShowSerial() <= pcWindow->GetShowSerial() )
+			continue;
+		if( pcBlocker == NULL || pcModal->GetShowSerial() > pcBlocker->GetShowSerial() )
+			pcBlocker = pcModal;
+	}
+	return ( pcBlocker );
 }
 
 void SrvApplication::RepaintAll()

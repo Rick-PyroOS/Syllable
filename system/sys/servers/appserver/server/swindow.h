@@ -103,6 +103,14 @@ public:
     
     bool	IsMinimized() { return( m_bMinimized ); }
     void	SetMinimized( bool bMinimized ) { m_bMinimized = bMinimized; }
+
+    /* Modal windows: a showing WND_MODAL window blocks every other window of
+       its own application that was already showing when it was shown. A
+       window shown after the modal (eg. a file requester it opens) is not
+       blocked. The serial counts up each time a window is shown. */
+    uint32	GetShowSerial() const { return( m_nShowSerial ); }
+    SrvWindow*	GetModalBlocker() const;
+    SrvWindow*	ResolveModal() { SrvWindow* pcModal = GetModalBlocker(); return( pcModal != NULL ? pcModal : this ); }
     
     struct DeskTopState_s
     {
@@ -133,6 +141,7 @@ private:
     static SrvSprite*	s_pcDragSprite;
     static os::Message	s_cDragMessage;
     static bool		s_bIsDragging;
+    static uint32	s_nShowSerial;
   
     std::string		m_cTitle;
     uint32		m_nFlags;
@@ -153,6 +162,7 @@ private:
     os::Messenger*	m_pcAppTarget;
     SrvBitmap*		m_pcIcon;
     bool			m_bMinimized;
+    uint32			m_nShowSerial;	// See GetShowSerial()
 };
 
 #endif	//	INTERFACE_SLAYER_HPP

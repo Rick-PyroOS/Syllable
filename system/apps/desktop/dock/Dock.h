@@ -102,11 +102,19 @@ public:
 		return( m_nDesktopMask );
 	}
 	void SetDesktopMask( uint32 nMask ) { m_nDesktopMask = nMask; }
+
+	bool IsModal() {
+		return m_bIsModal;
+	}
+	void SetModal(bool isModal){
+		m_bIsModal = isModal;
+	}
 private:
 	os::String m_zID;
 	os::String m_zTitle;
 	bool m_bVisible;
 	bool m_bMinimized;
+	bool m_bIsModal;
 	os::BitmapImage* m_pcBitmap;
 	os::BitmapImage* m_pcMinimizedBitmap;
 	int64 m_nHandle;

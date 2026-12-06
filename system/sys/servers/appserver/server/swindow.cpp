@@ -60,6 +60,7 @@ SrvWindow *SrvWindow::s_pcDragWindow = NULL;
 SrvSprite *SrvWindow::s_pcDragSprite = NULL;
 Message SrvWindow::s_cDragMessage( 0 );
 bool SrvWindow::s_bIsDragging = false;
+uint32 SrvWindow::s_nShowSerial = 0;
 extern WinSelect *g_pcWinSelector;
 
 //----------------------------------------------------------------------------
@@ -98,6 +99,7 @@ SrvWindow::SrvWindow( const char *pzTitle, void *pTopView, uint32 nFlags, uint32
 
 	m_pcIcon = NULL;
 	m_bMinimized = false;
+	m_nShowSerial = 0;
 
 	if( nDesktopMask == 0 )
 	{
@@ -157,6 +159,7 @@ void SrvWindow::PostEvent( bool bIconChanged )
 		cEvent.AddInt64( "flags", m_nFlags );
 		cEvent.AddBool( "visible", m_pcTopView->IsVisible() );
 		cEvent.AddBool( "minimized", IsMinimized() );
+		cEvent.AddBool("modal",(m_nFlags & WND_MODAL) != 0);
 		if( m_pcIcon != NULL )
 		{
 			cEvent.AddInt64( "icon_handle", m_pcIcon->GetToken() );
@@ -231,6 +234,7 @@ SrvWindow::SrvWindow( SrvApplication * pcApp, SrvBitmap * pcBitmap ):m_cMutex( "
 
 	m_pcIcon = NULL;
 	m_bMinimized = false;
+	m_nShowSerial = 0;
 
 	m_pcTopView = new Layer( NULL, NULL, "bitmap_layer", Rect( 0, 0, pcBitmap->m_nWidth - 1, pcBitmap->m_nHeight - 1 ), 0, NULL );
 	m_pcTopView->SetWindow( this );
@@ -516,6 +520,23 @@ void SrvWindow::Show( bool bShow )
 	}
 
 	PostEvent();
+}
+
+//----------------------------------------------------------------------------
+// NAME: GetModalBlocker
+// DESC: The modal window that blocks input to this window, or NULL.
+// NOTE: A showing WND_MODAL window blocks the other windows of its own app
+//       that were showing before it was shown. Call with the layer gate held.
+// SEE ALSO: SrvApplication::FindModalBlocker()
+//----------------------------------------------------------------------------
+
+SrvWindow *SrvWindow::GetModalBlocker() const
+{
+	if( m_pcApp == NULL || m_pcWndBorder == NULL || m_bOffscreen || ( m_nFlags & WND_SYSTEM ) )
+	{
+		return ( NULL );
+	}
+	return ( m_pcApp->FindModalBlocker( this ) );
 }
 
 //----------------------------------------------------------------------------
@@ -833,6 +854,21 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 					if( psMsg->bVisible )
 					{
 						m_pcWndBorder->MoveToFront();
+						if( m_pcWndBorder->IsVisible() )
+						{
+							m_nShowSerial = ++s_nShowSerial;
+							/* A modal window takes the focus from the window
+							   of its app that it now blocks */
+							if( m_nFlags & WND_MODAL )
+							{
+								SrvWindow *pcActive = get_active_window( true );
+
+								if( pcActive != NULL && pcActive != this && pcActive->m_pcApp == m_pcApp )
+								{
+									set_active_window( this );
+								}
+							}
+						}
 					}
 					else
 					{
@@ -1128,6 +1164,11 @@ void SrvWindow::MouseMoved( Message * pcEvent, int nTransit )
 	__assertw( NULL != m_pcWndBorder );
 	__assertw( NULL != m_pcTopView );
 
+	/* Blocked by a modal window: no hover, but let it see the mouse leave */
+	if( nTransit != MOUSE_EXITED && GetModalBlocker() != NULL )
+	{
+		return;
+	}
 
 	if( ( m_nFlags & WND_SYSTEM ) == 0 )
 	{
@@ -1289,6 +1330,28 @@ void SrvWindow::HandleMouseDown( const Point & cMousePos, int nButton, Message *
 	if( s_pcLastMouseWindow && ( s_pcLastMouseWindow->GetFlags() & WND_SYSTEM ) == 0 )
 		pcMouseWnd = s_pcLastMouseWindow;
 
+	/* A click on a window blocked by a modal window goes nowhere: the
+	   modal window is focused and raised instead */
+	SrvWindow *pcModal = ( pcMouseWnd != NULL ) ? pcMouseWnd->GetModalBlocker() : NULL;
+
+	if( pcModal != NULL )
+	{
+		pcModal->MakeFocus( true );
+		pcModal->m_pcWndBorder->MoveToFront();
+		if( pcModal->m_pcWndBorder->GetParent() != NULL )
+		{
+			pcModal->m_pcWndBorder->GetParent()->UpdateRegions( false );
+		}
+		SrvWindow::HandleMouseTransaction();
+
+		/* An open menu (a system window) still sees the click, and closes */
+		pcActiveWindow = get_active_window( false );
+		if( pcActiveWindow != NULL && pcActiveWindow != pcModal )
+		{
+			pcActiveWindow->MouseDown( pcEvent );
+		}
+		return;
+	}
 
 	if( pcMouseWnd != NULL )
 	{
@@ -1355,6 +1418,9 @@ void SrvWindow::HandleMouseUp( const Point & cMousePos, int nButton, Message * p
 
 	if( s_pcLastMouseWindow && ( s_pcLastMouseWindow->GetFlags() & WND_SYSTEM ) == 0 )
 		pcMouseWnd = s_pcLastMouseWindow;
+
+	if( pcMouseWnd != NULL && pcMouseWnd->GetModalBlocker() != NULL )
+		pcMouseWnd = NULL;	// Blocked by a modal window
 
 	if( pcActiveWindow == pcActiveAppWindow )
 		pcActiveAppWindow = NULL;
@@ -1423,7 +1489,7 @@ void SrvWindow::HandleInputEvent( Message * pcEvent )
 	}
 	else if( pcEvent->GetCode() == M_WHEEL_MOVED )
 	{
-		if( s_pcLastMouseWindow != NULL && s_pcLastMouseWindow->m_pcAppTarget != NULL )
+		if( s_pcLastMouseWindow != NULL && s_pcLastMouseWindow->m_pcAppTarget != NULL && s_pcLastMouseWindow->GetModalBlocker() == NULL )
 		{
 			Message cMsg( *pcEvent );
 
@@ -1840,8 +1906,15 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 				&& !GetTopView()->IsBackdrop() && GetTopView()->GetParent() )
 				{
 					g_cLayerGate.Close();
-					MakeFocus( true );
+					MakeFocus( true );	// The focus goes to a modal window blocking this one
 					GetTopView()->MoveToFront();
+					/* Keep a modal window that blocks this one on top of it */
+					SrvWindow *pcModal = GetModalBlocker();
+
+					if( pcModal != NULL )
+					{
+						pcModal->GetTopView()->MoveToFront();
+					}
 					GetTopView()->GetParent()->UpdateRegions( false );
 
 					SrvWindow::HandleMouseTransaction();

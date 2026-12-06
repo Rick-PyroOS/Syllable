@@ -186,7 +186,14 @@ void WinSelect::UpdateWinList( bool bMoveToFront, bool bSetFocus )
 		{
 			if( pcWindow == pcLayer->GetWindow() )
 			{
-				pcWindow->GetTopView()->MoveToFront();				
+				pcWindow->GetTopView()->MoveToFront();
+				/* Keep a modal window that blocks this one on top of it */
+				SrvWindow *pcModal = pcWindow->GetModalBlocker();
+
+				if( pcModal != NULL )
+				{
+					pcModal->GetTopView()->MoveToFront();
+				}
 				// Move the window inside screen boundaries if necesarry.
 				if( pcWindow->GetFrame( false ).DoIntersect( Rect( 0, 0, g_pcScreenBitmap->m_nWidth - 1, g_pcScreenBitmap->m_nHeight - 1 ) ) == false )
 				{

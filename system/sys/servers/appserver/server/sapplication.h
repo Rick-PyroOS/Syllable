@@ -65,6 +65,9 @@ public:
     static void RepaintAll();	// every window and its decoration (after a colour theme change)
     static void SetCursor( os::mouse_ptr_mode eMode, const os::IPoint& cHotSpot, const void* pImage, int nWidth, int nHeight );
     static void RestoreCursor();
+    /* The newest showing WND_MODAL window of this app that blocks pcWindow
+       (see SrvWindow::GetModalBlocker()), or NULL. Call with the layer gate held. */
+    SrvWindow*	FindModalBlocker( const SrvWindow* pcWindow );
     
 private:
     void CreateBitmap( port_id hReply, int nWidth, int nHeight, os::color_space eColorSpc, uint32 nFlags );

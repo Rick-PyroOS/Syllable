@@ -160,6 +160,12 @@ SrvWindow *get_active_window( bool bIgnoreSystemWindows )
 
 void set_active_window( SrvWindow * pcWindow, bool bNotifyPrevious )
 {
+	/* A window blocked by a modal window of its app can't take the focus:
+	   the modal window gets it instead */
+	if( pcWindow != NULL )
+	{
+		pcWindow = pcWindow->ResolveModal();
+	}
 	if( pcWindow != NULL && ( ( pcWindow->GetFlags() & WND_SYSTEM ) || !( pcWindow->GetDesktopMask() & ( 1 << g_nActiveDesktop ) ) ) )
 	{
 		return;
@@ -181,6 +187,15 @@ void set_active_window( SrvWindow * pcWindow, bool bNotifyPrevious )
 		g_asDesktops[g_nActiveDesktop].m_pcActiveWindow = g_asDesktops[g_nActiveDesktop].m_apcFocusStack[0];
 		memmove( &g_asDesktops[g_nActiveDesktop].m_apcFocusStack[0], &g_asDesktops[g_nActiveDesktop].m_apcFocusStack[1], sizeof( SrvWindow * ) * ( FOCUS_STACK_SIZE - 1 ) );
 		g_asDesktops[g_nActiveDesktop].m_apcFocusStack[FOCUS_STACK_SIZE - 1] = NULL;
+
+		/* Falling back to a window that a modal window blocks: focus the modal window */
+		SrvWindow *pcNext = g_asDesktops[g_nActiveDesktop].m_pcActiveWindow;
+		SrvWindow *pcModal = ( pcNext != NULL ) ? pcNext->GetModalBlocker() : NULL;
+
+		if( pcModal != NULL && ( pcModal->GetDesktopMask() & ( 1 << g_nActiveDesktop ) ) )
+		{
+			g_asDesktops[g_nActiveDesktop].m_pcActiveWindow = pcModal;
+		}
 	}
 	else
 	{

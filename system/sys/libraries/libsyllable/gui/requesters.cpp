@@ -1318,13 +1318,13 @@ class ProgressRequester::Private
  * \param cTitle - The title of the window.
  * \param cText  - The text that will be shown in the Alert.
    \param nFlags - The flags that will be passed to the appserver to tell the appserver what options
-   				   when creating this Alert.
+   				   when creating this Alert. The Alert is always modal (WND_MODAL): it blocks the other windows of its application until it closes.
  * \param ...    - The name of buttons to create(IE: would be like "ok" or "cancel").  You can create 
  					more than one button(IE: new Alert("Title","Text",WND_NOT_RESIZABLE,"OK", "CANCEL",NULL);).  Caveat: Make sure to add "NULL" to the end of the of the constructor.
  * \sa Go() 
  * \author	Kurt Skauen (kurt@atheos.cx) with modifications by Rick Caudill
  *****************************************************************************/
-Alert::Alert( const String & cTitle, const String & cText, int nFlags, ... ):Window( Rect( 100, 50, 100, 50 ), "alert_window", cTitle.c_str(), WND_NOT_RESIZABLE | WND_NO_ZOOM_BUT | WND_NO_DEPTH_BUT )
+Alert::Alert( const String & cTitle, const String & cText, int nFlags, ... ):Window( Rect( 100, 50, 100, 50 ), "alert_window", cTitle.c_str(), WND_NOT_RESIZABLE | WND_NO_ZOOM_BUT | WND_NO_DEPTH_BUT | WND_MODAL )
 {
 	m = new Private;
 
@@ -1342,7 +1342,7 @@ Alert::Alert( const String & cTitle, const String & cText, int nFlags, ... ):Win
 
 	if( nFlags > 0 )
 	{
-		SetFlags( nFlags );
+		SetFlags( nFlags | WND_MODAL );
 	}
 	Desktop cDesktop;
 
@@ -1362,14 +1362,14 @@ Alert::Alert( const String & cTitle, const String & cText, int nFlags, ... ):Win
  * \param cTitle   - The title of the window.
  * \param cText    - The text that will be shown in the Alert.
  * \param nFlags   - The flags that will be passed to the appserver to tell the appserver what options
-   				     when creating this.
+   				     when creating this. The Alert is always modal (WND_MODAL): it blocks the other windows of its application until it closes.
  * \param pcBitmap - Bitmap that will show up in the Alert Window. 
  * \param ...      - The name of buttons to create(IE: would be like "ok" or "cancel").  You can create 
  					more than one button(IE: new Alert("Title","Text",WND_NOT_RESIZABLE,"OK", "CANCEL");).    Caveat: Make sure to add "NULL" to the end of the of the constructor.
  * \sa Go() 
  * \author	Kurt Skauen (kurt@atheos.cx) with modifications by Rick Caudill
  *****************************************************************************/
-Alert::Alert( const String & cTitle, const String & cText, Bitmap * pcBitmap, int nFlags, ... ):Window( Rect( 100, 50, 100, 50 ), "alert_window", cTitle.c_str(), WND_NOT_RESIZABLE | WND_NO_ZOOM_BUT | WND_NO_DEPTH_BUT )
+Alert::Alert( const String & cTitle, const String & cText, Bitmap * pcBitmap, int nFlags, ... ):Window( Rect( 100, 50, 100, 50 ), "alert_window", cTitle.c_str(), WND_NOT_RESIZABLE | WND_NO_ZOOM_BUT | WND_NO_DEPTH_BUT | WND_MODAL )
 {
 	m = new Private;
 
@@ -1379,7 +1379,7 @@ Alert::Alert( const String & cTitle, const String & cText, Bitmap * pcBitmap, in
 
 	if( nFlags > 0 )
 	{
-		SetFlags( nFlags );
+		SetFlags( nFlags | WND_MODAL );
 	}
 
 	m->m_pcView = new AlertView( cText, pArgs, pcBitmap );
@@ -1413,14 +1413,14 @@ Alert::Alert( const String & cTitle, const String & cText, Bitmap * pcBitmap, in
  * \param cTitle    - The title of the window.
  * \param cText     - The text that will be shown in the Alert.
  * \param nFlags    - The flags that will be passed to the appserver to tell the appserver what options
-   				       when creating this.
+   				       when creating this. The Alert is always modal (WND_MODAL): it blocks the other windows of its application until it closes.
  * \param nAlertNum - Static icons that will show up when you call this constructor. To call the icons you would do something like this: (new Alert("Title","Text", Alert::ALERT_WARNING,0,"OK",NULL);)
  * \param ...       - The name of buttons to create(IE: would be like "ok" or "cancel").  You can create 
  					more than one button(IE: new Alert("Title","Text",WND_NOT_RESIZABLE,"OK", "CANCEL");).    Caveat: Make sure to add "NULL" to the end of the of the constructor.
  * \sa Go() 
  * \author	Kurt Skauen (kurt@atheos.cx) with modifications by Rick Caudill
  *****************************************************************************/
-Alert::Alert( const String & cTitle, const String & cText, alert_icon nAlertNum, int nFlags, ... ):Window( Rect( 100, 50, 100, 50 ), "alert_window", cTitle.c_str(), WND_NOT_RESIZABLE | WND_NO_ZOOM_BUT | WND_NO_DEPTH_BUT )
+Alert::Alert( const String & cTitle, const String & cText, alert_icon nAlertNum, int nFlags, ... ):Window( Rect( 100, 50, 100, 50 ), "alert_window", cTitle.c_str(), WND_NOT_RESIZABLE | WND_NO_ZOOM_BUT | WND_NO_DEPTH_BUT | WND_MODAL )
 {
 	m = new Private;
 
@@ -1430,7 +1430,7 @@ Alert::Alert( const String & cTitle, const String & cText, alert_icon nAlertNum,
 
 	if( nFlags > 0 )
 	{
-		SetFlags( nFlags );
+		SetFlags( nFlags | WND_MODAL );
 	}
 
 	switch ( nAlertNum )
@@ -1493,7 +1493,7 @@ Alert::Alert( const String & cTitle, const String & cText, alert_icon nAlertNum,
  * \sa Go() 
  * \author	Rick Caudill(cau0730@cup.edu)
  *****************************************************************************/
-Alert::Alert( const String & cTitle, os::View * pcView ):Window( Rect( 100, 50, pcView->GetBounds().Width(  ) + 100, pcView->GetBounds(  ).Height(  ) + 50 ), "alert_window", cTitle.c_str(  ), WND_NOT_RESIZABLE | WND_NO_ZOOM_BUT | WND_NO_DEPTH_BUT )
+Alert::Alert( const String & cTitle, os::View * pcView ):Window( Rect( 100, 50, pcView->GetBounds().Width(  ) + 100, pcView->GetBounds(  ).Height(  ) + 50 ), "alert_window", cTitle.c_str(  ), WND_NOT_RESIZABLE | WND_NO_ZOOM_BUT | WND_NO_DEPTH_BUT | WND_MODAL )
 {
 	m = new Private;
 
