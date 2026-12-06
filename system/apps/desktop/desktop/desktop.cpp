@@ -86,8 +86,8 @@ Desktop::Desktop() : os::Window( os::Rect(), "desktop", MSG_DESKTOP_TITLE, os::W
 		os::String cPath = os::String( pzHome ) + os::String( "/Desktop" );
 		os::FSNode cFileNode;
 		cFileNode.SetTo( cPath );
-		char zBuffer[PATH_MAX];
-		cFileNode.ReadAttr( "DesktopLink::Language", ATTR_TYPE_STRING, zBuffer, 0, PATH_MAX );
+		char zBuffer[PATH_MAX] = "";
+		cFileNode.ReadAttr( "DesktopLink::Language", ATTR_TYPE_STRING, zBuffer, 0, PATH_MAX - 1 );
 /*		os::String cLocale = os::Application::GetInstance()->GetApplicationLocale()->GetName(); */
 		if( os::String(zBuffer) != MSG_DESKTOP_LINKLANGUAGE )
 		{
@@ -97,8 +97,10 @@ Desktop::Desktop() : os::Window( os::Rect(), "desktop", MSG_DESKTOP_TITLE, os::W
 			for( int i = 0 ; i < 6 ; i++ )
 			{
 				memset( zBuffer, 0, PATH_MAX );
-				cFileNode.ReadAttr( os::String( "DesktopLink::" ) + g_zLinks[i], ATTR_TYPE_STRING, zBuffer, 0, PATH_MAX );
-				unlink( (cPath + "/" + zBuffer).c_str() );
+				/* No attribute (a new home): no old link to remove.  An empty
+				   name would unlink ~/Desktop itself (afs_unlink: EISDIR) */
+				if( cFileNode.ReadAttr( os::String( "DesktopLink::" ) + g_zLinks[i], ATTR_TYPE_STRING, zBuffer, 0, PATH_MAX - 1 ) > 0 && zBuffer[0] != '\0' )
+					unlink( (cPath + "/" + zBuffer).c_str() );
 			}
 			create_desktop_icon( "/applications", MSG_DESKTOP_SYMLINKS_APPLICATIONS, "/system/icons/applications.png" );
 			create_desktop_icon( "/", MSG_DESKTOP_SYMLINKS_DISKS, "" );
@@ -116,8 +118,9 @@ Desktop::Desktop() : os::Window( os::Rect(), "desktop", MSG_DESKTOP_TITLE, os::W
 		for( int i = 0 ; i < 6 ; i++ )
 		{
 			memset( zBuffer, 0, PATH_MAX );
-			cFileNode.ReadAttr( os::String( "DesktopLink::" ) + g_zLinks[i], ATTR_TYPE_STRING, zBuffer, 0, PATH_MAX );
-			unlink( (cPath + "/" + zBuffer).c_str() );
+			/* as above: only a link this desktop made before */
+			if( cFileNode.ReadAttr( os::String( "DesktopLink::" ) + g_zLinks[i], ATTR_TYPE_STRING, zBuffer, 0, PATH_MAX - 1 ) > 0 && zBuffer[0] != '\0' )
+				unlink( (cPath + "/" + zBuffer).c_str() );
 		}
 		/* Create default links */
 		create_desktop_icon( "/applications", MSG_DESKTOP_SYMLINKS_APPLICATIONS, "/system/icons/applications.png" );
