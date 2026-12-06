@@ -430,13 +430,9 @@ static int write_packet( int nPort, const char *pBuffer, int nSize )
 	return ( nSize );
 }
 
-void debug_write( const char *pBuffer, int nSize )
+/* To the debug console, the serial port and the kernel log buffer (port 0) */
+static void debug_emit( const char *pBuffer, int nSize )
 {
-	if( g_nPrintkMax >= 0 && atomic_read( &g_nPrintkCount ) >= g_nPrintkMax ) return;  /* printk limit reached */
-	atomic_inc( &g_nPrintkCount );
-	
-	int nFlg = spinlock_disable( &g_sDebugSpinLock );
-
 	dbcon_write( pBuffer, nSize );
 
 	while ( nSize > 0 )
@@ -446,6 +442,68 @@ void debug_write( const char *pBuffer, int nSize )
 		write_packet( 0, pBuffer, nCurSize );
 		nSize -= nCurSize;
 		pBuffer += nCurSize;
+	}
+}
+
+/* Whether the next byte debug_write() writes starts a line */
+static bool g_bDebugLineStart = true;
+
+/* "YYYY-MM-DD HH:MM:SS.mmm " for a time in microseconds since 1970 (the
+ * kernel's clock, as the RTC gave it: no time zone) */
+static void format_stamp( char *pzBuf, bigtime_t nTime )
+{
+	int nMs = ( int )( ( nTime / 1000 ) % 1000 );
+	int nSecs = ( int )( ( nTime / 1000000 ) % 86400 );
+	int nDays = ( int )( nTime / 86400000000LL );
+	/* days since 1970-01-01 to a civil date (Howard Hinnant's days_from_civil, reversed) */
+	int z = nDays + 719468;
+	int era = z / 146097;
+	int doe = z - era * 146097;
+	int yoe = ( doe - doe / 1460 + doe / 36524 - doe / 146096 ) / 365;
+	int doy = doe - ( 365 * yoe + yoe / 4 - yoe / 100 );
+	int mp = ( 5 * doy + 2 ) / 153;
+	int nDay = doy - ( 153 * mp + 2 ) / 5 + 1;
+	int nMonth = mp < 10 ? mp + 3 : mp - 9;
+	int nYear = yoe + era * 400 + ( nMonth <= 2 );
+
+	sprintf( pzBuf, "%04d-%02d-%02d %02d:%02d:%02d.%03d ", nYear, nMonth, nDay,
+		 nSecs / 3600, ( nSecs / 60 ) % 60, nSecs % 60, nMs );
+}
+
+/* Every line of the kernel log (printk(), dbprintf(), and what programs write
+ * to the kernel's stdout) starts with the date and time:
+ *	2026-12-05 17:58:07.123 0:appserver::appserver : ...
+ * syslogserver strips it again (log_strip_uptime()): its records carry their
+ * own time. */
+void debug_write( const char *pBuffer, int nSize )
+{
+	if( g_nPrintkMax >= 0 && atomic_read( &g_nPrintkCount ) >= g_nPrintkMax ) return;  /* printk limit reached */
+	atomic_inc( &g_nPrintkCount );
+	
+	int nFlg = spinlock_disable( &g_sDebugSpinLock );
+
+	while ( nSize > 0 )
+	{
+		int nLen;
+
+		if ( g_bDebugLineStart )
+		{
+			char zStamp[32];
+
+			format_stamp( zStamp, get_real_time() );
+			debug_emit( zStamp, strlen( zStamp ) );
+			g_bDebugLineStart = false;
+		}
+		for ( nLen = 0; nLen < nSize && pBuffer[nLen] != '\n'; ++nLen )
+			/*** EMPTY ***/ ;
+		if ( nLen < nSize )
+		{
+			nLen++;		/* the newline */
+			g_bDebugLineStart = true;
+		}
+		debug_emit( pBuffer, nLen );
+		nSize -= nLen;
+		pBuffer += nLen;
 	}
 	spinunlock_enable( &g_sDebugSpinLock, nFlg );
 }

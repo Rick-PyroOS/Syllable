@@ -359,6 +359,21 @@ size_t os::log_already_written( const std::vector<std::string> &cWritten, const 
 	return nFound;
 }
 
+std::string os::log_strip_uptime( const std::string &cLine )
+{
+	/* "YYYY-MM-DD HH:MM:SS.mmm " (kernel/debug.c's format_stamp()) */
+	static const char zShape[] = "dddd-dd-dd dd:dd:dd.ddd ";
+	const size_t nLen = sizeof( zShape ) - 1;
+	if( cLine.size() < nLen )
+		return cLine;
+	for( size_t i = 0; i < nLen; i++ )
+	{
+		if( zShape[i] == 'd' ? !isdigit( (unsigned char)cLine[i] ) : cLine[i] != zShape[i] )
+			return cLine;
+	}
+	return cLine.substr( nLen );
+}
+
 bool os::log_is_init_echo( const std::string &cLine )
 {
 	if( cLine.compare( 0, 11, "PYRO-INIT: " ) == 0 || cLine.compare( 0, 13, "init_server: " ) == 0 )
