@@ -67,6 +67,7 @@ struct _Device
 	ino_t d_nImgInode;
 	int d_nImgDeviceNum;
 	time_t d_nMTime;
+	bool d_bInitFailed;	/* device_init() failed (no such hardware) for the image above */
 	FileNode_s *d_psFirstNode;
 };
 
@@ -435,6 +436,14 @@ static int load_device( Device_s *psDevice )
 			nError = 0;
 			goto error1;
 		}
+		/* Its device_init() already failed with this image: its hardware isn't
+		   here, so don't load and probe it again (every lookup in /dev used to
+		   reload acpi_cpu, the NIC and sound drivers).  A new image is tried. */
+		if ( psDevice->d_bInitFailed && psDevice->d_nImgDeviceNum == sStat.st_dev && psDevice->d_nImgInode == sStat.st_ino && psDevice->d_nMTime == sStat.st_mtime )
+		{
+			nError = -ENODEV;
+			goto error1;
+		}
 		if ( psDevice->d_nDriverImage >= 0 )
 		{
 			/* Do not reload the driver if it has not been changed */
@@ -494,9 +503,13 @@ static int load_device( Device_s *psDevice )
 
 	if ( nError < 0 )
 	{
-		printk( "Error: device %s failed to initialize itself\n", psDevice->d_zPath );
+		/* The usual case is a driver whose hardware isn't present, which is
+		   not an error: logged only with debug output on */
+		kerndbg( KERN_DEBUG, "device %s did not initialize (%d)\n", psDevice->d_zPath, nError );
+		psDevice->d_bInitFailed = true;
 		goto error2;
 	}
+	psDevice->d_bInitFailed = false;
 	return ( 1 );
       error2:
 	unload_kernel_driver( psDevice->d_nDriverImage );
