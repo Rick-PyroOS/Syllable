@@ -1,4 +1,5 @@
 #include <gui/separator.h>
+#include <graphics/controllook.h>
 
 using namespace os;
 
@@ -52,34 +53,26 @@ Separator::~Separator()
  *****************************************************************************/
 void Separator::Paint( const Rect & cUpdateRect )
 {
-	Rect cBounds( GetBounds() );
-
+	// Only the background here: the line is drawn in
+	// Paint( const Rect&, graphics::Graphics& ) by the control look
 	SetDrawingMode( DM_COPY );
-
 	SetEraseColor( get_default_color( COL_NORMAL ) );
 	EraseRect( cUpdateRect );
+}
 
-	if( m->m_eOrientation == VERTICAL ) {
-		float middle = cBounds.left + cBounds.Width() / 2;
-		SetFgColor( get_default_color( COL_SHADOW ) );
-		MovePenTo( middle, cBounds.top );
-		DrawLine( Point( middle - 1, cBounds.top ) );
-		DrawLine( Point( middle - 1, cBounds.bottom ) );
-		SetFgColor( get_default_color( COL_SHINE ) );
-		MovePenTo( middle, cBounds.bottom );
-		DrawLine( Point( middle + 1, cBounds.bottom ) );
-		DrawLine( Point( middle + 1, cBounds.top ) );
-	} else {
-		float middle = cBounds.top + cBounds.Height() / 2;
-		SetFgColor( get_default_color( COL_SHADOW ) );
-		MovePenTo( cBounds.left, middle );
-		DrawLine( Point( cBounds.left, middle - 1 ) );
-		DrawLine( Point( cBounds.right, middle - 1 ) );
-		SetFgColor( get_default_color( COL_SHINE ) );
-		MovePenTo( cBounds.right, middle );
-		DrawLine( Point( cBounds.right, middle + 1 ) );
-		DrawLine( Point( cBounds.left, middle + 1 ) );
-	}
+/** Draws the separator line with the current graphics::ControlLook.
+ * \par 	Description:
+ *		Called after Paint( const Rect& ) has erased the background.
+ * \param	cUpdateRect The part of the Separator that needs refreshing.
+ * \param	cGraphics The graphics context to draw with.
+ * \sa graphics::ControlLook::DrawSeparator()
+ *****************************************************************************/
+void Separator::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
+{
+	// The whole bounds, not cUpdateRect: the line belongs in the middle of
+	// the separator, and drawing is clipped to the damaged area anyway
+	graphics::ControlLook::Get()->DrawSeparator( cGraphics, this, GetBounds(), m->m_eOrientation,
+												 graphics::ControlLook::STATE_NORMAL );
 }
 
 /** Returns size for automatic layout
@@ -98,7 +91,8 @@ Point Separator::GetPreferredSize( bool bLargest ) const
 	if( bLargest ) {
 		return Point( COORD_MAX, COORD_MAX );
 	} else {
-		return Point( 3, 3 );
+		float vThickness = graphics::ControlLook::Get()->GetSeparatorThickness( const_cast<Separator*>( this ) );
+		return Point( vThickness, vThickness );
 	}
 }
 

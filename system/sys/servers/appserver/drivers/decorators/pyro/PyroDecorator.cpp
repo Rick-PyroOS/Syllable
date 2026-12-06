@@ -36,8 +36,8 @@
 
 #include <pango/pangocairo.h>
 #include <pangosupport.h>	// libos's: the Pango lock, font map and options the appserver uses
-#include <librsvg/rsvg.h>
-#include <librsvg/rsvg-cairo.h>
+#include <graphics/svgimage.h>	// libos: the button glyphs, as vector paths
+#include <graphics/colour.h>
 
 using namespace os;
 
@@ -128,71 +128,28 @@ static Color32_s GetOutlineColour( bool bActive )
 	return Blend( get_default_color( COL_SHADOW ), sNormal, bActive ? 0.85f : 0.6f );
 }
 
-/* Button glyphs: <theme>/buttons/<name>.svg, rendered once (per file) into
-   an alpha mask the size of GLYPH_SIZE */
-
-/* Made on first use (no static constructors in an add-on), under the Pango
-   lock, which also keeps librsvg (Pango and cairo inside) to one thread */
-static std::map<std::string, cairo_surface_t*>* g_pcGlyphs = NULL;	// NULL: couldn't be loaded
-
-static cairo_surface_t* LoadGlyph( const std::string& cPath )
-{
-	// access(), not stat(): glibc's stat() is an inline of libc_nonshared.a,
-	// which an add-on (-nodefaultlibs) doesn't link
-	if( access( cPath.c_str(), R_OK ) != 0 )
-		return ( NULL );
-
-	static bool bInitialized = false;
-	if( !bInitialized )
-	{
-		rsvg_init();
-		bInitialized = true;
-	}
-
-	GError* psError = NULL;
-	RsvgHandle* psHandle = rsvg_handle_new_from_file( cPath.c_str(), &psError );
-	if( psHandle == NULL )
-	{
-		dbprintf( "Pyro decorator: could not load %s: %s\n", cPath.c_str(), psError != NULL ? psError->message : "?" );
-		if( psError != NULL )
-			g_error_free( psError );
-		return ( NULL );
-	}
-
-	RsvgDimensionData sSize;
-	rsvg_handle_get_dimensions( psHandle, &sSize );
-
-	cairo_surface_t* psMask = cairo_image_surface_create( CAIRO_FORMAT_ARGB32, GLYPH_SIZE, GLYPH_SIZE );
-	cairo_t* psCairo = cairo_create( psMask );
-	if( sSize.width > 0 && sSize.height > 0 )
-		cairo_scale( psCairo, double( GLYPH_SIZE ) / sSize.width, double( GLYPH_SIZE ) / sSize.height );
-	rsvg_handle_render_cairo( psHandle, psCairo );
-	cairo_destroy( psCairo );
-	g_object_unref( psHandle );
-	return ( psMask );
-}
-
-/* The glyph pzName of the current theme, else Pyro's; NULL if neither loads */
-static cairo_surface_t* GetGlyph( const char* pzName )
+/* Button glyphs: <theme>/buttons/<name>.svg, else Pyro's; NULL if neither
+   has it.  A new reference: Release() it.  graphics::SVGImage keeps each
+   file parsed (and remembers misses) in its own thread-safe cache, and
+   draws it as vector paths, so the glyphs are sharp at any scale.  No
+   Pango lock is needed: nanosvg doesn't use Pango. */
+static graphics::SVGImage* GetGlyph( const char* pzName )
 {
 	std::string cTheme = AppserverConfig::GetInstance()->GetTheme();
 	if( cTheme.empty() )
 		cTheme = "Pyro";
 
-	graphics::PangoLocker cLock;
-	if( g_pcGlyphs == NULL )
-		g_pcGlyphs = new std::map<std::string, cairo_surface_t*>;
-	cairo_surface_t* psGlyph = NULL;
 	const char* apzThemes[] = { cTheme.c_str(), "Pyro" };
-	for( int i = 0; i < 2 && psGlyph == NULL; ++i )
+	for( int i = 0; i < 2; ++i )
 	{
+		if( i == 1 && cTheme == "Pyro" )
+			break;
 		const std::string cPath = std::string( THEMES_DIR "/" ) + apzThemes[i] + "/buttons/" + pzName + ".svg";
-		std::map<std::string, cairo_surface_t*>::iterator j = g_pcGlyphs->find( cPath );
-		if( j == g_pcGlyphs->end() )
-			j = g_pcGlyphs->insert( std::make_pair( cPath, LoadGlyph( cPath ) ) ).first;
-		psGlyph = j->second;
+		graphics::SVGImage* pcGlyph = graphics::SVGImage::Load( os::String( cPath ) );
+		if( pcGlyph != NULL )
+			return ( pcGlyph );
 	}
-	return ( psGlyph );
+	return ( NULL );
 }
 
 /* A glyph drawn with cairo, for when the SVG is missing */
@@ -730,9 +687,13 @@ void PyroDecorator::_DrawButton( cairo_t* psCairo, hit_item eItem, const Rect& c
 	const double gx = floor( x + ( w - GLYPH_SIZE ) / 2 );
 	const double gy = floor( y + ( h - GLYPH_SIZE ) / 2 ) + ( bPushed ? 1 : 0 );
 	SetColour( psCairo, sGlyph );
-	cairo_surface_t* psMask = GetGlyph( pzGlyph );
-	if( psMask != NULL )
-		cairo_mask_surface( psCairo, psMask, gx, gy );
+	graphics::SVGImage* pcGlyph = GetGlyph( pzGlyph );
+	if( pcGlyph != NULL )
+	{
+		graphics::Colour cTint( sGlyph.red / 255.0, sGlyph.green / 255.0, sGlyph.blue / 255.0, 1.0 );
+		pcGlyph->Draw( psCairo, Rect( gx, gy, gx + GLYPH_SIZE - 1, gy + GLYPH_SIZE - 1 ), &cTint );
+		pcGlyph->Release();
+	}
 	else
 		DrawFallbackGlyph( psCairo, pzGlyph, gx, gy );
 }

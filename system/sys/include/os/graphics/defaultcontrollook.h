@@ -80,6 +80,7 @@ public:
 	virtual void DrawTreeExpander( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
 	virtual void DrawGroupFrame( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const os::Rect& cLabelRect, uint32 nState );
 	virtual void DrawSeparator( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState );
+	virtual float GetSeparatorThickness( os::View* pcView );
 	virtual void DrawSplitter( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState );
 	virtual void DrawToolBar( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
 	virtual void DrawStatusBar( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
@@ -93,6 +94,20 @@ protected:
 	static void Blend( Colour& cResult, const Colour& cA, const Colour& cB, double vMix );
 	/** The corner radius used for buttons and fields. */
 	virtual int GetCornerRadius( os::View* pcView ) const;
+	/** True when the appserver's theme mode is "dark".  Asked once, then
+	 *  cached until ColorConfigChanged(). */
+	bool IsDarkMode();
+	/** The appserver's theme name ("" for none).  Asked once with the
+	 *  mode, and cached until ColorConfigChanged(). */
+	os::String GetThemeName();
+	/** Draw the theme's glyph pzName (<theme>/controls/<pzName>.svg, else
+	 *  Pyro's) in cTint, fitted to cRect.
+	 * eturn false, drawing nothing, if neither theme has the glyph;
+	 *	draw a fallback in code then. */
+	bool DrawThemeGlyph( Graphics& cGraphics, const char* pzName, const os::Rect& cRect, const Colour& cTint );
+
+public:
+	virtual void ColorConfigChanged();
 
 private:
 	class Private;

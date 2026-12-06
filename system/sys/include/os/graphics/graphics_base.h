@@ -38,6 +38,8 @@
 namespace graphics
 {
 
+class SVGImage;
+
 ///////////////////////////////////////////////////////////////////////////////
 /*																			 */
 /* G R A P H I C S   C L A S S												 */
@@ -122,6 +124,10 @@ public:
 	virtual void DrawText( const os::Rect& cBound, const os::String& cText, enum eAlignmentMode eAlignment = TEXTLAYOUT_ALIGN_LEFT, bool bDisplayAccel = true, eVertAlignmentMode eVertAlignment = TEXTLAYOUT_ALIGN_TOP );
 	virtual void DrawTextLayout( const os::Rect& cBound, TextLayout& cLayout );
 	virtual void DrawTextLayout( const os::Point& cOrigin, TextLayout& cLayout ) = 0;
+	/** Draw an SVG image scaled to fit cDst (see SVGImage::Draw()). */
+	void DrawSVG( const SVGImage& cImage, const os::Rect& cDst );
+	/** Draw a one-colour SVG glyph in cTint (see SVGImage::Draw()). */
+	void DrawSVG( const SVGImage& cImage, const os::Rect& cDst, const Colour& cTint );
 
 	virtual void FillCircle( const os::Point cCenter, const int nRadius ) = 0;
 	virtual void FillEllipse( const os::Point cCenter, const int nMajor, const int nMinor, const double nAngle = 0.0f ) = 0;

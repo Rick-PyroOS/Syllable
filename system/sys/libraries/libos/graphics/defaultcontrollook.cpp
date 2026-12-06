@@ -23,7 +23,11 @@
 #include <graphics/fillstyle.h>
 #include <graphics/penstyle.h>
 #include <graphics/shape.h>
+#include <graphics/svgimage.h>
 #include <gui/view.h>
+#include <util/appserverconfig.h>
+#include <util/locker.h>
+#include <math.h>
 
 using namespace graphics;
 
@@ -34,7 +38,45 @@ using namespace graphics;
 class DefaultControlLook::Private
 {
 public:
+	Private() : m_cLock( "default_control_look_lock" ), m_bHaveMode( false ), m_bDark( false )
+	{
+	}
+
+	// Asks the appserver for the theme and its mode; the caller holds m_cLock
+	void FetchTheme()
+	{
+		if( m_bHaveMode )
+			return;
+		try
+		{
+			// One round trip to the appserver; cached until ColorConfigChanged()
+			os::AppserverConfig cConfig;
+			m_bDark = ( cConfig.GetThemeMode() == "dark" );
+			m_cTheme = cConfig.GetTheme();
+		}
+		catch( ... )
+		{
+			// AppserverConfig's constructor throws if the appserver doesn't answer
+			m_bDark = false;
+			m_cTheme = "";
+		}
+		m_bHaveMode = true;
+	}
+
+	// Locking: m_cLock guards the three fields below, and is never held
+	// while calling into SVGImage (whose cache has its own lock) or
+	// drawing, so the two locks are never nested.
+	os::Locker	m_cLock;		// windows paint from their own threads
+	bool		m_bHaveMode;	// m_bDark and m_cTheme are valid
+	bool		m_bDark;		// the appserver's theme mode is "dark"
+	os::String	m_cTheme;		// the appserver's theme, "" for none
 };
+
+// Where themes keep their files, as the appserver's config.cpp and the Pyro
+// decorator have it.  A theme's control glyphs are
+// <THEMES_DIR>/<theme>/controls/<name>.svg
+static const char* const THEMES_DIR = "/system/config/themes";
+static const char* const FALLBACK_THEME = "Pyro";
 
 DefaultControlLook::DefaultControlLook()
 {
@@ -71,6 +113,52 @@ void DefaultControlLook::Blend( Colour& cResult, const Colour& cA, const Colour&
 int DefaultControlLook::GetCornerRadius( os::View* pcView ) const
 {
 	return( 4 );
+}
+
+bool DefaultControlLook::IsDarkMode()
+{
+	os::AutoLocker cLock( &m->m_cLock );
+
+	m->FetchTheme();
+	return( m->m_bDark );
+}
+
+os::String DefaultControlLook::GetThemeName()
+{
+	os::AutoLocker cLock( &m->m_cLock );
+
+	m->FetchTheme();
+	return( m->m_cTheme );
+}
+
+bool DefaultControlLook::DrawThemeGlyph( Graphics& cGraphics, const char* pzName, const os::Rect& cRect, const Colour& cTint )
+{
+	// The theme's name under m_cLock, then nothing held from here on
+	const os::String cTheme = GetThemeName();
+
+	SVGImage* pcGlyph = NULL;
+	if( cTheme != "" )
+		pcGlyph = SVGImage::Load( os::String( THEMES_DIR ) + "/" + cTheme + "/controls/" + pzName + ".svg" );
+	if( pcGlyph == NULL && cTheme != FALLBACK_THEME )
+		pcGlyph = SVGImage::Load( os::String( THEMES_DIR ) + "/" + FALLBACK_THEME + "/controls/" + pzName + ".svg" );
+	if( pcGlyph == NULL )
+		return( false );
+
+	cGraphics.DrawSVG( *pcGlyph, cRect, cTint );
+	pcGlyph->Release();
+	return( true );
+}
+
+void DefaultControlLook::ColorConfigChanged()
+{
+	{
+		os::AutoLocker cLock( &m->m_cLock );
+		m->m_bHaveMode = false;		// ask the appserver again at the next paint
+	}
+
+	// The theme may have changed, so its glyphs may have.  After m_cLock is
+	// released, so the look's lock and the cache's are never nested
+	SVGImage::FlushCache();
 }
 
 void DefaultControlLook::DrawBackground( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
@@ -120,7 +208,58 @@ void DefaultControlLook::DrawFocusRing( Graphics& cGraphics, os::View* pcView, c
 
 void DefaultControlLook::DrawArrow( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, ArrowDirection eDirection, uint32 nState )
 {
-	// TODO: not drawn yet
+	// The text colour, faded when disabled
+	Colour cText( Colour::COL_TEXT );
+	Colour cTint;
+	if( nState & STATE_DISABLED )
+	{
+		Colour cBackground( Colour::COL_NORMAL );
+		Blend( cTint, cText, cBackground, 0.55 );
+	}
+	else
+		cTint = cText;
+
+	// The theme's glyph: controls/arrow-{up,down,left,right}.svg
+	static const char* const apzNames[] = { "arrow-up", "arrow-down", "arrow-left", "arrow-right" };
+	if( DrawThemeGlyph( cGraphics, apzNames[eDirection], cRect, cTint ) )
+		return;
+
+	// None: a filled triangle, 7 x 3.5 px (pointing up or down) centred
+	const float vCx = cRect.left + ( cRect.Width() + 1.0f ) / 2.0f;
+	const float vCy = cRect.top + ( cRect.Height() + 1.0f ) / 2.0f;
+	const float s = 3.5f;		// half the base
+	const float h = 1.75f;		// half the height
+
+	Shape cArrow;
+	switch( eDirection )
+	{
+		case ARROW_UP:
+			cArrow.MoveTo( os::Point( vCx - s, vCy + h ) );
+			cArrow.LineTo( os::Point( vCx + s, vCy + h ) );
+			cArrow.LineTo( os::Point( vCx, vCy - h ) );
+			break;
+		case ARROW_DOWN:
+			cArrow.MoveTo( os::Point( vCx - s, vCy - h ) );
+			cArrow.LineTo( os::Point( vCx + s, vCy - h ) );
+			cArrow.LineTo( os::Point( vCx, vCy + h ) );
+			break;
+		case ARROW_LEFT:
+			cArrow.MoveTo( os::Point( vCx + h, vCy - s ) );
+			cArrow.LineTo( os::Point( vCx + h, vCy + s ) );
+			cArrow.LineTo( os::Point( vCx - h, vCy ) );
+			break;
+		case ARROW_RIGHT:
+		default:
+			cArrow.MoveTo( os::Point( vCx - h, vCy - s ) );
+			cArrow.LineTo( os::Point( vCx - h, vCy + s ) );
+			cArrow.LineTo( os::Point( vCx + h, vCy ) );
+			break;
+	}
+	cArrow.CloseShape();
+
+	FillStyleSolid cFill( cTint );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillShape( cArrow );
 }
 
 void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
@@ -354,7 +493,45 @@ void DefaultControlLook::DrawGroupFrame( Graphics& cGraphics, os::View* pcView, 
 
 void DefaultControlLook::DrawSeparator( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState )
 {
-	// TODO: not drawn yet
+	const bool bDisabled = ( nState & STATE_DISABLED ) != 0;
+
+	// One line through the middle, on a pixel centre (+0.5) so a 1px line
+	// stays 1px, running to right+1 / bottom+1 because Rects include their
+	// last pixel
+	os::Point cP1;
+	os::Point cP2;
+	if( eOrientation == os::VERTICAL )
+	{
+		float x = floor( cRect.left + cRect.Width() / 2 ) + 0.5f;
+		cP1 = os::Point( x, cRect.top );
+		cP2 = os::Point( x, cRect.bottom + 1.0f );
+	}
+	else
+	{
+		float y = floor( cRect.top + cRect.Height() / 2 ) + 0.5f;
+		cP1 = os::Point( cRect.left, y );
+		cP2 = os::Point( cRect.right + 1.0f, y );
+	}
+
+	// Towards the shine colour on a dark theme, the shadow colour on a light one
+	Colour cBackground( Colour::COL_NORMAL );
+	Colour cTarget;
+	if( IsDarkMode() )
+		cTarget = Colour( Colour::COL_SHINE );
+	else
+		cTarget = Colour( Colour::COL_SHADOW );
+
+	Colour cLine;
+	Blend( cLine, cBackground, cTarget, bDisabled ? 0.25 : 0.6 );
+
+	PenStyle cPen( cLine, 1.0 );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawLine( cP1, cP2 );
+}
+
+float DefaultControlLook::GetSeparatorThickness( os::View* pcView )
+{
+	return 3.0f;
 }
 
 void DefaultControlLook::DrawSplitter( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState )

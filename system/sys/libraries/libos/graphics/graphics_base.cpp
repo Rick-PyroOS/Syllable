@@ -21,6 +21,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include <graphics/graphics_base.h>
+#include <graphics/svgimage.h>
 
 using namespace os;
 using namespace graphics;
@@ -195,3 +196,14 @@ void Graphics :: FillRoundRectangle( const Point cP1, const Point cP2, const int
 	FillRoundRectangle( Rect( cP1, cP2 ), nRadius );
 }
 
+// Through the base class's Shape, FillStyle and PenStyle calls, so it works
+// on every Graphics: a GraphicsView sends the paths to the appserver
+void Graphics :: DrawSVG( const SVGImage& cImage, const Rect& cDst )
+{
+	cImage.Draw( *this, cDst );
+}
+
+void Graphics :: DrawSVG( const SVGImage& cImage, const Rect& cDst, const Colour& cTint )
+{
+	cImage.Draw( *this, cDst, cTint );
+}

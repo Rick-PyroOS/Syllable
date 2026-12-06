@@ -237,6 +237,8 @@ public:
 	/** A group frame.  cLabelRect is where the title goes (the frame line breaks there); empty if none. */
 	virtual void DrawGroupFrame( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const os::Rect& cLabelRect, uint32 nState ) = 0;
 	virtual void DrawSeparator( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState ) = 0;
+	/** Thickness of a separator across its orientation; used for its preferred size. */
+	virtual float GetSeparatorThickness( os::View* pcView ) = 0;
 	/** The bar between a splitter's two halves. */
 	virtual void DrawSplitter( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState ) = 0;
 
@@ -249,6 +251,15 @@ public:
 	/** One panel of a status bar. */
 	virtual void DrawStatusBarPanel( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState ) = 0;
 	virtual void DrawToolTip( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState ) = 0;
+
+	// ---------------------------------------------------------------
+	// Notifications
+	// ---------------------------------------------------------------
+
+	/** The colours or the theme changed (M_COLOR_CONFIG_CHANGED from the
+	 *  appserver).  os::Application calls this before the windows repaint;
+	 *  a look drops anything it cached about the colours or the theme. */
+	virtual void ColorConfigChanged() {}
 
 protected:
 	ControlLook();

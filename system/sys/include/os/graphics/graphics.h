@@ -25,6 +25,7 @@
 #include "fillstyle.h"
 
 #include "graphics_base.h"
+#include "svgimage.h"
 #include "graphics_view.h"
 #include "graphics_image.h"
 #include "graphics_ps.h"

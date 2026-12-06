@@ -31,6 +31,7 @@
 #include <appserver/protocol.h>
 #include <servers/inputserver/inputserverclient.h>
 #include <util/keymap.h>
+#include <graphics/controllook.h>
 #include <algorithm>
 #include <unistd.h>
 
@@ -1124,6 +1125,10 @@ void Application::HandleMessage( Message * pcMessage )
 	{
 	case M_COLOR_CONFIG_CHANGED:
 		{
+			// The control look drops what it cached about the theme first
+			// (the mode can change even when no colour does)
+			graphics::ControlLook::Get()->ColorConfigChanged();
+
 			// Every window moves its views' system colours to the new ones
 			// and repaints (Window::DispatchMessage())
 			Message cWindowMsg( M_COLOR_CONFIG_CHANGED );

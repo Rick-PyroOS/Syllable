@@ -44,6 +44,7 @@ class Separator : public View
 	~Separator();
 
 	void Paint( const Rect &cUpdateRect );
+	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 	Point GetPreferredSize( bool bLargest ) const;
 
 	void SetOrientation( orientation eOrientation );
