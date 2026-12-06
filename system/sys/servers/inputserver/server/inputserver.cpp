@@ -90,6 +90,8 @@ InputServer::InputServer()
 	m_hPipeline = -1;
 	m_nLastBeat = 0;
 	m_nLastBeatChange = 0;
+	m_pcActiveMethod = NULL;
+	m_pcOfflineWindow = NULL;
 	
 	// ****** Make sure that the maps, queue & sets are empty
 	
@@ -1259,6 +1261,37 @@ status_t InputServer::HandleISMessage( Message* pcMessage )
 			}
 		}
 		break;
+		case IS_GET_ADDONS:
+		{
+			Message cReply;
+			GetAddons( &cReply );
+			pcMessage->SendReply( &cReply );
+		}
+		break;
+		case IS_SET_ADDON_ENABLED:
+		{
+			int32 nType = -1;
+			String cName;
+			bool bEnabled = true;
+			bool bLoaded = false;
+			status_t nError;
+
+			if( pcMessage->FindInt32( INPUTSERVER_ADDON_TYPE, &nType ) != EOK ||
+				pcMessage->FindString( INPUTSERVER_ADDON_NAME, &cName ) != EOK ||
+				pcMessage->FindBool( INPUTSERVER_ADDON_ENABLED, &bEnabled ) != EOK )
+				nError = -EINVAL;
+			else
+				nError = SetAddonEnabled( ( InputAddonType )nType, cName, bEnabled, &bLoaded );
+
+			if( pcMessage->IsSourceWaiting() )
+			{
+				Message cReply;
+				cReply.AddInt32( "error", nError );
+				cReply.AddBool( INPUTSERVER_ADDON_LOADED, bLoaded );
+				pcMessage->SendReply( &cReply );
+			}
+		}
+		break;
 		// default for messages we don't handle
 		default: {
 			//dbprintf("%s: Inputserver does not understand this 'inputserver' message!\n", __PRETTY_FUNCTION__);
@@ -1503,87 +1536,183 @@ status_t InputServer::LoadKeymap( const String &cPath )
 	return EOK;
 }
 
-status_t InputServer::LoadAllDevices( void )
+/* ---- Add-ons ----
+ *
+ * Which add-ons load is kept in the settings (enabled_filters,
+ * disabled_devices, disabled_methods; see settings.h). os::AddonManager
+ * (libinputserver) reads and writes those lists, here and in the
+ * preferences, so both agree. Load*() skip an add-on that is disabled or
+ * already loaded. Filters and methods run on the pipeline thread, so they are
+ * added and removed with the event queue locked (Pipe() holds it for a
+ * whole pass).
+ */
+
+bool InputServer::IsAddonEnabled( InputAddonType eType, const String &cPath ) const
 {
-	CALLED();
-	
-	InputServerDevice *pcISD;
-	String cISDDirPath = INPUTSERVER_DEVICES_DIR;
-	String cDevice;
+	return AddonManager::IsEnabled( s_pcSettings, eType, cPath );
+}
+
+/* Is the add-on at cPath loaded? Devices are known once they are in
+ * m_tDevices (LoadDevice() puts them there; they also register themselves). */
+bool InputServer::IsAddonLoaded( InputAddonType eType, const String &cPath )
+{
+	switch( eType )
+	{
+		case INPUT_ADDON_DEVICE: {
+			std::vector<InputServerDevice*> cDevices;
+			m_tDevices.GetObjects( cDevices );
+			for( uint i = 0; i < cDevices.size(); i++ )
+				if( cDevices[i]->GetPath() == cPath )
+					return true;
+		} break;
+		case INPUT_ADDON_METHOD: {
+			std::vector<InputServerMethod*> cMethods;
+			m_tMethods.GetObjects( cMethods );
+			for( uint i = 0; i < cMethods.size(); i++ )
+				if( cMethods[i]->GetPath() == cPath )
+					return true;
+		} break;
+		case INPUT_ADDON_FILTER: {
+			std::vector<InputServerFilter*> cFilters;
+			m_tFilters.GetObjects( cFilters );
+			for( uint i = 0; i < cFilters.size(); i++ )
+				if( cFilters[i]->GetPath() == cPath )
+					return true;
+		} break;
+		default:
+			break;
+	}
+	return false;
+}
+
+/* The IS_GET_ADDONS reply: every add-on file, enabled or not */
+void InputServer::GetAddons( Message *pcReply )
+{
+	for( int nType = 0; nType < INPUT_ADDON_TYPE_COUNT; nType++ )
+	{
+		InputAddonType eType = ( InputAddonType )nType;
+		std::vector<String> cNames;
+		AddonManager::ListDirectory( eType, cNames );
+		for( uint i = 0; i < cNames.size(); i++ )
+		{
+			InputAddonInfo cInfo;
+			cInfo.m_eType = eType;
+			cInfo.m_cName = cNames[i];
+			cInfo.m_cPath = String( AddonManager::GetDirectory( eType ) ) + "/" + cNames[i];
+			cInfo.m_bEnabled = IsAddonEnabled( eType, cInfo.m_cPath );
+			cInfo.m_bLoaded = IsAddonLoaded( eType, cInfo.m_cPath );
+			AddonManager::AddToMessage( pcReply, cInfo );
+		}
+	}
+}
+
+/* IS_SET_ADDON_ENABLED: save the setting, then load or unload the add-on */
+status_t InputServer::SetAddonEnabled( InputAddonType eType, const String &cName, bool bEnabled, bool *pbLoaded )
+{
+	*pbLoaded = false;
+
+	if( eType < 0 || eType >= INPUT_ADDON_TYPE_COUNT || cName.empty() ||
+		strchr( cName.c_str(), '/' ) != NULL || cName.c_str()[0] == '.' )
+		return -EINVAL;
+
+	String cPath = String( AddonManager::GetDirectory( eType ) ) + "/" + cName;
+
+	AddonManager::SetEnabled( s_pcSettings, eType, cName, bEnabled );
+	if( s_pcSettings != NULL && s_pcSettings->Save() != 0 )
+		dbprintf( "%s: could not save %s\n", __PRETTY_FUNCTION__, INPUTSERVER_SETTINGS_FILE );
+
 	status_t nError = EOK;
-	int nLib = -1;
-	
-	DIR *pcISDDir = NULL;
-	
-	/* Iterate through the ISD nodes in /system/drivers/servers/inputserver/devices */
-	pcISDDir = opendir(cISDDirPath.c_str());	
-	
-	if(pcISDDir != NULL) {
-		struct dirent *psEntry;
-		
-		while((psEntry = readdir(pcISDDir)) != NULL) {
-			if(strcmp(psEntry->d_name, ".") == 0 || strcmp(psEntry->d_name, "..") == 0) {
-				continue;
-			}
-			
-			/* Build complete path */
-			String cISDPath = cISDDirPath;
-			
-			cISDPath += '/';
-			cDevice = cISDPath + psEntry->d_name;
-			
-			/* Open the isd */
-			nLib = load_library(cDevice.c_str(), 0);
-			
-			if(nLib < 0) {
-				//dbprintf("%s: Filed to load ISD '%s'\n", __PRETTY_FUNCTION__, cDevice.c_str());
-				nError = -ESYSCFAILED;
-				continue;
-			}
-				
-			instantiate_input_device *pInitFunc;
-			
-			/* Get isd init symbol */
-			int nError = get_symbol_address(nLib, "init_isd_addon", -1, (void **)&pInitFunc);
-			
-			if(nError < 0) {
-				//dbprintf("%s: ISD '%s' does not export entry point init_isd_addon()\n", __PRETTY_FUNCTION__, cDevice.c_str());
-				unload_library( nLib );
-				nError = -EINITFAILED;
-				continue;
-			}
-			
-			/* Try to initialize the device */
-			try {
-				pcISD = pInitFunc();
-				
-				if(pcISD != NULL) {
-					// Add device to device set
-					if(pcISD->InitCheck() >= 0) {
-						pcISD->StartAll();
-						pcISD->SetPath(cDevice);
-						pcISD->SetLibHandle(nLib);
-					} else {
-						//dbprintf("%s: ISD '%s' failed InitCheck()\n", __PRETTY_FUNCTION__, cDevice.c_str());
-						delete pcISD;
-						
-						unload_library(nLib);
-					}
-				} else {
-					//dbprintf("%s: ISD '%s' does not contain an ISD object\n", __PRETTY_FUNCTION__, cDevice.c_str());
-					unload_library(nLib);
-				}
-			} catch(...) {
+	if( bEnabled )
+	{
+		if( !IsAddonLoaded( eType, cPath ) )
+		{
+			switch( eType )
+			{
+				case INPUT_ADDON_DEVICE:	nError = LoadDevice( cPath );	break;
+				case INPUT_ADDON_METHOD:	nError = LoadMethod( cPath );	break;
+				case INPUT_ADDON_FILTER:	nError = LoadFilter( cPath );	break;
+				default:					break;
 			}
 		}
 	}
-	
+	else
+	{
+		if( IsAddonLoaded( eType, cPath ) )
+		{
+			switch( eType )
+			{
+				case INPUT_ADDON_DEVICE:	nError = UnloadDevice( cPath );	break;
+				case INPUT_ADDON_METHOD:	nError = UnloadMethod( cPath );	break;
+				case INPUT_ADDON_FILTER:	nError = UnloadFilter( cPath );	break;
+				default:					break;
+			}
+		}
+	}
+
+	*pbLoaded = IsAddonLoaded( eType, cPath );
 	return nError;
+}
+
+/* Load every add-on of a type (each Load*() skips disabled ones); returns the last error */
+status_t InputServer::LoadAllAddons( InputAddonType eType )
+{
+	std::vector<String> cNames;
+	status_t nError = AddonManager::ListDirectory( eType, cNames );
+	if( nError < 0 )
+		return nError;
+
+	for( uint i = 0; i < cNames.size(); i++ )
+	{
+		String cPath = String( AddonManager::GetDirectory( eType ) ) + "/" + cNames[i];
+		status_t nResult = EOK;
+		switch( eType )
+		{
+			case INPUT_ADDON_DEVICE:	nResult = LoadDevice( cPath );	break;
+			case INPUT_ADDON_METHOD:	nResult = LoadMethod( cPath );	break;
+			case INPUT_ADDON_FILTER:	nResult = LoadFilter( cPath );	break;
+			default:					break;
+		}
+		if( nResult < 0 )
+			nError = nResult;
+	}
+	return nError;
+}
+
+/* Let go of our looper lock while an add-on is stopped and deleted, and take
+ * it back after. A filter or method can own a window (Voyeur does): its
+ * destructor Terminate()s the window and waits for the window thread, and
+ * that thread needs the Application lock to finish (Window::_Cleanup() ->
+ * Application::RemoveWindow()). IS_SET_ADDON_ENABLED and the node monitor
+ * run in HandleMessage(), which holds that lock, so deleting it there left
+ * both threads waiting for each other ("cannot disable voyeur"). */
+int InputServer::ReleaseLooperLock()
+{
+	int nLocks = 0;
+	while( GetLockingThread() == get_thread_id( NULL ) && GetLockCount() > 0 )
+	{
+		Unlock();
+		nLocks++;
+	}
+	return nLocks;
+}
+
+void InputServer::RestoreLooperLock( int nLocks )
+{
+	while( nLocks-- > 0 )
+		Lock();
+}
+
+status_t InputServer::LoadAllDevices( void )
+{
+	CALLED();
+	return LoadAllAddons( INPUT_ADDON_DEVICE );
 }
 
 status_t InputServer::UnloadAllDevices( void )
 {
 	CALLED();
+	
+	int nLocks = ReleaseLooperLock();
 	
 	InputServerDevice *pcISD;
 	int32 nLib;
@@ -1598,9 +1727,11 @@ status_t InputServer::UnloadAllDevices( void )
 		nLib = pcISD->GetLibHandle();
 		delete pcISD;
 		
-		unload_library(nLib);
+		if( nLib >= 0 )
+			unload_library(nLib);
 	}
 	
+	RestoreLooperLock( nLocks );
 	return EOK;
 }
 	
@@ -1608,8 +1739,15 @@ status_t InputServer::LoadDevice( String &cDevice )
 {
 	CALLED();
 	
-	InputServerDevice *pcISD;
+	InputServerDevice *pcISD = NULL;
 	int nLib = -1;
+	
+	if( !IsAddonEnabled( INPUT_ADDON_DEVICE, cDevice ) ) {
+		//dbprintf("%s: ISD '%s' is in %s, not loading it\n", __PRETTY_FUNCTION__, cDevice.c_str(), SETTINGS_DISABLED_DEVICES);
+		return EOK;
+	}
+	if( IsAddonLoaded( INPUT_ADDON_DEVICE, cDevice ) )
+		return EOK;
 	
 	/* Open the isd */
 	nLib = load_library(cDevice.c_str(), 0);
@@ -1633,25 +1771,30 @@ status_t InputServer::LoadDevice( String &cDevice )
 	/* Try to initialize the device */
 	try {
 		pcISD = pInitFunc();
-		
-		if(pcISD != NULL) {
-			// Add device to device set
-			if(pcISD->InitCheck() >= 0) {
-				pcISD->StartAll();
-				pcISD->SetPath(cDevice);
-				pcISD->SetLibHandle(nLib);
-			} else {
-				//dbprintf("%s: ISD '%s' failed InitCheck()\n", __PRETTY_FUNCTION__, cDevice.c_str());
-				delete pcISD;
-				
-				unload_library(nLib);
-			}
-		} else {
-			//dbprintf("%s: ISD '%s' does not contain an ISD object\n", __PRETTY_FUNCTION__, cDevice.c_str());
-			unload_library(nLib);
-		}
 	} catch(...) {
+		pcISD = NULL;
 	}
+		
+	if(pcISD == NULL) {
+		//dbprintf("%s: ISD '%s' does not contain an ISD object\n", __PRETTY_FUNCTION__, cDevice.c_str());
+		unload_library(nLib);
+		return -EINITFAILED;
+	}
+	
+	if(pcISD->InitCheck() < 0) {
+		//dbprintf("%s: ISD '%s' failed InitCheck()\n", __PRETTY_FUNCTION__, cDevice.c_str());
+		delete pcISD;
+		unload_library(nLib);
+		return -EINITFAILED;
+	}
+	
+	// Path and handle first: UnloadDevice() and IsAddonLoaded() find it by path
+	pcISD->SetPath(cDevice);
+	pcISD->SetLibHandle(nLib);
+	// Most devices register themselves; this keeps the ones that don't
+	// (and so can be unloaded again). Insert() ignores a duplicate.
+	m_tDevices.Insert(pcISD);
+	pcISD->StartAll();
 	
 	return EOK;
 }
@@ -1660,24 +1803,29 @@ status_t InputServer::UnloadDevice( String &cDevice )
 {
 	CALLED();
 	
-	InputServerDevice *pcISD = m_tDevices.GetFirstObj();
-	int32 nLib;
+	std::vector<InputServerDevice*> cDevices;
+	m_tDevices.GetObjects( cDevices );
 	
-	while(pcISD != m_tDevices.End()) {
-		if(pcISD->GetPath() == cDevice.c_str())
+	InputServerDevice *pcISD = NULL;
+	for( uint i = 0; i < cDevices.size(); i++ ) {
+		if( cDevices[i]->GetPath() == cDevice ) {
+			pcISD = cDevices[i];
 			break;
-		pcISD = m_tDevices.GetNextObj(pcISD);
+		}
 	}
 	
-	if(pcISD == m_tDevices.End())
+	if(pcISD == NULL)
 		return -EINVAL;
 	
 	m_tDevices.Remove(pcISD);
+	int32 nLib = pcISD->GetLibHandle();
+	int nLocks = ReleaseLooperLock();
 	pcISD->StopAll();
-	nLib = pcISD->GetLibHandle();
-	delete pcISD;
+	delete pcISD;		// its destructor unregisters it too (a no-op now)
+	RestoreLooperLock( nLocks );
 	
-	unload_library(nLib);
+	if( nLib >= 0 )
+		unload_library(nLib);
 	
 	return EOK;
 }
@@ -1685,84 +1833,14 @@ status_t InputServer::UnloadDevice( String &cDevice )
 status_t InputServer::LoadAllMethods( void )
 {
 	CALLED();
-	
-	InputServerMethod *pcISM;
-	String cISMDirPath = INPUTSERVER_METHODS_DIR;
-	String cMethod;
-	status_t nError = EOK;
-	int nLib = -1;
-	
-	DIR *pcISMDir = NULL;
-	
-	/* Iterate through the ISM nodes in /system/drivers/servers/inputserver/methods */
-	pcISMDir = opendir(cISMDirPath.c_str());	
-	
-	if(pcISMDir != NULL) {
-		struct dirent *psEntry;
-		
-		while((psEntry = readdir(pcISMDir)) != NULL) {
-			if(strcmp(psEntry->d_name, ".") == 0 || strcmp(psEntry->d_name, "..") == 0) {
-				continue;
-			}
-			
-			/* Build complete path */
-			String cISMPath = cISMDirPath;
-			
-			cISMPath += '/';
-			cMethod = cISMPath + psEntry->d_name;
-			
-			/* Open the ism */
-			nLib = load_library(cMethod.c_str(), 0);
-			
-			if(nLib < 0) {
-				//dbprintf("%s: Filed to load ISM '%s'\n", __PRETTY_FUNCTION__, cMethod.c_str());
-				nError = -ESYSCFAILED;
-				continue;
-			}
-				
-			instantiate_input_method *pInitFunc;
-			
-			/* Get ism init symbol */
-			int nError = get_symbol_address(nLib, "init_ism_addon", -1, (void **)&pInitFunc);
-			
-			if(nError < 0) {
-				//dbprintf("%s: ISM '%s' does not export entry point init_ism_addon()\n", __PRETTY_FUNCTION__, cMethod.c_str());
-				unload_library( nLib );
-				nError = -EINITFAILED;
-				continue;
-			}
-			
-			/* Try to initialize the method */
-			try {
-				pcISM = pInitFunc();
-				
-				if(pcISM != NULL) {
-					// Add method to methodr set
-					if(pcISM->Activate(true) >= 0) {
-						pcISM->SetPath(cMethod);
-						pcISM->SetLibHandle(nLib);
-						m_tMethods.Insert(pcISM);
-					} else {
-						//dbprintf("%s: ISM '%s' failed to Activate()\n", __PRETTY_FUNCTION__, cMethod.c_str());
-						delete pcISM;
-						
-						unload_library(nLib);
-					}
-				} else {
-					//dbprintf("%s: ISM '%s' does not contain an ISM object\n", __PRETTY_FUNCTION__, cMethod.c_str());
-					unload_library(nLib);
-				}
-			} catch(...) {
-			}
-		}
-	}
-	
-	return nError;
+	return LoadAllAddons( INPUT_ADDON_METHOD );
 }
 
 status_t InputServer::UnloadAllMethods( void )
 {
 	CALLED();
+	
+	int nLocks = ReleaseLooperLock();
 	
 	InputServerMethod *pcISM;
 	int32 nLib;
@@ -1771,12 +1849,15 @@ status_t InputServer::UnloadAllMethods( void )
 		pcISM = m_tMethods.GetFirstObj();
 		pcISM->Activate(false);
 		m_tMethods.Remove(pcISM);
+		if( m_pcActiveMethod == pcISM )
+			m_pcActiveMethod = NULL;
 		nLib = pcISM->GetLibHandle();
 		delete pcISM;
 		
 		unload_library(nLib);
 	}
 	
+	RestoreLooperLock( nLocks );
 	return EOK;
 }
 	
@@ -1784,10 +1865,17 @@ status_t InputServer::LoadMethod( String &cMethod )
 {
 	CALLED();
 	
-	InputServerMethod *pcISM;
+	InputServerMethod *pcISM = NULL;
 	int nLib = -1;
 	
-	/* Open the appserver driver */
+	if( !IsAddonEnabled( INPUT_ADDON_METHOD, cMethod ) ) {
+		//dbprintf("%s: ISM '%s' is in %s, not loading it\n", __PRETTY_FUNCTION__, cMethod.c_str(), SETTINGS_DISABLED_METHODS);
+		return EOK;
+	}
+	if( IsAddonLoaded( INPUT_ADDON_METHOD, cMethod ) )
+		return EOK;
+	
+	/* Open the method */
 	nLib = load_library(cMethod.c_str(), 0);
 	
 	if(nLib < 0) {
@@ -1797,7 +1885,7 @@ status_t InputServer::LoadMethod( String &cMethod )
 		
 	instantiate_input_method *pInitFunc;
 	
-	/* Get graphics driver init symbol */
+	/* Get ism init symbol */
 	int nError = get_symbol_address(nLib, "init_ism_addon", -1, (void **)&pInitFunc);
 	
 	if(nError < 0) {
@@ -1809,25 +1897,30 @@ status_t InputServer::LoadMethod( String &cMethod )
 	/* Try to initialize the method */
 	try {
 		pcISM = pInitFunc();
-		
-		if(pcISM != NULL) {
-			// Add method to method set
-			if(pcISM->Activate(true) >= 0) {
-				pcISM->SetPath(cMethod);
-				pcISM->SetLibHandle(nLib);
-				m_tMethods.Insert(pcISM);
-			} else {
-				//dbprintf("%s: ISM '%s' failed to Activate()\n", __PRETTY_FUNCTION__, cMethod.c_str());
-				delete pcISM;
-				
-				unload_library(nLib);
-			}
-		} else {
-			//dbprintf("%s: ISM '%s' does not contain an ISM object\n", __PRETTY_FUNCTION__, cMethod.c_str());
-			unload_library(nLib);
-		}
 	} catch(...) {
+		pcISM = NULL;
 	}
+	
+	if(pcISM == NULL) {
+		//dbprintf("%s: ISM '%s' does not contain an ISM object\n", __PRETTY_FUNCTION__, cMethod.c_str());
+		unload_library(nLib);
+		return -EINITFAILED;
+	}
+	
+	if(pcISM->Activate(true) < 0) {
+		//dbprintf("%s: ISM '%s' failed to Activate()\n", __PRETTY_FUNCTION__, cMethod.c_str());
+		delete pcISM;
+		unload_library(nLib);
+		return -EINITFAILED;
+	}
+	
+	pcISM->SetPath(cMethod);
+	pcISM->SetLibHandle(nLib);
+	
+	// The pipeline thread walks the methods with the event queue locked
+	s_cEventQueue.Lock();
+	m_tMethods.Insert(pcISM);
+	s_cEventQueue.Unlock();
 	
 	return EOK;
 }
@@ -1836,22 +1929,32 @@ status_t InputServer::UnloadMethod( String &cMethod )
 {
 	CALLED();
 	
-	InputServerMethod *pcISM = m_tMethods.GetFirstObj();
-	int32 nLib;
+	std::vector<InputServerMethod*> cMethods;
+	m_tMethods.GetObjects( cMethods );
 	
-	while(pcISM != m_tMethods.End()) {
-		if(pcISM->GetPath() == cMethod.c_str())
+	InputServerMethod *pcISM = NULL;
+	for( uint i = 0; i < cMethods.size(); i++ ) {
+		if( cMethods[i]->GetPath() == cMethod ) {
+			pcISM = cMethods[i];
 			break;
-		pcISM = m_tMethods.GetNextObj(pcISM);
+		}
 	}
 	
-	if(pcISM == m_tMethods.End())
+	if(pcISM == NULL)
 		return -EINVAL;
 	
+	// Out of the pipeline's reach before it goes away
+	s_cEventQueue.Lock();
 	m_tMethods.Remove(pcISM);
+	if( m_pcActiveMethod == pcISM )
+		m_pcActiveMethod = NULL;
+	s_cEventQueue.Unlock();
+	
+	int32 nLib = pcISM->GetLibHandle();
+	int nLocks = ReleaseLooperLock();
 	pcISM->Activate(false);
-	nLib = pcISM->GetLibHandle();
 	delete pcISM;
+	RestoreLooperLock( nLocks );
 	
 	unload_library(nLib);
 	
@@ -1861,64 +1964,15 @@ status_t InputServer::UnloadMethod( String &cMethod )
 status_t InputServer::LoadAllFilters( void )
 {
 	CALLED();
-	
-	String cISFDirPath = INPUTSERVER_FILTERS_DIR;
-	status_t nError = EOK;
-	
-	/* Iterate through the ISF nodes in /system/drivers/servers/inputserver/filters;
-	 * LoadFilter() skips the ones that are not enabled in the settings */
-	DIR *pcISFDir = opendir(cISFDirPath.c_str());
-	
-	if(pcISFDir != NULL) {
-		struct dirent *psEntry;
-		
-		while((psEntry = readdir(pcISFDir)) != NULL) {
-			if(strcmp(psEntry->d_name, ".") == 0 || strcmp(psEntry->d_name, "..") == 0) {
-				continue;
-			}
-			
-			/* Build complete path */
-			String cFilter = cISFDirPath;
-			cFilter += '/';
-			cFilter += psEntry->d_name;
-			
-			status_t nResult = LoadFilter(cFilter);
-			if(nResult < 0)
-				nError = nResult;
-		}
-		
-		closedir(pcISFDir);
-	}
-	
-	return nError;
-}
-
-/* Is the filter at cFilter (a path, or a file name) in the settings' list of
- * enabled filters? Filters are listed by file name. */
-bool InputServer::IsFilterEnabled( const String &cFilter ) const
-{
-	const char *pzName = strrchr( cFilter.c_str(), '/' );
-	pzName = ( pzName == NULL ) ? cFilter.c_str() : pzName + 1;
-
-	if( s_pcSettings == NULL || s_pcSettings->GetNameInfo( SETTINGS_ENABLED_FILTERS ) < 0 )
-	{
-		for( int i = 0; DEFAULT_ENABLED_FILTERS[i] != NULL; i++ )
-			if( strcmp( DEFAULT_ENABLED_FILTERS[i], pzName ) == 0 )
-				return true;
-		return false;
-	}
-
-	String cEnabled;
-	for( int i = 0; s_pcSettings->FindString( SETTINGS_ENABLED_FILTERS, &cEnabled, i ) == 0; i++ )
-		if( cEnabled == pzName )
-			return true;
-
-	return false;
+	/* LoadFilter() skips the ones that are not enabled in the settings */
+	return LoadAllAddons( INPUT_ADDON_FILTER );
 }
 
 status_t InputServer::UnloadAllFilters( void )
 {
 	CALLED();
+	
+	int nLocks = ReleaseLooperLock();
 	
 	InputServerFilter *pcISF;
 	int32 nLib;
@@ -1932,6 +1986,7 @@ status_t InputServer::UnloadAllFilters( void )
 		unload_library(nLib);
 	}
 	
+	RestoreLooperLock( nLocks );
 	return EOK;
 }
 	
@@ -1939,13 +1994,15 @@ status_t InputServer::LoadFilter( String &cFilter )
 {
 	CALLED();
 	
-	InputServerFilter *pcISF;
+	InputServerFilter *pcISF = NULL;
 	int nLib = -1;
 	
-	if(!IsFilterEnabled(cFilter)) {
+	if( !IsAddonEnabled( INPUT_ADDON_FILTER, cFilter ) ) {
 		//dbprintf("%s: ISF '%s' is not in %s, not loading it\n", __PRETTY_FUNCTION__, cFilter.c_str(), SETTINGS_ENABLED_FILTERS);
 		return EOK;
 	}
+	if( IsAddonLoaded( INPUT_ADDON_FILTER, cFilter ) )
+		return EOK;
 	
 	/* Open the filter */
 	nLib = load_library(cFilter.c_str(), 0);
@@ -1957,7 +2014,7 @@ status_t InputServer::LoadFilter( String &cFilter )
 		
 	instantiate_input_filter *pInitFunc;
 	
-	/* Get graphics driver init symbol */
+	/* Get the filter's init symbol */
 	int nError = get_symbol_address(nLib, "init_isf_addon", -1, (void **)&pInitFunc);
 	
 	if(nError < 0) {
@@ -1966,28 +2023,33 @@ status_t InputServer::LoadFilter( String &cFilter )
 		return -EINITFAILED;
 	}
 	
-	/* Try to initialize the driver */
+	/* Try to initialize the filter */
 	try {
 		pcISF = pInitFunc();
-		
-		if(pcISF != NULL) {
-			// Add filter to filter set
-			if(pcISF->InitCheck() >= 0) {
-				pcISF->SetPath(cFilter);
-				pcISF->SetLibHandle(nLib);
-				m_tFilters.Insert(pcISF);
-			} else {
-				//dbprintf("%s: ISF '%s' failed InitCheck()\n", __PRETTY_FUNCTION__, cFilter.c_str());
-				delete pcISF;
-				
-				unload_library(nLib);
-			}
-		} else {
-			//dbprintf("%s: ISF '%s' does not contain an ISF object\n", __PRETTY_FUNCTION__, cFilter.c_str());
-			unload_library(nLib);
-		}
 	} catch(...) {
+		pcISF = NULL;
 	}
+	
+	if(pcISF == NULL) {
+		//dbprintf("%s: ISF '%s' does not contain an ISF object\n", __PRETTY_FUNCTION__, cFilter.c_str());
+		unload_library(nLib);
+		return -EINITFAILED;
+	}
+	
+	if(pcISF->InitCheck() < 0) {
+		//dbprintf("%s: ISF '%s' failed InitCheck()\n", __PRETTY_FUNCTION__, cFilter.c_str());
+		delete pcISF;
+		unload_library(nLib);
+		return -EINITFAILED;
+	}
+	
+	pcISF->SetPath(cFilter);
+	pcISF->SetLibHandle(nLib);
+	
+	// The pipeline thread walks the filters with the event queue locked
+	s_cEventQueue.Lock();
+	m_tFilters.Insert(pcISF);
+	s_cEventQueue.Unlock();
 	
 	return EOK;
 }
@@ -1996,21 +2058,29 @@ status_t InputServer::UnloadFilter( String &cFilter )
 {
 	CALLED();
 	
-	InputServerFilter *pcISF = m_tFilters.GetFirstObj();
-	int32 nLib;
+	std::vector<InputServerFilter*> cFilters;
+	m_tFilters.GetObjects( cFilters );
 	
-	while(pcISF != m_tFilters.End()) {
-		if(pcISF->GetPath() == cFilter.c_str())
+	InputServerFilter *pcISF = NULL;
+	for( uint i = 0; i < cFilters.size(); i++ ) {
+		if( cFilters[i]->GetPath() == cFilter ) {
+			pcISF = cFilters[i];
 			break;
-		pcISF = m_tFilters.GetNextObj(pcISF);
+		}
 	}
 	
-	if(pcISF == m_tFilters.End())
+	if(pcISF == NULL)
 		return -EINVAL;
 	
+	// Out of the pipeline's reach before it goes away
+	s_cEventQueue.Lock();
 	m_tFilters.Remove(pcISF);
-	nLib = pcISF->GetLibHandle();
+	s_cEventQueue.Unlock();
+	
+	int32 nLib = pcISF->GetLibHandle();
+	int nLocks = ReleaseLooperLock();
 	delete pcISF;
+	RestoreLooperLock( nLocks );
 	
 	unload_library(nLib);
 	

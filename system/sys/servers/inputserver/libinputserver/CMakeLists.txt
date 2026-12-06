@@ -9,6 +9,7 @@
 
 syllable_library(libinputserver SONAME libinputserver.so.1
   SOURCES inputserverhost.cpp inputserverdevice.cpp inputserverfilter.cpp inputservermethod.cpp
+          addonmanager.cpp
   INCLUDES ${SYLLABLE_SOURCE_DIR}/system/sys/include
   LIBS libsyllable
   LINKS libinputserver.so    # -linputserver for the native compilers
