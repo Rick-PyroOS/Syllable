@@ -179,7 +179,11 @@ uint32 memmap_no_page( MemArea_s *psArea, uintptr_t nAddress, bool bWriteAccess 
 	psPage->p_nFlags |= PF_BUSY;
 
 	set_pte_address( pPte, nNewPage );
-	PTE_VALUE( *pPte ) |= PTE_WRITE | PTE_USER;
+	/* Writable only if the area is: a read fault in a writable area may make
+	   it writable now, as the page is the area's own */
+	PTE_VALUE( *pPte ) |= PTE_USER;
+	if ( psArea->a_nProtection & AREA_WRITE )
+		PTE_VALUE( *pPte ) |= PTE_WRITE;
 
 	register_swap_page( nNewPage );
 
@@ -284,6 +288,11 @@ int handle_copy_on_write( MemArea_s *psArea, pte_t * pPte, uintptr_t nVirtualAdd
 
 				kassertw( PTE_ISWRITE( *pClPte ) == false );
 				*pClPte = *pPte;
+				/* with the other area's own protection (mprotect()) */
+				if ( ( psTmp->a_nProtection & AREA_WRITE ) == 0 )
+					PTE_VALUE( *pClPte ) &= ~PTE_WRITE;
+				if ( ( psTmp->a_nProtection & AREA_READ ) == 0 )
+					PTE_VALUE( *pClPte ) &= ~PTE_USER;
 				atomic_inc( &psNewPage->p_nCount );
 			}
 		}
@@ -299,7 +308,14 @@ int handle_copy_on_write( MemArea_s *psArea, pte_t * pPte, uintptr_t nVirtualAdd
 		atomic_set( &psPage->p_nCount, 100 );
 	}
 
-	kassertw( ( psArea->a_nProtection & AREA_SHARED ) == 0 );
+	/* A shared area's pages are shared, never copied: a write fault on one is
+	   a page made read-only by mprotect() and writable again since */
+	if ( psArea->a_nProtection & AREA_SHARED )
+	{
+		PTE_VALUE( *pPte ) |= PTE_WRITE;
+		flush_tlb_global();
+		return ( 0 );
+	}
 
 //  nFlags = cli();
 //  lock_pagelist();
