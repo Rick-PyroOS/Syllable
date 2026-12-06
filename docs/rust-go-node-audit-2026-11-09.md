@@ -2,6 +2,8 @@
 
 Date: 2026-11-09. Read-only audit. Nothing was built, changed or committed.
 
+**Pruned Dec 6, 2026:** F1 (mmap) and the entropy device in F2 are done; the rest is still open.
+
 Sources read: `Syllable/system/sys/kernel/kernel/` (`elf.c`, `threads.c`, `exec.c`, `schedule.c`, `psignals.c`, `init.c`, `syscall.s`), `include/syllable/{atheos,syllable}/tld.h`, `kernel/tunables.h`, the glibc 2.7 Syllable sysdeps (`i386/sysdep.h`), `Syllable-Ports/gcc-9.5.0/gcc-9.5.0.patch` (`syllable.h` specs), `Syllable-Build-System/toolchain/scripts/gcc-common.sh`, `Syllable/docs/{gcc-upgrade,glibc-upgrade,cxx11-threads}.md`, and the project's `docs/posix-audit-2026-10-30.md` (IDs like **P0-6** below refer to that audit). Upstream facts come from Rust's `platform-support.md` and Node's `BUILDING.md` for v20.x, v22.x, v24.x and main.
 
 ## Summary
@@ -29,15 +31,15 @@ These are the facts each port has to design around.
 | Exceptions | GCC is built with **SJLJ** exceptions | `gcc-common.sh:17` | Rust's unwinder expects DWARF `_Unwind_RaiseException`. Use `panic=abort` first, then LLVM libunwind (needs `dl_iterate_phdr`, P2-5). |
 | Threads | Kernel `spawn_thread` allocates stack + TLD. libpthread on kernel semaphores. No rwlocks, no `sem_*`, no `pthread_condattr_setclock`. `lock_semaphore_x` has a timeout. | `threads.c:815-950`, POSIX audit | Rust std's non-futex sync works on plain pthread mutex/cond. Go uses kernel semaphores directly. libuv needs rwlocks and semaphores. |
 | Signals | `sigaltstack` is a stub. `SA_SIGINFO` fills only `si_signo`, ucontext is zeros. | `psignals.c:255-275`, `1266` | Go: hard blocker. Rust: disable the stack-overflow handler. V8: fine without it on ia32. |
-| Memory | Anonymous mmap works. File `MAP_PRIVATE` → EINVAL, file offset forced to 0, `MAP_FIXED` bug (`&=`), `madvise` stub. No NX bit (no PAE). | `vfs.c:5155-5262` | rustc/LLVM read files with `MAP_PRIVATE`. Go reserves then maps with `MAP_FIXED`. V8 calls `madvise`. All need P0-6 and a no-op `madvise`. |
+| Memory | mmap fixed (925c520b): file offsets, `MAP_PRIVATE` file maps, `MAP_FIXED`, `PROT_NONE`, `madvise`. Still no NX bit (no PAE). | `vfs.c:5155-5262` | rustc/LLVM read files with `MAP_PRIVATE`. Go reserves then maps with `MAP_FIXED`. V8 calls `madvise`. All need P0-6 and a no-op `madvise`. |
 | 64-bit | None. 32-bit paging, no PAE, no x86_64 toolchain. | 64-bit support thread | Not needed for any of the three. |
 
 ## Shared foundation (do first; all three need most of it)
 
 | # | Work | Rust | Go | Node | Audit ID |
 |---|---|---|---|---|---|
-| F1 | Fix mmap: file offset, `MAP_PRIVATE` file maps (COW), `MAP_FIXED` `\|=`, `PROT_NONE` reservations, `madvise`/`posix_madvise` returning 0 | needed (rustc, memmap2) | **required** | **required** | P0-6, P2-3 |
-| F2 | Entropy: `/dev/urandom` + `getentropy`/`getrandom` | HashMap seeds | `crypto/rand`, map seeds | OpenSSL, V8 | P0-1 (check the "secure random numbers" work is merged and the driver is built) |
+| F1 | ~~Fix mmap~~ **Done** (925c520b, edf8e534): file offset, `MAP_PRIVATE` file maps (COW), `MAP_FIXED`, `PROT_NONE` reservations, `madvise`/`posix_madvise` | — | — | — | — |
+| F2 | Entropy: `/dev/urandom` is done (cfb2d621); `getentropy`/`getrandom` in libc are still missing | HashMap seeds | `crypto/rand`, map seeds | OpenSSL, V8 | P0-1 |
 | F3 | `sigaltstack` + full `SA_SIGINFO` (`si_code`, `si_addr`, real `ucontext_t`/`mcontext` with registers, writable so the handler can redirect EIP) | optional | **required** | optional | P1-7 |
 | F4 | `sched_yield` real; `nanosleep` sets `rem` | yes | yes | yes | P1-3 |
 | F5 | `pthread_condattr_setclock(CLOCK_MONOTONIC)` or a documented REALTIME fallback | std Condvar | — | libuv | P1-1 |
@@ -126,7 +128,7 @@ Effort figures are rough guesses for one person who knows the kernel, not measur
 
 | Stage | Goal | Work | Done when | Rough effort |
 |---|---|---|---|---|
-| **0. Foundation A** | Runtimes can start | F1 mmap, F2 entropy (verify), F4 `sched_yield`/`nanosleep`, F5 condattr clock, F7 `DT_INIT_ARRAY` | A C test suite in QEMU covers each fix | 3–5 weeks |
+| **0. Foundation A** | Runtimes can start | F2 `getentropy`/`getrandom`, F4 `sched_yield`/`nanosleep`, F5 condattr clock, F7 `DT_INIT_ARRAY` | A C test suite in QEMU covers each fix | 3–5 weeks |
 | **1. Rust std, cross** | Rust programs run on Syllable | Target spec, `libc` module, std cfgs, `panic=abort`, `remote-test-server` in QEMU | `cargo build --target i586-pc-syllable` hello world, std tests mostly passing | 3–5 weeks |
 | **2. Foundation B** | Real signals | F3 `sigaltstack` + full siginfo/ucontext, F6 `dl_iterate_phdr`/`dladdr` | Signal test: handler on alt stack reads `si_addr` and resumes at a new EIP | 2–4 weeks |
 | **3. Rust unwinding + tools** | Panics unwind; rustc and cargo on the box | LLVM libunwind, cross-build LLVM + rustc + cargo for host Syllable, OpenSSL 1.1.1 | `cargo new && cargo run` on Syllable | 4–6 weeks |

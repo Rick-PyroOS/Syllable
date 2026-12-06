@@ -112,7 +112,7 @@ Effort is focused engineering time for one person who knows the codebase, and in
 
 ### Phase 0: Test setup and plumbing (3 to 5 days)
 
-- Bochs DISPI video driver from the SPICE/QXL plan (2 to 4 days), so QEMU can boot at 2560x1600 and 3840x2160. If it isn't ready, VESA modes that SeaVGABIOS lists can do (verify which ones it lists).
+- ~~Bochs DISPI video driver~~ Done: `drivers/video/bochs` (7f8a29d2), so QEMU can boot at 2560x1600 and 3840x2160.
 - `ScaleFactor` (int, default 1) in the appserver config, next to `DefaultFont`. Read it once at startup. Live changes come in Phase 5.
 - `os::Desktop::GetScaleFactor()` plus `"scale"` in the screen-mode replies (`sapplication.cpp:942,986`) and in `AR_LockDesktopReply_s`. Additive, so old binaries don't care.
 - One server helper header, say `scale.h`: `ToDevice(Rect)` with the inclusive-edge rule, `ToDevice(Point)`, `ToLogical(...)`, and `g_nScale`.
@@ -143,9 +143,9 @@ Exit test: every app in the default image at 2x, side by side with 1x, with no s
 
 - `os::Bitmap` gets an optional scale (constructor flag or `SetScale()`). A bitmap of 48x48 pixels at scale 2 has 24x24-point bounds. The server's `DrawBitMap()` already handles the size mismatch. Offscreen views on a scale-2 bitmap render at 2x.
 - `BitmapImage::Load()` and resource loading prefer `name@2x.png`, or for icons the next size up (`icon48x48.png` for a 24pt slot at 2x). `IconDirView` and the registrar's `GetTypeAndIcon()` ask for `size * s`.
-- `stdbitmaps.cpp` arrows and check marks: redraw them as vectors with `FillRect`/`DrawLine` (they are tiny), or add 2x rasters.
+- Partly done on `cairo`: libos's control look draws its arrows, check marks and other glyphs from the theme's SVGs at any size (c5e64de3). libsyllable's `stdbitmaps.cpp` still needs vectors or 2x rasters.
 - 96px app icons: Lanczos upscale from 48 as a placeholder, then real art. An SVG icon theme becomes realistic once the SVG translator takes a target size (`svg-support.md` 2.1, item 1; translator `SetConfig()` with width and height, roughly 2 to 3 days).
-- 2x mouse pointers and Winter/other decorator pixmaps. This is art, not code.
+- Mouse pointers are SVG from the theme now (f48fc2a1), and the Pyro decorator's title bar buttons are SVG (c5e64de3), so those only need the scale passed in. Winter and the other decorators' pixmaps still need 2x art.
 
 ### Phase 4: Apps and edge cases (2 to 4 weeks, spread out)
 

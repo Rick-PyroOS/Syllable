@@ -2,18 +2,20 @@
 
 Read-only audit of the tree in `/Users/rcaudill/Code/Rick-PyroOS`. Nothing was built, run, changed or committed.
 
+**Pruned Dec 6, 2026 to what is still open.** Fixed since the audit and removed below: `/dev/random` and `/dev/urandom` (ChaCha20 CSPRNG, cfb2d621); mmap file offsets, `MAP_PRIVATE` file mappings, `MAP_FIXED` and shared anonymous memory (925c520b); range `munmap`/`mprotect`; `madvise`, `posix_madvise`, `mlock`, `munlock`, `mlockall`, `munlockall` (925c520b, edf8e534); the thread per `pthread_cond_timedwait` and the lost wake-up (49ce36f6).
+
 ## Summary
 
 Syllable is a POSIX-*shaped* system: a BeOS-style kernel (areas, ports, kernel semaphores, thread-local-data slots) with **about 230 syscalls**, plus **glibc 2.7** on top through a `syllable` add-on, plus the tree's own **libpthread** and **libdl**. Classic Unix file, process and terminal calls work. Anything newer than about POSIX.1-2001 is mostly stubbed or missing. The headers advertise more than the system does.
 
 The blocking gaps, in order of how much they hold up the stated goals:
 
-1. **No usable entropy.** `/dev/random` is a Mersenne Twister seeded from boot time, and on the current tree its driver isn't built at all (`drivers/CMakeLists.txt` has no `misc`). There's no `/dev/urandom`, `getrandom` or `getentropy`. OpenSSL/OpenSSH can't seed; `std::random_device` has nothing to read.
+1. **No `getrandom` or `getentropy` in libc.** The kernel now has a real `/dev/random` and `/dev/urandom`, but glibc 2.7 predates the two calls, so ports that use them need a shim.
 2. **No AF_UNIX, no IPv6, no SCM_RIGHTS.** The kernel speaks only AF_INET TCP/UDP/raw. `socket()` doesn't even check the family: `socket(AF_UNIX, SOCK_STREAM, 0)` quietly makes a TCP socket, and `bind`/`connect` then fail with EAFNOSUPPORT. `socketpair()` is a libc emulation over loopback TCP. `sendmsg`/`recvmsg` ignore `msg_control`. This breaks sshd's privsep/reexec, and many daemons, Python, and anything that passes fds.
 3. **Threads are thin.** In libpthread, **every `pthread_rwlock_*` returns ENOSYS**. There are no POSIX semaphores (`sem_*` at all), barriers, spinlocks, `pthread_atfork`, `pthread_mutex_timedlock`, `pthread_condattr_setclock` or robust mutexes. Cancellation only acts at `pthread_testcancel()`. `pthread_cond_timedwait` spawns a kernel thread per call, and there is no native TLS (`--without-__thread`, gcc `--disable-tls`: `__thread` falls back to libgcc emutls). `sched_yield` is an ENOSYS stub. GCC's thread model (`gthr-syllable.h`) doesn't define `__GTHREADS_CXX0X`, so `<thread>`, `<mutex>` and `<condition_variable>` are empty (already covered in `Syllable/docs/cxx11-threads.md`).
 4. **The `*at()` family is missing.** `openat`, `fstatat`, `mkdirat`, `unlinkat`, `renameat`, `symlinkat`, `readlinkat`, `faccessat`, `fchownat`, `utimensat` and `futimens` are all ENOSYS stubs. So are **`link()`**, `lchown`, and `posix_openpt`. `dup3`, `pipe2`, `accept4`, `O_CLOEXEC`, `SOCK_CLOEXEC` and `SOCK_NONBLOCK` don't exist (glibc 2.7 predates them, and the kernel has no flags for them).
 5. **Security model isn't enforced.** The VFS does no mode-bit checks on open, exec or search. `access()` checks existence only and ignores R_OK/W_OK/X_OK. Only chmod/chown check ownership. UIDs, GIDs and setuid calls exist and are tracked.
-6. **mmap is mostly broken for files.** `MAP_PRIVATE` file mappings return EINVAL. The file offset is hard-wired to 0. The `MAP_FIXED` path ANDs the protection with `AREA_EXACT_ADDRESS` (it should OR), and the O_RDONLY check can never fire. Anonymous mappings work.
+6. **mmap:** one leftover: the O_RDONLY+PROT_WRITE check for `MAP_SHARED` file maps tests `f_nMode & O_RDONLY` with `O_RDONLY == 0`, so it never fires (`vfs.c`, `sys_mmap`). Only regular files and symlinks can be mapped (not /dev/zero).
 7. **Signals are basic.** Each thread keeps a 64-bit pending mask, so real-time signals aren't queued. `sigaltstack` is a kernel ENOSYS stub. `SA_SIGINFO` fills only `si_signo` (si_code, si_pid, si_addr and the ucontext are all 0). `sigqueue`, `sigtimedwait` and `sigwaitinfo` are stubs.
 8. **No IPC beyond pipes, FIFOs and TCP.** SysV msg, sem and shm, POSIX `mq_*` and `shm_open` are all stubs. There's no `sem_open`.
 9. **Timers.** `timer_create` and the rest of `timer_*` are stubs. `setitimer` (REAL/VIRTUAL/PROF) and `alarm` are real. `CLOCK_MONOTONIC` works (microsecond system time); CPU-time clocks don't.
@@ -124,13 +126,9 @@ The blocking gaps, in order of how much they hold up the stated goals:
 
 | Interface | Status | Where | Notes |
 |---|---|---|---|
-| mmap MAP_ANONYMOUS | K | `vfs.c:5170+` | Always private regardless of MAP_SHARED, so no shared anonymous memory across fork. |
-| mmap of a file, MAP_SHARED | **P/Broken** | `vfs.c:5210-5262` | **Offset is forced to 0** ("Hardwired for debugging"). The O_RDONLY+PROT_WRITE check tests `f_nMode & O_RDONLY` with `O_RDONLY == 0`, so it never fires. Only regular files and symlinks can be mapped (not /dev/zero). |
-| mmap of a file, MAP_PRIVATE | **Broken** | `vfs.c:5203` | Returns EINVAL ("Eeek"). This is how `ld.so`, Python, git, sqlite and most databases map files. |
-| MAP_FIXED | **Broken** | `vfs.c:5166` | `nProtFlags &= AREA_EXACT_ADDRESS` should be `|=`: this throws away the protection bits and doesn't actually request the exact address. |
+| mmap of a file, MAP_SHARED | K | `vfs.c`, `sys_mmap` | Works, offset included. The O_RDONLY+PROT_WRITE check tests `f_nMode & O_RDONLY` with `O_RDONLY == 0`, so it never fires. Only regular files and symlinks can be mapped (not /dev/zero). |
 | munmap / mprotect / msync | K | `__NR_munmap` and related; `areas.c:3048`, `3157` | |
-| mlock / munlock / mlockall | S | stubs-32.h | Even though `_POSIX_MEMLOCK` is advertised. |
-| madvise / posix_madvise / mincore | S | stubs-32.h | |
+| mincore | S | stubs-32.h | (`madvise`, `posix_madvise` and `mlock*` are real calls now.) |
 | shm_open / shm_unlink | S | stubs-32.h (librt) | Even though `_POSIX_SHARED_MEMORY_OBJECTS` is advertised. |
 | brk / sbrk | K | `__NR_sbrk` (`brk` is a stub) | |
 | posix_memalign | L | libc | `aligned_alloc` is M (C11, glibc 2.16). |
@@ -147,7 +145,7 @@ The blocking gaps, in order of how much they hold up the stated goals:
 | Robust mutexes (`pthread_mutex_consistent`, `*_setrobust`) | M | | |
 | Priority inheritance/protect (`PTHREAD_PRIO_INHERIT`, prioceiling) | S | `mutex.c:44`, `121`, `177`, `182`, `218`, `223` return ENOSYS | Constants declared, not implemented. |
 | pthread_mutex_timedlock | M | | |
-| Condition variables | L/P | `cond.c` | `pthread_cond_timedwait` **spawns a kernel thread per call** as its timer (`cond.c:202`). The timeout uses a 32-bit microsecond difference, wrong past ~35 min. Always CLOCK_REALTIME. |
+| Condition variables | L | `cond.c` | A semaphore per waiter (49ce36f6). Always CLOCK_REALTIME. |
 | pthread_condattr_setclock / getclock | M | | Needed by libstdc++ `steady_clock` waits. |
 | pthread_cond_clockwait, pthread_mutex_clocklock | M | (glibc 2.30 API) | |
 | **rwlocks (all `pthread_rwlock_*`, `rwlockattr_*`)** | **S** | `rwlock.c:23-65` all `return ENOSYS` | `std::shared_mutex`, Python, Neovim/libuv `uv_rwlock_*` and glib `GRWLock` fail or assert. |
@@ -263,8 +261,6 @@ The blocking gaps, in order of how much they hold up the stated goals:
 
 | Interface | Status | Where | Notes |
 |---|---|---|---|
-| /dev/random | **P/Broken** | `drivers/misc/random/random.c`; `kernel/random.c` (MT19937 seeded from `system_time()`) | **Not cryptographic.** The driver **isn't built** in the current tree (`drivers/CMakeLists.txt` lacks `add_subdirectory(misc)`), so the image has no `/dev/random` at all. |
-| /dev/urandom | M | | |
 | getrandom / getentropy / arc4random | M | glibc 2.7 predates them | |
 | uname | L | `GP/uname.c` via `get_system_info` | |
 | sysconf | L | glibc `sysdeps/posix/sysconf.c` with `GP/getsysstats.c` | `_SC_NPROCESSORS_*` is real; `_SC_OPEN_MAX` = 256. |
@@ -282,7 +278,6 @@ From `G/include/bits/posix_opt.h` (the same file as `GP/bits/posix_opt.h`) and `
 | `_POSIX_JOB_CONTROL`, `_POSIX_SAVED_IDS` | 1 | True. |
 | `_POSIX_PRIORITY_SCHEDULING` | 200112L | **False**: every `sched_*` is a stub. |
 | `_POSIX_SYNCHRONIZED_IO`, `_POSIX_FSYNC` | 200112L | fsync is true; fdatasync = fsync. |
-| `_POSIX_MEMLOCK`, `_POSIX_MEMLOCK_RANGE` | 200112L | **False**: mlock* are stubs. |
 | `_POSIX_MEMORY_PROTECTION` | 200112L | True (mprotect). |
 | `_POSIX_TIMERS` | 200112L | **False**: `timer_*` are stubs. |
 | `_POSIX_SHARED_MEMORY_OBJECTS` | 200112L | **False**: `shm_open` is a stub. |
@@ -296,19 +291,19 @@ From `G/include/bits/posix_opt.h` (the same file as `GP/bits/posix_opt.h`) and `
 1. **`socket(AF_UNIX, ...)` makes a TCP socket** (`net/socket.c:66`; family never validated). It should return EAFNOSUPPORT until AF_UNIX exists.
 2. **`socketpair` is emulated over TCP** (`GP/socketpair.c`); SOCK_STREAM only, can't pass fds.
 3. **`access()` ignores its mode** (`vfs.c:5142`), and the VFS has no DAC checks on open, exec or search.
-4. **mmap:** file offset forced to 0, MAP_PRIVATE file maps return EINVAL, the MAP_FIXED `&=`/`|=` bug, an O_RDONLY check that can never fire, and MAP_SHARED anonymous memory that's actually private (`vfs.c:5155-5262`).
+4. **mmap:** the O_RDONLY check for shared file maps can never fire (`vfs.c`, `sys_mmap`).
 5. **fcntl locks are owned per thread**, not per process (`vfs/flock.c:538`, `568`).
 6. **SA_SIGINFO** delivers a mostly zero siginfo and ucontext (`psignals.c:255-275`).
 7. **sigaltstack** is a kernel stub (`psignals.c:1266`).
 8. **nanosleep** zeroes `rem` even when interrupted (`GP/nanosleep.c`).
 9. **getrusage** reports the wrong arithmetic and covers only the calling thread (`GP/getrusage.c`); **wait4** never fills rusage (`schedule.c:1371`).
 10. **setrlimit** always ENOSYS; **getrlimit** returns constants (`GP/setrlimit.c`, `getrlimit.c`).
-11. **pthread rwlocks all ENOSYS** (`libpthread/rwlock.c`); the default mutex initializer is recursive (`pthread.h:123`); cond_timedwait spawns a thread per wait (`libpthread/cond.c:202`).
+11. **pthread rwlocks all ENOSYS** (`libpthread/rwlock.c`); the default mutex initializer is recursive (`pthread.h:123`).
 12. **pselect/ppoll aren't atomic** with the signal mask (glibc `misc/pselect.c`, `io/ppoll.c`).
 13. **poll** is built on select (no `__NR_poll`), so `FD_SETSIZE` caps it.
 14. **`RTLD_NEXT == 0`** in Syllable's `dlfcn.h`.
-15. **`/dev/random`** isn't cryptographic, and isn't even built into the current image.
-16. **posix_opt.h overclaims** timers, shared memory, priority scheduling and memlock.
+15. **`getrandom`/`getentropy`** are missing from libc (the devices themselves are fixed).
+16. **posix_opt.h overclaims** timers, shared memory and priority scheduling.
 
 ## Prioritised upgrade list
 
@@ -316,12 +311,12 @@ From `G/include/bits/posix_opt.h` (the same file as `GP/bits/posix_opt.h`) and `
 
 | # | Work | Unblocks |
 |---|---|---|
-| P0-1 | **Real entropy device**: kernel `/dev/random` and `/dev/urandom` built from a CSPRNG (ChaCha20) seeded from RDRAND/RDSEED when present, plus TSC/interrupt jitter, with a seed file saved across boots. Build the driver (add `misc` to `drivers/CMakeLists.txt`). Add `getentropy()` and `getrandom()` to libc (a syscall, or a read of `/dev/urandom`). | OpenSSL 1.1/3 seeding, ssh-keygen, sshd, ssh, curl HTTPS, Python `os.urandom`/`secrets`, libstdc++ `std::random_device`, git (hash seeds). |
+| P0-1 | **`getentropy()` and `getrandom()` in libc** (a syscall, or a read of `/dev/urandom`). The kernel devices are done (cfb2d621). | OpenSSL 1.1/3 seeding, Python `os.urandom`/`secrets`, libstdc++ `std::random_device`. |
 | P0-2 | **AF_UNIX sockets in the kernel** (stream + dgram, filesystem paths, `socketpair` as a real syscall) with **SCM_RIGHTS** fd passing in sendmsg/recvmsg. Make `socket()` reject unknown families. | sshd privsep and `sshd`→`sshd-session` reexec (OpenSSH 9.8+/10), ssh-agent, Python `multiprocessing`/`asyncio` subprocess pipes, Neovim's RPC socket (`$NVIM` / `--listen`), libuv `uv_pipe_*`, dbus, tmux, X11/Wayland-style servers, PostgreSQL local sockets. |
 | P0-3 | **posix_openpt / `/dev/ptmx`** (Unix98 ptys) plus `TIOCSCTTY`, keeping `/dev/pty/mst` for compatibility. | sshd pty allocation (`openpty` in modern OpenSSH), tmux/screen, Python `pty`, Neovim `:terminal`, expect. |
 | P0-4 | **Enforce permissions**: DAC checks (owner/group/other rwx, root override) in the VFS lookup/open/exec/create/unlink paths; make `access()`/`faccessat()` honour their mode, using the real IDs. | Making sshd's privilege separation, `StrictModes` and per-user `~/.ssh` meaningful; bash's `test -r/-w/-x`; `make`; any multi-user use. Without this, sshd is a remote root shell for every account. |
 | P0-5 | **setrlimit/getrlimit for real** (at least NOFILE, CORE, STACK, AS) tracked per process in the kernel; fix getrusage and wait4's rusage. | sshd (its rlimit sandbox treats a failed `setrlimit` as fatal), bash `ulimit`, Python `resource`, make, test suites. |
-| P0-6 | **Fix mmap**: honour the file offset, support MAP_PRIVATE file mappings (copy-on-write areas), fix MAP_FIXED, fix the O_RDONLY check, and make MAP_SHARED anonymous memory really shared across fork. | Python (mmap module), git (packfiles), sqlite, gcc/ld (large object files), any modern runtime. |
+| P0-6 | **Fix mmap's O_RDONLY check** for shared file maps. The rest of the mmap work is done (925c520b). | Correctness only. |
 | P0-7 | **POSIX semaphores** (`sem_init`/`wait`/`trywait`/`timedwait`/`post`/`getvalue`/`destroy`, then `sem_open`) on kernel semaphores, with a `<semaphore.h>`. | Python `_thread`/`threading` locks (CPython uses POSIX semaphores when `_POSIX_SEMAPHORES` is set), `multiprocessing`, libuv `uv_sem_*` (Neovim), libstdc++ `<semaphore>`. |
 | P0-8 | **pthread rwlocks** (real implementation on mutex+condvar or kernel semaphores), **pthread_atfork**, and a non-recursive default mutex. | glib/GTK `GRWLock`, libuv `uv_rwlock_*` (Neovim), Python, libstdc++ `std::shared_mutex`, OpenSSL 3 (its `CRYPTO_THREAD_lock_new` uses rwlocks, so lock creation fails). |
 
@@ -345,7 +340,7 @@ From `G/include/bits/posix_opt.h` (the same file as `GP/bits/posix_opt.h`) and `
 |---|---|---|
 | P2-1 | **IPv6** in the kernel network stack; fix the getaddrinfo IPv6 assertion. | sshd without `AddressFamily inet`, curl/git over IPv6, Python `socket.has_ipv6`. |
 | P2-2 | **POSIX shared memory** (`shm_open` on a tmpfs `/dev/shm`) and **POSIX message queues**; optionally SysV IPC. | Python `multiprocessing.shared_memory`, PostgreSQL, X11 MIT-SHM, Chromium-style multiprocess apps. |
-| P2-3 | **mlock/madvise/posix_madvise/posix_fadvise/mincore** as real calls or harmless no-ops returning 0 (and correct `_POSIX_MEMLOCK`). | gpg/OpenSSH (`mlock` of key material), databases, JITs. |
+| P2-3 | **posix_fadvise/mincore** as real calls or harmless no-ops returning 0. (`mlock*`, `madvise` and `posix_madvise` are done.) | Databases, JITs. |
 | P2-4 | **Locales**: run `localedef` at image build for at least `C.UTF-8` and `en_US.UTF-8`. | Python's UTF-8 mode probing, Neovim/bash multibyte input, `wcwidth` correctness, `sort`/`grep` with UTF-8. |
 | P2-5 | **libdl completeness**: `dladdr`, `dl_iterate_phdr`, `RTLD_DEFAULT` distinct from `RTLD_NEXT`, `dlvsym`. | Modern libgcc unwinder (gcc 15), Python extension loading diagnostics, backtraces, sanitizers. |
 | P2-6 | **pthread extras**: barriers, spinlocks, `pthread_setname_np` (wrap `rename_thread`), robust and priority-inheritance mutexes, `pthread_getcpuclockid`, real cancellation points. | OpenMP/libgomp, libuv barriers, debugging (thread names in gdb), glibc 2.41's NPTL expectations. |

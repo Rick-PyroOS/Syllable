@@ -99,9 +99,10 @@ The kernel already has this, but only inside the kernel:
 
 None of these is a system call.  User space only has
 `lock_semaphore_x()`, `unlock_semaphore_x()`, `suspend_thread()` and
-`resume_thread()`.  That's why libpthread's `pthread_cond_wait()` unlocks the
-mutex and *then* calls `suspend_thread()`: the race is real (cond.c,
-`__pt_do_cond_wait`).
+`resume_thread()`.  libpthread's condition variables used to unlock the
+mutex and *then* call `suspend_thread()`, which lost wake-ups; they now use a
+semaphore per waiter (49ce36f6), which works but costs a semaphore per wait.
+gthreads still needs the kernel primitive below.
 
 There are two options:
 
@@ -205,10 +206,10 @@ later.
 
 ### libpthread (system/libs/libpthread)
 
-- `pthread_cond_wait` and `pthread_cond_timedwait`: the same sequence counter
-  and futex, which removes the lost-wakeup race and the timer thread that
-  `pthread_cond_timedwait` starts for each timed wait (cond.c,
-  `__pt_timer_thread_entry`).
+- Done (49ce36f6): `pthread_cond_wait` and `pthread_cond_timedwait` now
+  sleep on a semaphore per waiter, which removed the lost-wakeup race and the
+  timer thread per timed wait. Moving them onto the futex pair later is
+  optional.
 - Add `pthread_mutex_timedlock`, `PTHREAD_MUTEX_INITIALIZER` that needs no
   init call, and `pthread_spin_*` (std::atomic doesn't need them, but ports
   do).
@@ -242,5 +243,5 @@ separate library.  It is a thin layer once the gthreads work is done, about
    `std::thread`), and drop the "no pthreads" workarounds in curl and others.
 6. **C11 `<threads.h>`.**
 
-Steps 1 and 3 also fix a real bug in today's programs: the lost wake-up in
-`pthread_cond_wait`.
+The lost wake-up in `pthread_cond_wait` that steps 1 and 3 were also meant
+to fix is already fixed (49ce36f6).

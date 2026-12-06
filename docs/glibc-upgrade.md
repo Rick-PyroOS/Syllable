@@ -2,6 +2,13 @@
 
 Oct 9, 2026 · Rick
 
+**Status, Dec 6, 2026:** not started on `cairo`. Phase 2's kernel side
+(native TLS: `PT_TLS` and TLS relocations in the ELF loader, a per-thread
+`%gs` base, `set_thread_area()`, gate test programs) is on the unmerged
+branches `feat/kernel-tls`, `feat/glibc-tls` and `feat/glibc-2.41`, and the
+2.41 Builder package is WIP on `feat/glibc-2.41`. The combined order of work
+with GCC TLS is in `Syllable-Build-System/docs/gcc-tls-glibc-plan-2026-12-01.md`.
+
 ## Summary
 
 Port **glibc 2.41** to Syllable. It is the newest release our GCC 9.5.0 and binutils 2.35 can build: 2.41 needs GCC 6.2 and binutils 2.25, while 2.42 jumps to GCC 12.1 and binutils 2.39.
