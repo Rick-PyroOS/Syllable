@@ -2,7 +2,10 @@
 # (os::default_color_t) for a light and, optionally, a dark mode, and the
 # gradients decorators use.  The appserver loads
 # /system/config/themes/<name>.json (its "theme" and "theme_mode" settings;
-# servers/appserver/server/config.cpp).
+# servers/appserver/server/config.cpp).  A mode's optional "controls"
+# object is read by libos's control look instead (DefaultControlLook):
+# text field colours "warning", "error", "caret", "selection_inactive",
+# "selection_inactive_text", and "caret_width" in points.
 install(FILES Pyro.json Syllable.json DESTINATION system/config/themes)
 
 # The Pyro window decorator's button glyphs (one-colour SVGs it fills with
@@ -20,7 +23,9 @@ install(FILES Pyro/buttons/close.svg Pyro/buttons/zoom.svg Pyro/buttons/minimize
 #   check, check-partial          check boxes, checked menu items
 #   radio-dot                     a selected radio button
 #   plus, minus                   spinners
-#   close                         closable tabs, clearing a field
+#   close                         closable tabs
+#   search, clear                 text fields: a search field's magnifier,
+#                                 the button that clears a field
 install(FILES
         Pyro/controls/arrow-up.svg Pyro/controls/arrow-down.svg
         Pyro/controls/arrow-left.svg Pyro/controls/arrow-right.svg
@@ -29,6 +34,7 @@ install(FILES
         Pyro/controls/check.svg Pyro/controls/check-partial.svg
         Pyro/controls/radio-dot.svg Pyro/controls/plus.svg
         Pyro/controls/minus.svg Pyro/controls/close.svg
+        Pyro/controls/search.svg Pyro/controls/clear.svg
         DESTINATION system/config/themes/Pyro/controls)
 
 # The cursors (black with a white outline; the appserver rasterises each once

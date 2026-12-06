@@ -31,7 +31,8 @@ namespace graphics
  *	Uses the colours from os::get_default_color() (graphics::Colour's
  *	COL_* values), so it follows the colour preferences.
  * \par
- *	Button is drawn; the other controls' methods are stubs that draw
+ *	Button, Separator and the text field parts (frame, caret, selection
+ *	colours, search and clear glyphs) are drawn; the other controls' methods are stubs that draw
  *	nothing yet, and get filled in as each control moves to
  *	Paint( const Rect&, Graphics& ).  The metrics already return sizes
  *	close to what the controls use today.
@@ -102,12 +103,27 @@ protected:
 	os::String GetThemeName();
 	/** Draw the theme's glyph pzName (<theme>/controls/<pzName>.svg, else
 	 *  Pyro's) in cTint, fitted to cRect.
-	 * eturn false, drawing nothing, if neither theme has the glyph;
+	 * \return false, drawing nothing, if neither theme has the glyph;
 	 *	draw a fallback in code then. */
 	bool DrawThemeGlyph( Graphics& cGraphics, const char* pzName, const os::Rect& cRect, const Colour& cTint );
 
 public:
 	virtual void ColorConfigChanged();
+
+	virtual os::Rect GetTextFieldContentRect( os::View* pcView, const os::Rect& cFrame, uint32 nState );
+	virtual void DrawCaret( Graphics& cGraphics, os::View* pcView, const os::Rect& cCaret, uint32 nState );
+	virtual float GetCaretWidth( os::View* pcView );
+	virtual void GetSelectionColours( os::View* pcView, uint32 nState, Colour& cBackground, Colour& cText );
+	virtual void DrawFieldGlyph( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, FieldGlyph eGlyph, uint32 nState );
+
+protected:
+	/** The theme's control colour pzName (warning, error, caret,
+	 *  selection_inactive, selection_inactive_text) for the current mode,
+	 *  from the "controls" object of the mode in
+	 *  /system/config/themes/<theme>.json.  Read once, with the mode, and
+	 *  cached until ColorConfigChanged().
+	 * \return false, leaving cColour alone, if the theme doesn't set it. */
+	bool GetThemeControlColour( const char* pzName, Colour& cColour );
 
 private:
 	class Private;

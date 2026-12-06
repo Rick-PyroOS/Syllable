@@ -8,6 +8,9 @@
 #include <storage/file.h>
 #include "defines.h"
 
+/* The tab to open on (WidgetGallery --tab TITLE), "" for the first */
+extern os::String g_cInitialTab;
+
 os::Image* GetImageFromResource( os::String zResource,const os::Point size = os::Point(24,24) );
 
 #endif

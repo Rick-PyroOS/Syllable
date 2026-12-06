@@ -25,6 +25,14 @@
       "text_background": "#ffffff",
       "selection": "#e8432e",
       "selection_text": "#ffffff",
+      "controls": {
+        "warning": "#d98500",
+        "error": "#cc271c",
+        "caret": "#121214",
+        "caret_width": 2,
+        "selection_inactive": "#d6d5da",
+        "selection_inactive_text": "#121214"
+      },
       "gradients": {
         "title_active": [ "#fbfbfc", "#e6e6ea" ],
         "title": [ "#f1f1f3", "#e9e9ec" ],
@@ -58,6 +66,14 @@
       "text_background": "#121214",
       "selection": "#b32c34",
       "selection_text": "#ffffff",
+      "controls": {
+        "warning": "#f9a825",
+        "error": "#ff6255",
+        "caret": "#e7e6e3",
+        "caret_width": 2,
+        "selection_inactive": "#3a3a41",
+        "selection_inactive_text": "#e7e6e3"
+      },
       "gradients": {
         "title_active": [ "#36363d", "#26262b" ],
         "title": [ "#29292e", "#222226" ],

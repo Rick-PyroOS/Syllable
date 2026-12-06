@@ -69,7 +69,10 @@ public:
 		STATE_PARTIAL		= 0x0020,	///< Neither on nor off (a tri-state check box)
 		STATE_DEFAULT		= 0x0040,	///< The window's default button
 		STATE_SELECTED		= 0x0080,	///< Selected: list rows, the current tab, the open menu item
-		STATE_INACTIVE_WINDOW	= 0x0100	///< Its window doesn't have the focus
+		STATE_INACTIVE_WINDOW	= 0x0100,	///< Its window doesn't have the focus
+		STATE_WARNING		= 0x0200,	///< A text field whose content may be wrong (validation): an amber ring
+		STATE_ERROR			= 0x0400,	///< A text field whose content is wrong (validation): a red ring; wins over STATE_WARNING
+		STATE_NO_FRAME		= 0x0800	///< A text field drawn without its frame and background (a borderless search box)
 	};
 
 	/** The way an arrow points. */
@@ -88,6 +91,13 @@ public:
 		TAB_LAST	= 0x02,
 		TAB_MIDDLE	= 0x00,
 		TAB_ONLY	= TAB_FIRST | TAB_LAST
+	};
+
+	/** The small glyphs inside a text field (DrawFieldGlyph()). */
+	enum FieldGlyph
+	{
+		FIELD_GLYPH_SEARCH,		///< A magnifier, at the start of a search field
+		FIELD_GLYPH_CLEAR		///< Clears the field, at its end
 	};
 
 public:
@@ -174,7 +184,11 @@ public:
 	// TextView, Spinner, DropdownMenu (the text field part), InputBox
 	// ---------------------------------------------------------------
 
-	/** The sunken frame and background around editable text. */
+	/** The frame and background around editable text.  STATE_FOCUSED
+	 *  gives it a focus ring; STATE_WARNING and STATE_ERROR an amber or
+	 *  red one (the theme's colours); STATE_NO_FRAME leaves the frame and
+	 *  background out.  The caret, the selection and the glyphs inside
+	 *  are DrawCaret(), GetSelectionColours() and DrawFieldGlyph(). */
 	virtual void DrawTextField( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState ) = 0;
 	/** The space the frame takes on each side: left, top, right, bottom. */
 	virtual os::Rect GetTextFieldInsets( os::View* pcView ) = 0;
@@ -260,6 +274,36 @@ public:
 	 *  appserver).  os::Application calls this before the windows repaint;
 	 *  a look drops anything it cached about the colours or the theme. */
 	virtual void ColorConfigChanged() {}
+
+	// ---------------------------------------------------------------
+	// Text fields (added after the rest, so the slots above keep their
+	// places in the vtable; each has a default here, so a look written
+	// before them still builds and runs)
+	// ---------------------------------------------------------------
+
+	/** Where a text field's text goes: cFrame less the frame and the
+	 *  padding inside it.  nState matters for STATE_NO_FRAME (no frame to
+	 *  leave out).  The default is cFrame less GetTextFieldInsets(). */
+	virtual os::Rect GetTextFieldContentRect( os::View* pcView, const os::Rect& cFrame, uint32 nState );
+
+	/** The text cursor.  It is drawn GetCaretWidth() wide from
+	 *  cCaret.left, from cCaret.top to cCaret.bottom, so the field can
+	 *  pass the line's rectangle at the cursor's x.  The default fills it
+	 *  with COL_TEXT. */
+	virtual void DrawCaret( Graphics& cGraphics, os::View* pcView, const os::Rect& cCaret, uint32 nState );
+	/** How wide the text cursor is, in points.  The default is 1. */
+	virtual float GetCaretWidth( os::View* pcView );
+
+	/** The colours of selected text: cBackground behind it, cText for it.
+	 *  With STATE_INACTIVE_WINDOW in nState, the quieter colours for a
+	 *  window without the focus.  The default is COL_SELECTION and
+	 *  COL_SELECTION_TEXT in both cases. */
+	virtual void GetSelectionColours( os::View* pcView, uint32 nState, Colour& cBackground, Colour& cText );
+
+	/** A glyph inside a text field, fitted to cRect.  STATE_HOVER and
+	 *  STATE_ACTIVE (pressed) apply to the clear glyph, which works as a
+	 *  button.  The default draws nothing. */
+	virtual void DrawFieldGlyph( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, FieldGlyph eGlyph, uint32 nState );
 
 protected:
 	ControlLook();

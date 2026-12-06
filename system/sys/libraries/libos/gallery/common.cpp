@@ -15,3 +15,5 @@ os::Image* GetImageFromResource( os::String zResource, os::Point size )
 	}
 	return NULL;
 }
+
+os::String g_cInitialTab;

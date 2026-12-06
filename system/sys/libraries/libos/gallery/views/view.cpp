@@ -22,6 +22,7 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 	listsAndTreesViewLayoutView = new ListsAndTreesLayoutView(cFrame);
 	menuView = new MenusLayoutView(cFrame);
 	textviewView = new TextViewsLayoutView(cFrame);
+	fieldsView = new FieldsLayoutView(cFrame);
 	viewsView = new ViewsLayoutView(cFrame);
 
 	_SetupMenus();
@@ -37,9 +38,18 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 	m_pcTabView->AppendTab("Labels", (View*)labelView);
 	m_pcTabView->AppendTab("Lists & Trees", (View*)listsAndTreesViewLayoutView);
 	m_pcTabView->AppendTab("TextView", (View*)textviewView);
+	m_pcTabView->AppendTab("Text Fields", (View*)fieldsView);
 	m_pcTabView->AppendTab("Views", (View*)viewsView);
 
 	m_pcRootNode->AddChild(m_pcTabView,1);
+
+	// WidgetGallery --tab TITLE opens on that tab (for screenshots)
+	for (int i = 0; i < m_pcTabView->GetTabCount(); i++) {
+		if (g_cInitialTab != "" && m_pcTabView->GetTabTitle(i) == g_cInitialTab) {
+			m_pcTabView->SetSelection(i, false);
+			break;
+		}
+	}
 
 	_SetupStatusBars();
 }

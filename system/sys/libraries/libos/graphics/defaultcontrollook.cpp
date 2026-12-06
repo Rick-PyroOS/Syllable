@@ -26,8 +26,13 @@
 #include <graphics/svgimage.h>
 #include <gui/view.h>
 #include <util/appserverconfig.h>
+#include <util/json.h>
 #include <util/locker.h>
 #include <math.h>
+#include <string.h>
+#include <algorithm>
+#include <map>
+#include <string>
 
 using namespace graphics;
 
@@ -38,7 +43,7 @@ using namespace graphics;
 class DefaultControlLook::Private
 {
 public:
-	Private() : m_cLock( "default_control_look_lock" ), m_bHaveMode( false ), m_bDark( false )
+	Private() : m_cLock( "default_control_look_lock" ), m_bHaveMode( false ), m_bDark( false ), m_vCaretWidth( 0.0f )
 	{
 	}
 
@@ -51,25 +56,70 @@ public:
 		{
 			// One round trip to the appserver; cached until ColorConfigChanged()
 			os::AppserverConfig cConfig;
-			m_bDark = ( cConfig.GetThemeMode() == "dark" );
+			m_cMode = cConfig.GetThemeMode();
+			m_bDark = ( m_cMode == "dark" );
 			m_cTheme = cConfig.GetTheme();
 		}
 		catch( ... )
 		{
 			// AppserverConfig's constructor throws if the appserver doesn't answer
+			m_cMode = "light";
 			m_bDark = false;
 			m_cTheme = "";
 		}
+		LoadControls();
 		m_bHaveMode = true;
 	}
 
-	// Locking: m_cLock guards the three fields below, and is never held
+	// Reads the "controls" object of the theme's mode (the appserver's
+	// mode rules: a mode the theme doesn't have falls back to "light"),
+	// e.g.  "controls": { "warning": "#f9a825", "caret_width": 2 }.
+	// The caller holds m_cLock
+	void LoadControls()
+	{
+		m_cControlColours.clear();
+		m_vCaretWidth = 0.0f;
+
+		// A theme name is a file name in THEMES_DIR, never a path
+		if( m_cTheme == "" || strchr( m_cTheme.c_str(), '/' ) != NULL )
+			return;
+
+		os::JSON cTheme;
+		if( cTheme.Load( os::String( "/system/config/themes/" ) + m_cTheme + ".json" ) != 0 || cTheme.HasError() )
+			return;
+		os::JSON cModes = cTheme.GetObject( "modes" );
+		os::String cMode = m_cMode;
+		if( !cModes.HasValue( cMode.c_str() ) )
+			cMode = "light";
+		if( !cModes.HasValue( cMode.c_str() ) )
+			return;
+		os::JSON cColours = cModes.GetObject( cMode.c_str() );
+		if( !cColours.HasValue( "controls" ) )
+			return;
+		os::JSON cControls = cColours.GetObject( "controls" );
+
+		static const char* const apzColours[] = { "warning", "error", "caret", "selection_inactive", "selection_inactive_text" };
+		const os::Color32_s sNone( 0, 0, 0, 0 );
+		for( size_t i = 0; i < sizeof( apzColours ) / sizeof( apzColours[0] ); ++i )
+		{
+			if( cControls.HasValue( apzColours[i] ) )
+				m_cControlColours[apzColours[i]] = cControls.GetColor32( apzColours[i], sNone );
+		}
+		m_vCaretWidth = cControls.GetFloat( "caret_width", 0.0f );
+		if( m_vCaretWidth < 0.0f || m_vCaretWidth > 8.0f )
+			m_vCaretWidth = 0.0f;	// nonsense: use the look's own
+	}
+
+	// Locking: m_cLock guards the fields below, and is never held
 	// while calling into SVGImage (whose cache has its own lock) or
 	// drawing, so the two locks are never nested.
 	os::Locker	m_cLock;		// windows paint from their own threads
-	bool		m_bHaveMode;	// m_bDark and m_cTheme are valid
+	bool		m_bHaveMode;	// the fields below are valid
 	bool		m_bDark;		// the appserver's theme mode is "dark"
+	os::String	m_cMode;		// the appserver's theme mode ("light", "dark")
 	os::String	m_cTheme;		// the appserver's theme, "" for none
+	std::map<std::string, os::Color32_s> m_cControlColours;	// the mode's "controls" colours
+	float		m_vCaretWidth;	// its "caret_width", 0 if not set
 };
 
 // Where themes keep their files, as the appserver's config.cpp and the Pyro
@@ -408,7 +458,123 @@ void DefaultControlLook::DrawProgressBar( Graphics& cGraphics, os::View* pcView,
 
 void DefaultControlLook::DrawTextField( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
 {
-	// TODO: not drawn yet
+	const bool bDisabled = ( nState & STATE_DISABLED ) != 0;
+	const bool bFocused = ( nState & STATE_FOCUSED ) != 0 && !bDisabled;
+	// A focused field in a window without the focus keeps a faded ring
+	const bool bInactive = ( nState & STATE_INACTIVE_WINDOW ) != 0;
+	const bool bDark = IsDarkMode();
+
+	// The ring: an error, else a warning, else the focus (COL_FOCUS, the
+	// colour DrawFocusRing() uses)
+	Colour cRing;
+	bool bValidation = false;
+	if( nState & STATE_ERROR )
+	{
+		// The theme's "error", else a red that reads on light and dark
+		bValidation = true;
+		if( !GetThemeControlColour( "error", cRing ) )
+		{
+			if( bDark )
+				cRing = Colour( 1.0, 0.384, 0.333 );		// #ff6255
+			else
+				cRing = Colour( 0.8, 0.153, 0.110 );		// #cc271c
+		}
+	}
+	else if( nState & STATE_WARNING )
+	{
+		// The theme's "warning", else an amber
+		bValidation = true;
+		if( !GetThemeControlColour( "warning", cRing ) )
+		{
+			if( bDark )
+				cRing = Colour( 0.976, 0.659, 0.145 );		// #f9a825
+			else
+				cRing = Colour( 0.851, 0.522, 0.0 );		// #d98500
+		}
+	}
+	else if( bFocused )
+		cRing = Colour( Colour::COL_FOCUS );
+	const bool bRing = bValidation || bFocused;
+	// Full strength, or faded (disabled, or only focused in an inactive window)
+	const bool bStrongRing = bRing && !bDisabled && ( bValidation || !bInactive );
+
+	Colour cNormal( Colour::COL_NORMAL );
+
+	if( nState & STATE_NO_FRAME )
+	{
+		// No frame and no background, so it sits on whatever is behind it.
+		// The caret shows the focus; a validation state is a 2px line
+		// along the bottom (GetTextFieldContentRect() leaves room for it)
+		if( !bValidation )
+			return;
+		if( bDisabled )
+			Blend( cRing, cRing, cNormal, 0.5 );
+		FillStyleSolid cLineFill( cRing );
+		cGraphics.SetFillStyle( cLineFill );
+		cGraphics.FillRectangle( os::Rect( cRect.left, cRect.bottom - 1.0f, cRect.right, cRect.bottom ) );
+		return;
+	}
+
+	const int nRadius = GetCornerRadius( pcView );
+
+	// Stroke 1px lines on pixel centres, so they're crisp at 1x
+	os::Rect cBox = cRect;
+	cBox.Resize( 0.5f, 0.5f, -0.5f, -0.5f );
+	Shape cOuter;
+	cOuter.RoundRectangle( cBox, nRadius );
+
+	// The background: the text background, part way to the window's
+	// colour when disabled
+	Colour cBackground( Colour::COL_TEXT_BACKGROUND );
+	if( bDisabled )
+		Blend( cBackground, cBackground, cNormal, 0.6 );
+	FillStyleSolid cFill( cBackground );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillShape( cOuter );
+
+	// The border: as the separator, towards the shine colour on a dark
+	// theme and the shadow colour on a light one; the ring's colour when
+	// there is a ring; a little stronger on hover
+	Colour cTarget;
+	if( bDark )
+		cTarget = Colour( Colour::COL_SHINE );
+	else
+		cTarget = Colour( Colour::COL_SHADOW );
+	Colour cBorder;
+	Blend( cBorder, cNormal, cTarget, bDisabled ? 0.45 : 0.9 );
+	if( bStrongRing )
+		cBorder = cRing;
+	else if( bRing )
+		Blend( cBorder, cBorder, cRing, 0.5 );
+	else if( ( nState & STATE_HOVER ) && !bDisabled )
+	{
+		Colour cText( Colour::COL_TEXT );
+		Blend( cBorder, cBorder, cText, 0.25 );
+	}
+	PenStyle cBorderPen( cBorder, 1.0 );
+	cGraphics.SetPen( cBorderPen );
+	cGraphics.DrawShape( cOuter );
+
+	// The ring's inner half: a softer line just inside the border, so the
+	// ring reads as 2px without the field taking more room than a button
+	// of the same size (GetTextFieldInsets() counts both lines)
+	if( bStrongRing )
+	{
+		os::Rect cInnerBox = cBox;
+		cInnerBox.Resize( 1.0f, 1.0f, -1.0f, -1.0f );
+		if( cInnerBox.IsValid() )
+		{
+			Colour cInner;
+			cInner = cRing;
+			cInner.m_nAlpha = bFocused ? 0.55 : 0.3;
+
+			Shape cInnerShape;
+			cInnerShape.RoundRectangle( cInnerBox, nRadius > 1 ? nRadius - 1 : 1 );
+			PenStyle cInnerPen( cInner, 1.0 );
+			cGraphics.SetPen( cInnerPen );
+			cGraphics.DrawShape( cInnerShape );
+		}
+	}
 }
 
 os::Rect DefaultControlLook::GetTextFieldInsets( os::View* pcView )
@@ -557,4 +723,150 @@ void DefaultControlLook::DrawStatusBarPanel( Graphics& cGraphics, os::View* pcVi
 void DefaultControlLook::DrawToolTip( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
 {
 	// TODO: not drawn yet
+}
+
+bool DefaultControlLook::GetThemeControlColour( const char* pzName, Colour& cColour )
+{
+	os::AutoLocker cLock( &m->m_cLock );
+
+	m->FetchTheme();
+	std::map<std::string, os::Color32_s>::const_iterator i = m->m_cControlColours.find( pzName );
+	if( i == m->m_cControlColours.end() )
+		return( false );
+	cColour = Colour( i->second.red / 255.0, i->second.green / 255.0, i->second.blue / 255.0, i->second.alpha / 255.0 );
+	return( true );
+}
+
+os::Rect DefaultControlLook::GetTextFieldContentRect( os::View* pcView, const os::Rect& cFrame, uint32 nState )
+{
+	os::Rect cContent = cFrame;
+	if( nState & STATE_NO_FRAME )
+		cContent.Resize( 0.0f, 0.0f, 0.0f, -2.0f );		// the validation line
+	else
+	{
+		// The frame (border and ring), then some air between it and the text
+		const os::Rect cInsets = GetTextFieldInsets( pcView );
+		cContent.Resize( cInsets.left + 4.0f, cInsets.top + 1.0f, -( cInsets.right + 4.0f ), -( cInsets.bottom + 1.0f ) );
+	}
+	return( cContent );
+}
+
+void DefaultControlLook::DrawCaret( Graphics& cGraphics, os::View* pcView, const os::Rect& cCaret, uint32 nState )
+{
+	if( nState & STATE_DISABLED )
+		return;
+
+	// The theme's caret colour, else the text colour; faded when the
+	// window doesn't have the focus, to show where typing will go back to
+	Colour cColour;
+	if( !GetThemeControlColour( "caret", cColour ) )
+		cColour = Colour( Colour::COL_TEXT );
+	if( nState & STATE_INACTIVE_WINDOW )
+	{
+		Colour cBackground( Colour::COL_TEXT_BACKGROUND );
+		Blend( cColour, cColour, cBackground, 0.55 );
+	}
+
+	// Whole pixels, so a 1px caret is one crisp column
+	const float x = floor( cCaret.left );
+	const float w = floor( GetCaretWidth( pcView ) + 0.5f );
+	FillStyleSolid cFill( cColour );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillRectangle( os::Rect( x, cCaret.top, x + ( w < 1.0f ? 1.0f : w ) - 1.0f, cCaret.bottom ) );
+}
+
+float DefaultControlLook::GetCaretWidth( os::View* pcView )
+{
+	os::AutoLocker cLock( &m->m_cLock );
+
+	m->FetchTheme();
+	return( m->m_vCaretWidth > 0.0f ? m->m_vCaretWidth : 1.0f );
+}
+
+void DefaultControlLook::GetSelectionColours( os::View* pcView, uint32 nState, Colour& cBackground, Colour& cText )
+{
+	if( !( nState & STATE_INACTIVE_WINDOW ) )
+	{
+		cBackground = Colour( Colour::COL_SELECTION );
+		cText = Colour( Colour::COL_SELECTION_TEXT );
+		return;
+	}
+
+	// A window without the focus: the theme's quieter pair, else a grey
+	// between the text background and the frame colour, with plain text
+	if( !GetThemeControlColour( "selection_inactive", cBackground ) )
+	{
+		Colour cTextBackground( Colour::COL_TEXT_BACKGROUND );
+		const bool bDark = IsDarkMode();
+		Colour cTarget;
+		if( bDark )
+			cTarget = Colour( Colour::COL_SHINE );
+		else
+			cTarget = Colour( Colour::COL_SHADOW );
+		Blend( cBackground, cTextBackground, cTarget, bDark ? 0.8 : 0.45 );
+	}
+	if( !GetThemeControlColour( "selection_inactive_text", cText ) )
+		cText = Colour( Colour::COL_TEXT );
+}
+
+void DefaultControlLook::DrawFieldGlyph( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, FieldGlyph eGlyph, uint32 nState )
+{
+	// The text colour, part way to the field's background: quieter than
+	// the text.  The clear glyph is a button: stronger on hover, full
+	// strength while pressed
+	Colour cText( Colour::COL_TEXT );
+	Colour cBackground( Colour::COL_TEXT_BACKGROUND );
+	double vFade;
+	if( nState & STATE_DISABLED )
+		vFade = 0.7;
+	else if( eGlyph == FIELD_GLYPH_CLEAR && ( nState & STATE_ACTIVE ) )
+		vFade = 0.0;
+	else if( eGlyph == FIELD_GLYPH_CLEAR && ( nState & STATE_HOVER ) )
+		vFade = 0.2;
+	else
+		vFade = 0.45;
+	Colour cTint;
+	Blend( cTint, cText, cBackground, vFade );
+
+	// The theme's glyph: controls/search.svg, controls/clear.svg
+	const char* pzName = ( eGlyph == FIELD_GLYPH_SEARCH ) ? "search" : "clear";
+	if( DrawThemeGlyph( cGraphics, pzName, cRect, cTint ) )
+		return;
+
+	// None: drawn here, in a 16 x 16 box scaled to fit cRect, centred
+	const float vSize = std::min( cRect.Width() + 1.0f, cRect.Height() + 1.0f );
+	const float k = vSize / 16.0f;
+	const float x0 = cRect.left + ( cRect.Width() + 1.0f - vSize ) / 2.0f;
+	const float y0 = cRect.top + ( cRect.Height() + 1.0f - vSize ) / 2.0f;
+
+	if( eGlyph == FIELD_GLYPH_SEARCH )
+	{
+		// A ring and a handle down to the right
+		Shape cLens;
+		cLens.Arc( os::Point( x0 + 7.0f * k, y0 + 7.0f * k ), 3.75 * k, 0.0, 2.0 * M_PI );
+		cLens.MoveTo( os::Point( x0 + 9.8f * k, y0 + 9.8f * k ) );
+		cLens.LineTo( os::Point( x0 + 13.0f * k, y0 + 13.0f * k ) );
+		PenStyle cPen( cTint, 1.6 * k );
+		cGraphics.SetPen( cPen );
+		cGraphics.DrawShape( cLens );
+	}
+	else
+	{
+		// A filled disc with a cross cut out of it (drawn over in the
+		// field's background)
+		Shape cDisc;
+		cDisc.Arc( os::Point( x0 + 8.0f * k, y0 + 8.0f * k ), 6.0 * k, 0.0, 2.0 * M_PI );
+		FillStyleSolid cFill( cTint );
+		cGraphics.SetFillStyle( cFill );
+		cGraphics.FillShape( cDisc );
+
+		Shape cCross;
+		cCross.MoveTo( os::Point( x0 + 5.75f * k, y0 + 5.75f * k ) );
+		cCross.LineTo( os::Point( x0 + 10.25f * k, y0 + 10.25f * k ) );
+		cCross.MoveTo( os::Point( x0 + 10.25f * k, y0 + 5.75f * k ) );
+		cCross.LineTo( os::Point( x0 + 5.75f * k, y0 + 10.25f * k ) );
+		PenStyle cPen( cBackground, 1.5 * k );
+		cGraphics.SetPen( cPen );
+		cGraphics.DrawShape( cCross );
+	}
 }

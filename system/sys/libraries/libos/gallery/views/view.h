@@ -17,6 +17,7 @@
 #include "button/view.h"
 #include "controls/view.h"
 #include "dates/view.h"
+#include "fields/view.h"
 #include "label/view.h"
 #include "lists/view.h"
 #include "menus/view.h"
@@ -55,6 +56,7 @@ private:
 	MenusLayoutView* menuView;
 	ViewsLayoutView* viewsView;
 	TextViewsLayoutView* textviewView;
+	FieldsLayoutView* fieldsView;
 	os::LayoutView* m_pcLayoutView;
 	os::VLayoutNode* m_pcRootNode;
 };

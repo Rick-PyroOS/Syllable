@@ -19,6 +19,7 @@
 
 #include <graphics/controllook.h>
 #include <graphics/defaultcontrollook.h>
+#include <graphics/fillstyle.h>
 #include <util/locker.h>
 
 using namespace graphics;
@@ -55,4 +56,42 @@ void ControlLook::SetLook( ControlLook* pcLook )
 	os::AutoLocker cLock( &s_cLookLock );
 
 	s_pcLook = pcLook;	// NULL: Get() goes back to the default look
+}
+
+// The text field defaults: what a look written before these were added
+// gets.  DefaultControlLook draws them properly.
+
+os::Rect ControlLook::GetTextFieldContentRect( os::View* pcView, const os::Rect& cFrame, uint32 nState )
+{
+	os::Rect cContent = cFrame;
+	if( !( nState & STATE_NO_FRAME ) )
+	{
+		const os::Rect cInsets = GetTextFieldInsets( pcView );
+		cContent.Resize( cInsets.left, cInsets.top, -cInsets.right, -cInsets.bottom );
+	}
+	return( cContent );
+}
+
+void ControlLook::DrawCaret( Graphics& cGraphics, os::View* pcView, const os::Rect& cCaret, uint32 nState )
+{
+	Colour cText( Colour::COL_TEXT );
+	FillStyleSolid cFill( cText );
+
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillRectangle( os::Rect( cCaret.left, cCaret.top, cCaret.left + GetCaretWidth( pcView ) - 1.0f, cCaret.bottom ) );
+}
+
+float ControlLook::GetCaretWidth( os::View* pcView )
+{
+	return( 1.0f );
+}
+
+void ControlLook::GetSelectionColours( os::View* pcView, uint32 nState, Colour& cBackground, Colour& cText )
+{
+	cBackground = Colour( Colour::COL_SELECTION );
+	cText = Colour( Colour::COL_SELECTION_TEXT );
+}
+
+void ControlLook::DrawFieldGlyph( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, FieldGlyph eGlyph, uint32 nState )
+{
 }

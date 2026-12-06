@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Pyro control glyph: a disc with a cross cut out of it (clearing a text field).  One colour: the control look draws it
+     in the theme's colour (SVGImage::Draw() with a tint), so only its shape
+     and alpha count; the cross is a hole, wound against the disc so it is one
+     with even-odd and with non-zero filling (Graphics::FillShape() fills
+     non-zero), so the field shows through it.  16x16, with its own padding. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <path fill="#000" fill-rule="evenodd" d="M8 2 A6 6 0 1 1 8 14 A6 6 0 1 1 8 2 Z M10.40 9.27 L9.13 8.00 L10.40 6.73 L9.27 5.60 L8.00 6.87 L6.73 5.60 L5.60 6.73 L6.87 8.00 L5.60 9.27 L6.73 10.40 L8.00 9.13 L9.27 10.40 Z"/>
+</svg>
