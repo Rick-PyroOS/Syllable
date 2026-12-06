@@ -1,5 +1,11 @@
 Glibc Syllable Changelog
 
+* December 5 2026 *
+
+	o syscalls.list: Add madvise, mlock, munlock, mlockall, munlockall (kernel syscalls 229-233),
+	  replacing the ENOSYS stubs.
+	o posix_madvise.c: New file. POSIX_MADV_DONTNEED does nothing (as on Linux), the rest is madvise().
+
 * May 30 2012, Kaj de Vos *
 
 The OSS interface is defined in syllable/soundcard.h. On Linux, it's in linux/soundcard.h, but
