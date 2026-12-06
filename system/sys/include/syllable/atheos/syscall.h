@@ -269,8 +269,13 @@
 
 #define __NR_sample_profile		228
 
+#define __NR_madvise			229
+#define __NR_mlock				230
+#define __NR_munlock			231
+#define __NR_mlockall			232
+#define __NR_munlockall			233
 
-#define	__NR_SysCallCount		229
+#define	__NR_SysCallCount		234
 #define	__NR_DeprecatedSysCallCount	11	/* Obsolete syscalls */
 
 /* The TRUE number of ACTIVE syscalls E.g. __NR_SysCallCount minus the number of

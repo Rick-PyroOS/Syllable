@@ -235,6 +235,12 @@ static int clear_pagedir( MemArea_s *psArea, pgd_t * pPgd, uintptr_t nAddress, s
 	return ( 0 );
 }
 
+/* mlockall( MCL_FUTURE ): read the pages of a new area in (the range calls,
+   near sys_munmap()) */
+static void fault_in_new_area( area_id hArea );
+static void put_area_locked( MemArea_s *psArea );
+static status_t fault_in_range( MemContext_s *psCtx, uintptr_t nStart, uintptr_t nEnd, bool bLock );
+
 /**
  * Sets the PTE flags all page-table entries in <i>psArea</i>
  * \internal
@@ -248,27 +254,29 @@ static int clear_pagedir( MemArea_s *psArea, pgd_t * pPgd, uintptr_t nAddress, s
 static status_t modify_area_pages( MemArea_s *psArea )
 {
 	MemContext_s *psSeg = psArea->a_psContext;
-	flags_t nFlags, nNewFlags;
 	uintptr_t nAddr;
 
-	for ( nAddr = psArea->a_nStart; nAddr < psArea->a_nEnd; nAddr += PAGE_SIZE )
+	/* A page the area can't read is made a supervisor page rather than a
+	   not-present one: it keeps its place, and a user access faults as a
+	   protection violation.  A not-present PTE is left alone: it is a page
+	   not read in yet (0) or swapped out, and the fault that brings it in
+	   checks the area's protection.  Write access is only taken away; a write
+	   fault gives it back where the area allows it (handle_write_prot()). */
+	for ( nAddr = psArea->a_nStart; nAddr - 1 != psArea->a_nEnd; nAddr += PAGE_SIZE )
 	{
 		pgd_t *pPgd = pgd_offset( psSeg, nAddr );
 		pte_t *pPte = pte_offset( pPgd, nAddr );
+		uint32_t nValue = PTE_VALUE( *pPte );
 
-		nFlags = nNewFlags = 0;
-
-		if ( PTE_ISPRESENT( *pPte ) && ( psArea->a_nProtection & AREA_READ ) )
-			nFlags |= PTE_PRESENT;
-
-		if ( PTE_ISWRITE( *pPte) && ( psArea->a_nProtection & AREA_WRITE ) )
-			nFlags |= PTE_WRITE;
-
-		nNewFlags = PTE_VALUE( *pPte );
-		nNewFlags &= ~( PTE_WRITE | PTE_PRESENT );
-		nNewFlags |= nFlags;
-
-		PTE_VALUE( *pPte ) = nNewFlags;
+		if ( ( nValue & PTE_PRESENT ) == 0 )
+			continue;
+		if ( ( psArea->a_nProtection & AREA_READ ) && ( psArea->a_nProtection & AREA_KERNEL ) == 0 )
+			nValue |= PTE_USER;
+		else
+			nValue &= ~PTE_USER;
+		if ( ( psArea->a_nProtection & AREA_WRITE ) == 0 )
+			nValue &= ~PTE_WRITE;
+		PTE_VALUE( *pPte ) = nValue;
 	}
 	flush_tlb_global();
 
@@ -831,6 +839,12 @@ static status_t alloc_area( const char *pzName, MemContext_s *psCtx,
 	strcpy( psArea->a_zName, pzName );
 	*pnArea = psArea->a_nAreaID;
 
+	/* mlockall( MCL_FUTURE ): locked from the start.  The caller reads the
+	   pages in once the area is what it will be (fault_in_new_area()): a
+	   clone or a file mapping replaces them. */
+	if ( psCtx->mc_bLockFuture && ( nProtection & AREA_KERNEL ) == 0 )
+		psArea->a_bMLocked = true;
+
 	return ( 0 );
       error:
 	return ( nError );
@@ -983,6 +997,7 @@ status_t resize_area( area_id hArea, size_t nNewSize, bool bAtomic )
 {
 	MemArea_s *psArea;
 	status_t nError = 0;
+	uintptr_t nOldEnd;
 
       again:
 	kassertw( is_semaphore_locked( g_hAreaTableSema ) == false );
@@ -1055,15 +1070,21 @@ status_t resize_area( area_id hArea, size_t nNewSize, bool bAtomic )
 				goto error2;
 			}
 		}
+		nOldEnd = psArea->a_nEnd;
 		psArea->a_nEnd = psArea->a_nStart + nNewSize - 1;
 		if ( psArea->a_nEnd > psArea->a_nMaxEnd )
 		{
 			psArea->a_nMaxEnd = psArea->a_nEnd;
 		}
+		/* A locked area (mlock()) grows locked: read the new pages in */
+		if ( psArea->a_bMLocked && psArea->a_nLockMode != AREA_FULL_LOCK && psArea->a_psContext == CURRENT_PROC->tc_psMemSeg )
+		{
+			fault_in_range( psArea->a_psContext, nOldEnd + 1, psArea->a_nEnd, true );
+		}
 	}
 	else
 	{
-		uint32_t nOldEnd = psArea->a_nEnd;
+		nOldEnd = psArea->a_nEnd;
 
 		if ( atomic_read( &psArea->a_nIOPages ) > 0 )
 		{
@@ -1188,6 +1209,7 @@ static void delete_all_areas( MemContext_s *psCtx )
 void empty_mem_context( MemContext_s *psCtx )
 {
 	LOCK( g_hAreaTableSema );
+	psCtx->mc_bLockFuture = false;	/* exec() ends mlockall( MCL_FUTURE ) */
 	delete_all_areas( psCtx );
 	UNLOCK( g_hAreaTableSema );
 }
@@ -1410,7 +1432,10 @@ MemContext_s *clone_mem_context( MemContext_s *psOrig )
 		psNewArea->a_psFile = psOldArea->a_psFile;
 		psNewArea->a_nFileOffset = psOldArea->a_nFileOffset;
 		psNewArea->a_nFileLength = psOldArea->a_nFileLength;
+		psNewArea->a_bPrivateMap = psOldArea->a_bPrivateMap;
+		psNewArea->a_bAnonShared = psOldArea->a_bAnonShared;
 		psNewArea->a_psOps = psOldArea->a_psOps;
+		/* a_bMLocked stays false: a child doesn't inherit locks (POSIX) */
 
 		do_clone_area( psNewSeg, psOrig, psNewArea );
 
@@ -1430,6 +1455,16 @@ MemContext_s *clone_mem_context( MemContext_s *psOrig )
 				kassertw( psTmp->a_psFile->f_psInode->i_nInode == psNewArea->a_psFile->f_psInode->i_nInode );
 			}
 			atomic_inc( &psNewArea->a_psFile->f_nRefCount );
+		}
+		else if ( psOldArea->a_bAnonShared )
+		{
+			/* mmap( MAP_SHARED | MAP_ANONYMOUS ): do_clone_area() shared the
+			   pages it has; the ring shares the ones written for the first
+			   time from now on (handle_copy_on_write()) */
+			psNewArea->a_psNextShared = psOldArea->a_psNextShared;
+			psNewArea->a_psNextShared->a_psPrevShared = psNewArea;
+			psOldArea->a_psNextShared = psNewArea;
+			psNewArea->a_psPrevShared = psOldArea;
 		}
 //      unlock_semaphore_ex( psOldArea->a_hMutex, 1 );
 		unlock_area( psOldArea, LOCK_AREA_READ );
@@ -1535,6 +1570,59 @@ static status_t unmap_pagedir( pgd_t * pPgd, uintptr_t nAddress, count_t nSize,
  *     memory context; <code>0</code> otherwise.
  * \author Kurt Skauen (kurt@atheos.cx)
  */
+/**
+ * Mark an area made by mmap( MAP_PRIVATE ): msync() leaves it alone, so what
+ * the process writes to it never reaches the file.  Written pages are copied
+ * on write as in every file-mapped area (memmap_no_page(), find_clean_page()).
+ * \internal
+ * \ingroup Areas
+ * \param hArea the area.
+ * \return <code>-EINVAL</code> if <i>hArea</i> is invalid, <code>0</code> otherwise.
+ */
+status_t set_area_private_map( area_id hArea )
+{
+	MemArea_s *psArea;
+
+	LOCK( g_hAreaTableSema );
+	psArea = get_area_from_handle( hArea );
+	if ( psArea == NULL )
+	{
+		UNLOCK( g_hAreaTableSema );
+		return ( -EINVAL );
+	}
+	psArea->a_bPrivateMap = true;
+	put_area_locked( psArea );
+	UNLOCK( g_hAreaTableSema );
+	return ( 0 );
+}
+
+/**
+ * Mark an area made by mmap( MAP_SHARED | MAP_ANONYMOUS ) (made with
+ * AREA_SHARED): fork() gives the child the same pages, not copies, and links
+ * the two areas so that a page written for the first time by either is
+ * shared too (clone_mem_context(), handle_copy_on_write()).
+ * \internal
+ * \ingroup Areas
+ * \param hArea the area.
+ * \return <code>-EINVAL</code> if <i>hArea</i> is invalid, <code>0</code> otherwise.
+ */
+status_t set_area_anon_shared( area_id hArea )
+{
+	MemArea_s *psArea;
+
+	LOCK( g_hAreaTableSema );
+	psArea = get_area_from_handle( hArea );
+	if ( psArea == NULL )
+	{
+		UNLOCK( g_hAreaTableSema );
+		return ( -EINVAL );
+	}
+	psArea->a_bAnonShared = true;
+	put_area_locked( psArea );
+	UNLOCK( g_hAreaTableSema );
+	return ( 0 );
+}
+
 status_t map_area_to_file( area_id hArea, File_s *psFile,
 			   flags_t nProtection	__attribute__ ((unused)),
 			   off_t nOffset, size_t nSize )
@@ -1618,11 +1706,15 @@ status_t map_area_to_file( area_id hArea, File_s *psFile,
 	}
 //    unlock_semaphore_ex( psArea->a_hMutex, AREA_MUTEX_COUNT );
 	unlock_area( psArea, LOCK_AREA_WRITE );
+	atomic_inc( &psFile->f_nRefCount );
+	flush_tlb_global();
+
+	/* A locked area (mlockall( MCL_FUTURE )) has its file pages read in now */
+	if ( psArea->a_bMLocked )
+		fault_in_new_area( hArea );
 	put_area( psArea );
 	UNLOCK( g_hAreaTableSema );
 
-	atomic_inc( &psFile->f_nRefCount );
-	flush_tlb_global();
 	return ( nError );
 }
 
@@ -1839,6 +1931,8 @@ area_id create_area( const char *pzName, void **ppAddress, size_t nSize,
 		goto again;
 	}
 	nError = alloc_area( pzName, psSeg, nProtection, nLockMode, nAddress, nSize, nMaxSize, &hArea );
+	if ( nError >= 0 && psSeg->mc_bLockFuture )
+		fault_in_new_area( hArea );
 	UNLOCK( g_hAreaTableSema );
 	if ( nError == -ENOMEM )
 	{
@@ -2779,6 +2873,8 @@ void *sys_sbrk( int nDelta )
 		{
 			AreaInfo_s sInfo;
 
+			if ( psProc->tc_psMemSeg->mc_bLockFuture )
+				fault_in_new_area( psProc->pr_nHeapArea );	/* mlockall( MCL_FUTURE ) */
 			do_get_area_info( psProc->pr_nHeapArea, &sInfo );
 			pOldBrk = sInfo.pAddress;
 		}
@@ -2888,6 +2984,7 @@ area_id clone_from_inactive_ctx( MemArea_s *psArea, uintptr_t nOffset,
 		psNewArea->a_nFileLength = psArea->a_nFileLength - nOffset;
 		if ( psNewArea->a_nFileLength > nLength )
 			psNewArea->a_nFileLength = nLength;
+		psNewArea->a_bPrivateMap = psArea->a_bPrivateMap;
 		psNewArea->a_psNextShared = psArea->a_psNextShared;
 		psNewArea->a_psNextShared->a_psPrevShared = psNewArea;
 		psArea->a_psNextShared = psNewArea;
@@ -2968,116 +3065,722 @@ error:
 	return -EINVAL;	
 }
 
-/**
- * Deletes the specified mapping.
- * \internal
- * \ingroup Areas
- * \param nAddr start address of the area to unmap.
- * \param nLen size of the area to unmap.
- * \return <code>EINVAL</code> if the area handle is invalid,
- *		<code>0</code> otherwise.
- * \sa sys_munmap(), delete_area(), do_delete_area()
- * \author Kristian Van Der Vliet (vanders@liqwyd.com)
+/*
+ * Memory calls on address ranges: munmap(), mprotect(), mlock(), munlock(),
+ * mlockall(), munlockall() and madvise().
+ *
+ * An area is the unit the rest of the memory system works on (protection,
+ * file mapping, the lock), so a call on part of an area first splits it at
+ * page boundaries into areas wholly inside or wholly outside the range
+ * (split_range()).  The pieces keep their pages and page tables where they
+ * are: those belong to the memory context, and neighbouring areas already
+ * share page tables (free_area_page_tables() skips a table a neighbour still
+ * uses).  Pieces are not merged back together.
+ *
+ * mlock() keeps pages in memory: it reads them in (a writable private page
+ * gets its own copy now, so a later write doesn't fault) and marks the area;
+ * swap_out_pages() leaves a marked area alone.  Locks don't nest (POSIX): one
+ * munlock() undoes any number of mlock()s.  Locks are not inherited across
+ * fork() or kept across exec().
  */
-static status_t munmap( uint32 nAddr, size_t nLen )
+
+/* Drop a reference taken while g_hAreaTableSema is held */
+static void put_area_locked( MemArea_s *psArea )
 {
-	MemArea_s *psArea;
-	status_t nError = 0;
-
-again:
-	psArea = get_area( CURRENT_PROC->tc_psMemSeg, nAddr );
-
-	LOCK( g_hAreaTableSema );
-
-	/* XXXKV: nLen is currently ignored */
-
-	if ( psArea != NULL )
+	if ( atomic_dec_and_test( &psArea->a_nRefCount ) )
 	{
-		if ( psArea->a_psContext->mc_bBusy )
-		{
-			atomic_dec( &psArea->a_nRefCount );
-			UNLOCK( g_hAreaTableSema );
-			printk( "munmap(): wait for segment to become ready\n" );
-			snooze( 10000 );
-			goto again;
-		}
-
-		if ( atomic_sub_and_test( &psArea->a_nRefCount, 2 ) )
-		{
-			lock_area( psArea, LOCK_AREA_WRITE );
-			nError = do_delete_area( psArea->a_psContext, psArea );
-		}
+		lock_area( psArea, LOCK_AREA_WRITE );
+		do_delete_area( psArea->a_psContext, psArea );
 	}
-	UNLOCK( g_hAreaTableSema );
-	return ( nError );
 }
 
+/* The first area of psCtx that overlaps [nStart, nEnd], or NULL */
+static MemArea_s *first_area_in_range( MemContext_s *psCtx, uintptr_t nStart, uintptr_t nEnd )
+{
+	MemArea_s *psArea;
+	int nIndex;
+
+	if ( psCtx->mc_nAreaCount == 0 )
+		return ( NULL );
+	nIndex = find_area( psCtx, nStart );
+	if ( nIndex < 0 )
+	{
+		psArea = psCtx->mc_apsAreas[0];	/* nStart is below the first area */
+	}
+	else
+	{
+		psArea = psCtx->mc_apsAreas[nIndex];
+		if ( psArea->a_nEnd < nStart )
+			psArea = psArea->a_psNext;
+	}
+	if ( psArea != NULL && psArea->a_nStart > nEnd )
+		return ( NULL );
+	return ( psArea );
+}
+
+/* The next area after psArea that still overlaps [.., nEnd], or NULL */
+static inline MemArea_s *next_area_in_range( MemArea_s *psArea, uintptr_t nEnd )
+{
+	if ( psArea->a_nEnd >= nEnd )
+		return ( NULL );
+	psArea = psArea->a_psNext;
+	if ( psArea != NULL && psArea->a_nStart > nEnd )
+		return ( NULL );
+	return ( psArea );
+}
+
+/* true if every page of [nStart, nEnd] is in an area of psCtx */
+static bool range_is_mapped( MemContext_s *psCtx, uintptr_t nStart, uintptr_t nEnd )
+{
+	MemArea_s *psArea;
+	uintptr_t nNext = nStart;
+
+	for ( psArea = first_area_in_range( psCtx, nStart, nEnd ); psArea != NULL; psArea = next_area_in_range( psArea, nEnd ) )
+	{
+		if ( psArea->a_nStart > nNext )
+			return ( false );	/* a hole */
+		if ( psArea->a_nEnd >= nEnd )
+			return ( true );
+		nNext = psArea->a_nEnd + 1;
+	}
+	return ( false );
+}
+
+/* -EAGAIN while an area of the range is loading pages (memmap_no_page()
+   drops g_hAreaTableSema meanwhile) or the context is being cloned */
+static status_t range_is_busy( MemContext_s *psCtx, uintptr_t nStart, uintptr_t nEnd )
+{
+	MemArea_s *psArea;
+
+	if ( psCtx->mc_bBusy )
+		return ( -EAGAIN );
+	for ( psArea = first_area_in_range( psCtx, nStart, nEnd ); psArea != NULL; psArea = next_area_in_range( psArea, nEnd ) )
+	{
+		if ( atomic_read( &psArea->a_nIOPages ) > 0 || psArea->a_bDeleted )
+			return ( -EAGAIN );
+	}
+	return ( 0 );
+}
+
+/* Split psArea at nAt (page aligned, a_nStart < nAt <= a_nEnd).  psArea
+   keeps [a_nStart, nAt - 1]; the area returned has [nAt, a_nEnd].  The new
+   area is in no shared ring yet, except a file's: it joins psArea's. */
+static MemArea_s *split_one_area( MemArea_s *psArea, uintptr_t nAt )
+{
+	MemArea_s *psTail;
+	size_t nHead = nAt - psArea->a_nStart;
+
+	psTail = kmalloc( sizeof( MemArea_s ), MEMF_KERNEL | MEMF_NOBLOCK | MEMF_CLEAR );
+	if ( psTail == NULL )
+	{
+		printk( "Error: split_one_area() out of memory\n" );
+		return ( NULL );
+	}
+	memcpy( psTail->a_zName, psArea->a_zName, sizeof( psTail->a_zName ) );
+	psTail->a_nStart = nAt;
+	psTail->a_nEnd = psArea->a_nEnd;
+	psTail->a_nMaxEnd = psArea->a_nMaxEnd;
+	psTail->a_psContext = psArea->a_psContext;
+	psTail->a_psOps = psArea->a_psOps;
+	psTail->a_nProtection = psArea->a_nProtection;
+	psTail->a_nLockMode = psArea->a_nLockMode;
+	psTail->a_bPrivateMap = psArea->a_bPrivateMap;
+	psTail->a_bMLocked = psArea->a_bMLocked;
+	psTail->a_bAnonShared = psArea->a_bAnonShared;
+	psTail->a_psNextShared = psTail;
+	psTail->a_psPrevShared = psTail;
+	atomic_set( &psTail->a_nRefCount, 1 );
+
+	/* psArea still reaches past nAt here, so insert_area() puts the tail
+	   right after it */
+	if ( insert_area( psArea->a_psContext, psTail ) < 0 )
+	{
+		kfree( psTail );
+		return ( NULL );
+	}
+	psArea->a_nEnd = nAt - 1;
+	psArea->a_nMaxEnd = nAt - 1;
+
+	if ( psArea->a_psFile != NULL )
+	{
+		psTail->a_psFile = psArea->a_psFile;
+		psTail->a_nFileOffset = psArea->a_nFileOffset + nHead;
+		psTail->a_nFileLength = ( psArea->a_nFileLength > nHead ) ? psArea->a_nFileLength - nHead : 0;
+		if ( psArea->a_nFileLength > nHead )
+			psArea->a_nFileLength = nHead;
+
+		/* Every area mapping a file is in the inode's ring */
+		psTail->a_psNextShared = psArea->a_psNextShared;
+		psTail->a_psNextShared->a_psPrevShared = psTail;
+		psArea->a_psNextShared = psTail;
+		psTail->a_psPrevShared = psArea;
+		atomic_inc( &psTail->a_psFile->f_nRefCount );	/* do_delete_area() puts it */
+	}
+	return ( psTail );
+}
+
+/* Split psArea at nAt.  An anonymous area that shares its pages with others
+   (mmap( MAP_SHARED | MAP_ANONYMOUS ) and its copies in forked children)
+   finds them by offset when it writes a page for the first time
+   (handle_copy_on_write()), so every one of them is split at the same
+   offset, and the tails make a ring of their own. */
+static status_t split_area( MemArea_s *psArea, uintptr_t nAt )
+{
+	MemArea_s *psMember;
+	MemArea_s *psFirstTail = NULL;
+	uintptr_t nOffset = nAt - psArea->a_nStart;
+	uintptr_t nSize = psArea->a_nEnd - psArea->a_nStart;
+
+	if ( psArea->a_nProtection & ( AREA_KERNEL | AREA_REMAPPED ) )
+		return ( -EINVAL );
+
+	if ( psArea->a_psFile != NULL || psArea->a_psNextShared == psArea )
+		return ( split_one_area( psArea, nAt ) != NULL ? 0 : -ENOMEM );
+
+	/* A clone_area() ring: other processes hold these by area id, so they
+	   can't be cut up behind their backs */
+	if ( psArea->a_bAnonShared == false )
+		return ( -EINVAL );
+
+	psMember = psArea;
+	do
+	{
+		if ( psMember->a_nEnd - psMember->a_nStart != nSize || ( psMember->a_nProtection & ( AREA_KERNEL | AREA_REMAPPED ) ) )
+			return ( -EINVAL );
+		if ( psMember->a_psContext->mc_bBusy || atomic_read( &psMember->a_nIOPages ) > 0 )
+			return ( -EAGAIN );
+		psMember = psMember->a_psNextShared;
+	}
+	while ( psMember != psArea );
+
+	psMember = psArea;
+	do
+	{
+		MemArea_s *psTail = split_one_area( psMember, psMember->a_nStart + nOffset );
+
+		if ( psTail == NULL )
+			return ( -ENOMEM );	/* the members split so far stay split: still consistent */
+		if ( psFirstTail == NULL )
+		{
+			psFirstTail = psTail;
+		}
+		else
+		{
+			psTail->a_psNextShared = psFirstTail->a_psNextShared;
+			psTail->a_psNextShared->a_psPrevShared = psTail;
+			psFirstTail->a_psNextShared = psTail;
+			psTail->a_psPrevShared = psFirstTail;
+		}
+		psMember = psMember->a_psNextShared;
+	}
+	while ( psMember != psArea );
+	return ( 0 );
+}
+
+/* Split areas so that every area overlapping [nStart, nEnd] is inside it */
+static status_t split_range( MemContext_s *psCtx, uintptr_t nStart, uintptr_t nEnd )
+{
+	MemArea_s *psArea;
+	status_t nError;
+	int nIndex;
+
+	psArea = first_area_in_range( psCtx, nStart, nEnd );
+	if ( psArea != NULL && psArea->a_nStart < nStart )
+	{
+		nError = split_area( psArea, nStart );
+		if ( nError < 0 )
+			return ( nError );
+	}
+	nIndex = find_area( psCtx, nEnd );
+	if ( nIndex >= 0 )
+	{
+		psArea = psCtx->mc_apsAreas[nIndex];
+		if ( psArea->a_nStart <= nEnd && psArea->a_nEnd > nEnd )
+		{
+			nError = split_area( psArea, nEnd + 1 );
+			if ( nError < 0 )
+				return ( nError );
+		}
+	}
+	return ( 0 );
+}
+
+/* Would a locked page of psArea be written?  A writable private page gets
+   its own copy when locked, so writing it later doesn't fault; a shared file
+   page is only read in (writing it would mark it dirty for msync()). */
+static inline bool lock_for_write( MemArea_s *psArea )
+{
+	return ( ( psArea->a_nProtection & AREA_WRITE ) && ( psArea->a_psFile == NULL || psArea->a_bPrivateMap ) );
+}
+
+/* Read the pages of [nStart, nEnd] in (bLock: and give writable private
+   pages their own copy, see lock_for_write()).  Pages the areas don't allow
+   reading are skipped.  Called and returns with g_hAreaTableSema held, but
+   reading a file page drops it for a while (memmap_no_page()). */
+static status_t fault_in_range( MemContext_s *psCtx, uintptr_t nStart, uintptr_t nEnd, bool bLock )
+{
+	uintptr_t nPages = ( ( nEnd - nStart ) >> PAGE_SHIFT ) + 1;
+	uintptr_t i;
+
+	for ( i = 0; i < nPages; ++i )
+	{
+		uintptr_t nAddr = nStart + ( i << PAGE_SHIFT );
+		MemArea_s *psArea;
+		pte_t *pPte;
+		bool bWrite;
+		status_t nError;
+
+		psArea = first_area_in_range( psCtx, nAddr, nAddr );
+		if ( psArea == NULL || psArea->a_bDeleted )
+			continue;
+		if ( ( psArea->a_nProtection & ( AREA_KERNEL | AREA_REMAPPED ) ) || ( psArea->a_nProtection & AREA_READ ) == 0 )
+			continue;
+
+		bWrite = bLock && lock_for_write( psArea );
+		pPte = pte_offset( pgd_offset( psCtx, nAddr ), nAddr );
+		if ( PTE_ISPRESENT( *pPte ) && ( bWrite == false || PTE_ISWRITE( *pPte ) ) )
+			continue;	/* in memory already */
+
+		atomic_inc( &psArea->a_nRefCount );
+		nError = load_area_page( psArea, nAddr, bWrite );
+		put_area_locked( psArea );
+
+		if ( nError == -EAGAIN )
+		{
+			--i;	/* another thread was loading it: look again */
+			continue;
+		}
+		if ( nError == -ENOMEM )
+		{
+			UNLOCK( g_hAreaTableSema );
+			nError = shrink_caches( PAGE_SIZE );
+			LOCK( g_hAreaTableSema );
+			if ( nError <= 0 )
+				return ( -ENOMEM );
+			--i;
+			continue;
+		}
+		if ( nError < 0 )
+			return ( nError );
+	}
+	return ( 0 );
+}
+
+/* An area was made in the calling process: if mlockall( MCL_FUTURE ) marked
+   it (alloc_area()), read its pages in.  g_hAreaTableSema held. */
+static void fault_in_new_area( area_id hArea )
+{
+	MemArea_s *psArea = get_area_from_handle( hArea );
+
+	if ( psArea == NULL )
+		return;
+	if ( psArea->a_bMLocked && psArea->a_psContext == CURRENT_PROC->tc_psMemSeg )
+		fault_in_range( psArea->a_psContext, psArea->a_nStart, psArea->a_nEnd, true );
+	put_area_locked( psArea );
+}
+
+static status_t do_munmap( MemContext_s *psCtx, uintptr_t nStart, uintptr_t nEnd, int nUnused __attribute__ ( ( unused ) ) )
+{
+	MemArea_s *psArea;
+	uintptr_t nNext = nStart;
+	status_t nError;
+
+	nError = split_range( psCtx, nStart, nEnd );
+	if ( nError < 0 )
+		return ( nError );
+
+	/* Look the next area up afresh each time: deleting a file area drops
+	   g_hAreaTableSema for a moment (do_delete_area()) */
+	while ( ( psArea = first_area_in_range( psCtx, nNext, nEnd ) ) != NULL )
+	{
+		nNext = psArea->a_nEnd + 1;
+		if ( psArea->a_bDeleted == false && psArea->a_nStart >= nStart && psArea->a_nEnd <= nEnd )
+			put_area_locked( psArea );	/* its owner's reference: gone once nobody else holds it */
+		if ( nNext == 0 || nNext > nEnd )
+			break;
+	}
+	return ( 0 );
+}
+
+static status_t do_mprotect( MemContext_s *psCtx, uintptr_t nStart, uintptr_t nEnd, int nProt )
+{
+	MemArea_s *psArea;
+	status_t nError;
+	bool bChange = false;
+
+	if ( range_is_mapped( psCtx, nStart, nEnd ) == false )
+		return ( -ENOMEM );
+	for ( psArea = first_area_in_range( psCtx, nStart, nEnd ); psArea != NULL; psArea = next_area_in_range( psArea, nEnd ) )
+	{
+		if ( ( psArea->a_nProtection & AREA_FULL_ACCESS ) != ( uint32_t )nProt )
+			bChange = true;
+	}
+	if ( bChange == false )
+		return ( 0 );	/* nothing to split for */
+
+	nError = split_range( psCtx, nStart, nEnd );
+	if ( nError < 0 )
+		return ( nError );
+	for ( psArea = first_area_in_range( psCtx, nStart, nEnd ); psArea != NULL; psArea = next_area_in_range( psArea, nEnd ) )
+	{
+		psArea->a_nProtection &= ~AREA_FULL_ACCESS;
+		psArea->a_nProtection |= nProt;
+		modify_area_pages( psArea );
+	}
+	return ( 0 );
+}
+
+static status_t do_mlock( MemContext_s *psCtx, uintptr_t nStart, uintptr_t nEnd, int bLock )
+{
+	MemArea_s *psArea;
+	status_t nError;
+	bool bChange = false;
+
+	if ( range_is_mapped( psCtx, nStart, nEnd ) == false )
+		return ( -ENOMEM );
+	for ( psArea = first_area_in_range( psCtx, nStart, nEnd ); psArea != NULL; psArea = next_area_in_range( psArea, nEnd ) )
+	{
+		if ( psArea->a_bMLocked != ( bLock != 0 ) )
+			bChange = true;
+	}
+	if ( bChange )
+	{
+		nError = split_range( psCtx, nStart, nEnd );
+		if ( nError < 0 )
+			return ( nError );
+		for ( psArea = first_area_in_range( psCtx, nStart, nEnd ); psArea != NULL; psArea = next_area_in_range( psArea, nEnd ) )
+			psArea->a_bMLocked = ( bLock != 0 );
+	}
+	if ( bLock )
+		return ( fault_in_range( psCtx, nStart, nEnd, true ) );
+	return ( 0 );
+}
+
+/* madvise( MADV_DONTNEED ): drop the pages of [nStart, nEnd] that can be
+   had again.  A private anonymous page reads back as zeros, a private file
+   page is read from the file again.  Shared pages (a shared file mapping, a
+   shared anonymous area) are kept: here they are the only copy of the data,
+   and other processes may use them. */
+static status_t dont_need_range( MemContext_s *psCtx, uintptr_t nStart, uintptr_t nEnd )
+{
+	MemArea_s *psArea;
+
+	for ( psArea = first_area_in_range( psCtx, nStart, nEnd ); psArea != NULL; psArea = next_area_in_range( psArea, nEnd ) )
+	{
+		if ( psArea->a_bMLocked )
+			return ( -EINVAL );	/* as Linux: locked pages stay */
+	}
+	for ( psArea = first_area_in_range( psCtx, nStart, nEnd ); psArea != NULL; psArea = next_area_in_range( psArea, nEnd ) )
+	{
+		uintptr_t nFirst = max( nStart, psArea->a_nStart );
+		uintptr_t nLast = min( nEnd, psArea->a_nEnd );
+		uintptr_t nAddr;
+
+		if ( psArea->a_nProtection & ( AREA_KERNEL | AREA_REMAPPED | AREA_SHARED ) )
+			continue;
+		if ( psArea->a_nLockMode == AREA_FULL_LOCK || psArea->a_nLockMode == AREA_CONTIGUOUS )
+			continue;
+		if ( psArea->a_psFile != NULL && psArea->a_bPrivateMap == false )
+			continue;
+
+		for ( nAddr = nFirst; nAddr - 1 != nLast; nAddr += PAGE_SIZE )
+		{
+			pte_t *pPte = pte_offset( pgd_offset( psCtx, nAddr ), nAddr );
+			uintptr_t nPage = PTE_PAGE( *pPte );
+
+			if ( PTE_ISPRESENT( *pPte ) )
+			{
+				if ( nPage == ( uintptr_t )g_sSysBase.ex_pNullPage || PAGE_NR( nPage ) >= g_sSysBase.ex_nTotalPageCount )
+					continue;
+				if ( g_psFirstPage[PAGE_NR( nPage )].p_nFlags & PF_BUSY )
+					continue;	/* being read in */
+				if ( atomic_read( &g_psFirstPage[PAGE_NR( nPage )].p_nCount ) == 1 )
+					unregister_swap_page( nPage );
+				do_free_pages( nPage, 1 );
+			}
+			else if ( nPage != 0 )
+			{
+				free_swap_page( nPage );
+			}
+
+			if ( psArea->a_psFile != NULL )
+			{
+				PTE_VALUE( *pPte ) = 0;	/* not present: read from the file again */
+			}
+			else
+			{
+				PTE_VALUE( *pPte ) = ( uintptr_t )( g_sSysBase.ex_pNullPage ) | PTE_PRESENT;
+				if ( psArea->a_nProtection & AREA_READ )
+					PTE_VALUE( *pPte ) |= PTE_USER;
+			}
+		}
+	}
+	flush_tlb_global();
+	return ( 0 );
+}
+
+static status_t do_madvise( MemContext_s *psCtx, uintptr_t nStart, uintptr_t nEnd, int nAdvice )
+{
+	switch ( nAdvice )
+	{
+		case MADV_NORMAL:
+		case MADV_RANDOM:
+		case MADV_SEQUENTIAL:
+		case MADV_WILLNEED:
+		case MADV_DONTNEED:
+			break;
+		default:
+			return ( -EINVAL );
+	}
+	if ( range_is_mapped( psCtx, nStart, nEnd ) == false )
+		return ( -ENOMEM );
+
+	switch ( nAdvice )
+	{
+		case MADV_WILLNEED:
+			return ( fault_in_range( psCtx, nStart, nEnd, false ) );
+		case MADV_DONTNEED:
+			return ( dont_need_range( psCtx, nStart, nEnd ) );
+		default:
+			return ( 0 );	/* no read-ahead to tune */
+	}
+}
+
+/* Run pfOp on [nStart, nEnd] of the calling process with g_hAreaTableSema
+   held, once no page in the range is being read in and the context isn't
+   being cloned */
+static status_t range_op( status_t ( *pfOp ) ( MemContext_s *, uintptr_t, uintptr_t, int ), uintptr_t nStart, uintptr_t nEnd, int nArg )
+{
+	MemContext_s *psCtx = CURRENT_PROC->tc_psMemSeg;
+	status_t nError;
+
+	for ( ;; )
+	{
+		LOCK( g_hAreaTableSema );
+		nError = range_is_busy( psCtx, nStart, nEnd );
+		if ( nError == 0 )
+			nError = pfOp( psCtx, nStart, nEnd, nArg );
+		UNLOCK( g_hAreaTableSema );
+		if ( nError != -EAGAIN )
+			return ( nError );
+		snooze( 10000 );
+	}
+}
+
+/* Check a user range and round it out to whole pages.  bRoundStart: an
+   unaligned start is rounded down (mlock()), not refused. */
+static status_t user_range( const void *pAddr, size_t nLen, bool bRoundStart, uintptr_t *pnStart, uintptr_t *pnEnd )
+{
+	uintptr_t nStart = ( uintptr_t )pAddr;
+
+	if ( nStart & ~PAGE_MASK )
+	{
+		if ( bRoundStart == false )
+			return ( -EINVAL );
+		nLen += nStart & ~PAGE_MASK;
+		nStart &= PAGE_MASK;
+	}
+	if ( nLen > ( ( uintptr_t )-1 ) - PAGE_SIZE )
+		return ( -ENOMEM );
+	nLen = PAGE_ALIGN( nLen );
+	if ( nStart < AREA_FIRST_USER_ADDRESS || nStart + nLen - 1 < nStart )
+		return ( -ENOMEM );
+	*pnStart = nStart;
+	*pnEnd = nStart + nLen - 1;
+	return ( 0 );
+}
+
+/**
+ * Removes the mappings of a range of the calling process's address space:
+ *  whole areas in it are deleted, areas partly in it are cut down.  Parts of
+ *  the range that aren't mapped are not an error.
+ * \ingroup Syscalls
+ * \param pStart the page-aligned start of the range.
+ * \param nLen its length in bytes (rounded up to whole pages).
+ * \return <code>-EINVAL</code> if pStart is not page aligned or nLen is 0,
+ *     <code>-ENOMEM</code> if the range is outside user space;
+ *     <code>0</code> otherwise.
+ */
 int sys_munmap( void *pStart, size_t nLen )
 {
-	if( nLen < 1 )
-		return( -EINVAL );
+	uintptr_t nStart, nEnd;
+	status_t nError;
 
-	return munmap( (uint32)pStart, nLen );
+	if ( nLen == 0 )
+		return ( -EINVAL );
+	nError = user_range( pStart, nLen, false, &nStart, &nEnd );
+	if ( nError < 0 )
+		return ( nError == -ENOMEM ? -EINVAL : nError );
+	return ( range_op( do_munmap, nStart, nEnd, 0 ) );
 }
 
 /**
- * Changes the protection flags of the specified area.
- * \internal
- * \ingroup Areas
- * \param nAddr start address of the area to modify.
- * \param nLen size of the area to modify.
- * \param nProt new protection flags for the area.
- * \return <code>EINVAL</code> if the area handle is invalid,
- *		<code>0</code> otherwise.
- * \sa modify_area_pages()
- * \author Kristian Van Der Vliet (vanders@liqwyd.com)
+ * Changes the protection of a range of the calling process's address space.
+ * \ingroup Syscalls
+ * \param pStart the page-aligned start of the range.
+ * \param nLen its length in bytes (rounded up to whole pages).
+ * \param nProt <code>PROT_NONE</code> or any of <code>PROT_READ</code>,
+ *     <code>PROT_WRITE</code> and <code>PROT_EXEC</code>.
+ * \return <code>-EINVAL</code> if pStart is not page aligned or nProt has
+ *     other bits, <code>-ENOMEM</code> if part of the range is not mapped;
+ *     <code>0</code> otherwise.
  */
-static status_t mprotect( uint32 nAddr, size_t nLen, int nProt )
-{
-	MemArea_s *psArea;
-	status_t nError = 0;
-
-again:
-	/* XXXKV: nLen is currently ignored */
-
-	psArea = get_area( CURRENT_PROC->tc_psMemSeg, nAddr );
-
-	LOCK( g_hAreaTableSema );
-
-	if ( psArea != NULL )
-	{
-		if ( psArea->a_psContext->mc_bBusy )
-		{
-			atomic_dec( &psArea->a_nRefCount );
-			UNLOCK( g_hAreaTableSema );
-			printk( "mprotect(): wait for segment to become ready\n" );
-			snooze( 10000 );
-			goto again;
-		}
-
-		lock_area( psArea, LOCK_AREA_WRITE );
-
-		psArea->a_nProtection &= ~(AREA_READ|AREA_WRITE|AREA_EXEC);
-		psArea->a_nProtection |= nProt;
-		nError = modify_area_pages( psArea );
-
-		unlock_area( psArea, LOCK_AREA_WRITE );
-		put_area( psArea );
-	}
-	UNLOCK( g_hAreaTableSema );
-	return ( nError );
-}
-
 int sys_mprotect( void *pStart, size_t nLen, int nProt )
 {
-	if( nLen < 1 )
-		return( -EINVAL );
+	uintptr_t nStart, nEnd;
+	status_t nError;
 
-	/* PROT_WRITE always implies PROT_READ */
-	if( nProt & PROT_WRITE )
+	if ( nProt & ~( PROT_READ | PROT_WRITE | PROT_EXEC ) )
+		return ( -EINVAL );
+	/* x86 can't write or run a page it can't read */
+	if ( nProt & ( PROT_WRITE | PROT_EXEC ) )
 		nProt |= PROT_READ;
+	if ( nLen == 0 )
+		return ( ( ( uintptr_t )pStart & ~PAGE_MASK ) ? -EINVAL : 0 );
+	nError = user_range( pStart, nLen, false, &nStart, &nEnd );
+	if ( nError < 0 )
+		return ( nError );
+	return ( range_op( do_mprotect, nStart, nEnd, nProt ) );
+}
 
-	return mprotect( (uint32)pStart, nLen, nProt );
+/**
+ * Locks the pages of a range of the calling process's address space in
+ *  memory: they are read in now and never swapped out until munlock(),
+ *  munlockall(), munmap() or the process exits or exec()s.
+ * \ingroup Syscalls
+ * \param pStart the start of the range (rounded down to a page).
+ * \param nLen its length in bytes.
+ * \return <code>-ENOMEM</code> if part of the range is not mapped or there is
+ *     not enough memory; <code>0</code> otherwise.
+ */
+int sys_mlock( const void *pStart, size_t nLen )
+{
+	uintptr_t nStart, nEnd;
+	status_t nError;
+
+	if ( nLen == 0 )
+		return ( 0 );
+	nError = user_range( pStart, nLen, true, &nStart, &nEnd );
+	if ( nError < 0 )
+		return ( nError );
+	return ( range_op( do_mlock, nStart, nEnd, true ) );
+}
+
+/**
+ * Unlocks the pages of a range of the calling process's address space.
+ * \ingroup Syscalls
+ * \param pStart the start of the range (rounded down to a page).
+ * \param nLen its length in bytes.
+ * \return <code>-ENOMEM</code> if part of the range is not mapped;
+ *     <code>0</code> otherwise.
+ */
+int sys_munlock( const void *pStart, size_t nLen )
+{
+	uintptr_t nStart, nEnd;
+	status_t nError;
+
+	if ( nLen == 0 )
+		return ( 0 );
+	nError = user_range( pStart, nLen, true, &nStart, &nEnd );
+	if ( nError < 0 )
+		return ( nError );
+	return ( range_op( do_mlock, nStart, nEnd, false ) );
+}
+
+static status_t do_mlockall( MemContext_s *psCtx, uintptr_t nStart, uintptr_t nEnd, int nFlags )
+{
+	MemArea_s *psArea;
+	uintptr_t nNext = nStart;
+
+	/* As Linux: the flags replace the old ones, so MCL_CURRENT alone ends an
+	   earlier MCL_FUTURE */
+	psCtx->mc_bLockFuture = ( nFlags & MCL_FUTURE ) != 0;
+	if ( ( nFlags & MCL_CURRENT ) == 0 )
+		return ( 0 );
+
+	for ( psArea = first_area_in_range( psCtx, nStart, nEnd ); psArea != NULL; psArea = next_area_in_range( psArea, nEnd ) )
+		psArea->a_bMLocked = true;
+
+	/* An area at a time, looked up afresh: reading a file page drops
+	   g_hAreaTableSema for a while */
+	while ( ( psArea = first_area_in_range( psCtx, nNext, nEnd ) ) != NULL )
+	{
+		uintptr_t nAreaStart = max( nNext, psArea->a_nStart );
+		uintptr_t nAreaEnd = psArea->a_nEnd;
+		status_t nError;
+
+		nError = fault_in_range( psCtx, nAreaStart, nAreaEnd, true );
+		if ( nError < 0 )
+			return ( nError );
+		nNext = nAreaEnd + 1;
+		if ( nNext == 0 )
+			break;
+	}
+	return ( 0 );
+}
+
+static status_t do_munlockall( MemContext_s *psCtx, uintptr_t nStart, uintptr_t nEnd, int nUnused __attribute__ ( ( unused ) ) )
+{
+	MemArea_s *psArea;
+
+	psCtx->mc_bLockFuture = false;
+	for ( psArea = first_area_in_range( psCtx, nStart, nEnd ); psArea != NULL; psArea = next_area_in_range( psArea, nEnd ) )
+		psArea->a_bMLocked = false;
+	return ( 0 );
+}
+
+/**
+ * Locks all of the calling process's pages in memory.
+ * \ingroup Syscalls
+ * \param nFlags <code>MCL_CURRENT</code>: lock every page mapped now (as
+ *     mlock()); <code>MCL_FUTURE</code>: lock every area mapped from now on
+ *     (mmap(), create_area(), the heap, libraries...).  Either or both.
+ * \return <code>-EINVAL</code> for other flags, <code>-ENOMEM</code> if there
+ *     is not enough memory; <code>0</code> otherwise.
+ */
+int sys_mlockall( int nFlags )
+{
+	if ( nFlags == 0 || ( nFlags & ~( MCL_CURRENT | MCL_FUTURE ) ) )
+		return ( -EINVAL );
+	return ( range_op( do_mlockall, AREA_FIRST_USER_ADDRESS, AREA_LAST_USER_ADDRESS, nFlags ) );
+}
+
+/**
+ * Unlocks all of the calling process's pages, and ends mlockall( MCL_FUTURE ).
+ * \ingroup Syscalls
+ * \return <code>0</code>.
+ */
+int sys_munlockall( void )
+{
+	return ( range_op( do_munlockall, AREA_FIRST_USER_ADDRESS, AREA_LAST_USER_ADDRESS, 0 ) );
+}
+
+/**
+ * Advises the kernel how a range of the calling process's address space
+ *  will be used.
+ * \ingroup Syscalls
+ * \param pStart the page-aligned start of the range.
+ * \param nLen its length in bytes (rounded up to whole pages).
+ * \param nAdvice <code>MADV_WILLNEED</code> reads the pages in now;
+ *     <code>MADV_DONTNEED</code> drops the private pages, which read back
+ *     as zeros (anonymous) or from the file (a private file mapping): shared
+ *     pages are kept; <code>MADV_NORMAL</code>, <code>MADV_RANDOM</code> and
+ *     <code>MADV_SEQUENTIAL</code> are accepted and change nothing.
+ * \return <code>-EINVAL</code> if pStart is not page aligned, the advice is
+ *     unknown, or MADV_DONTNEED meets a locked page; <code>-ENOMEM</code> if
+ *     part of the range is not mapped; <code>0</code> otherwise.
+ */
+int sys_madvise( void *pStart, size_t nLen, int nAdvice )
+{
+	uintptr_t nStart, nEnd;
+	status_t nError;
+
+	if ( nLen == 0 )
+		return ( ( ( uintptr_t )pStart & ~PAGE_MASK ) ? -EINVAL : 0 );
+	nError = user_range( pStart, nLen, false, &nStart, &nEnd );
+	if ( nError < 0 )
+		return ( nError );
+	return ( range_op( do_madvise, nStart, nEnd, nAdvice ) );
 }
 
 /**
@@ -3115,7 +3818,8 @@ again:
 			goto again;
 		}
 
-		if( NULL == psArea->a_psFile )
+		/* A MAP_PRIVATE mapping's changes never reach the file */
+		if( NULL == psArea->a_psFile || psArea->a_bPrivateMap )
 		{
 			put_area( psArea );
 			goto error;

@@ -656,7 +656,10 @@ static int parse_section_headers( ElfImage_s *psImage )
  * SEE ALSO:
  ****************************************************************************/
 
-static ElfSymbol_s *lookup_symbol( ElfImage_s *psImage, const char *pzName )
+/* nSysvHash is elf_sysv_sym_hash( pzName ), for an image's own DT_HASH table;
+   nKernelHash is elf_sym_hash( pzName ), for the kernel's.  find_symbol()
+   computes them once per name instead of once per image it tries. */
+static ElfSymbol_s *lookup_symbol_hashed( ElfImage_s *psImage, const char *pzName, uint32 nSysvHash, uint32 nKernelHash )
 {
 	ElfSymbol_s *psSym;
 	
@@ -664,7 +667,6 @@ static ElfSymbol_s *lookup_symbol( ElfImage_s *psImage, const char *pzName )
 	{
 		/* Use hashtable provided by the image */
 		Elf32_HashTable_s* psHashTab = psImage->im_psHashTable;
-		uint32 nSysvHash = elf_sysv_sym_hash( pzName );
 		kerndbg( KERN_DEBUG_LOW, "Symbol %s Hash %x Entry %x\n", pzName, nSysvHash, nSysvHash % psHashTab->h_nBucketEntries );
 		nSysvHash %= psHashTab->h_nBucketEntries;
 		
@@ -687,7 +689,7 @@ static ElfSymbol_s *lookup_symbol( ElfImage_s *psImage, const char *pzName )
 	else
 	{
 		/* For the kernel library use the created hash table */
-		uint32 nHash = elf_sym_hash( pzName ) % ELF_KERNEL_SYM_HASHTAB_SIZE;
+		uint32 nHash = nKernelHash % ELF_KERNEL_SYM_HASHTAB_SIZE;
 		for ( psSym = psImage->im_apsKernelSymHash[nHash]; psSym != NULL; psSym = psSym->s_psHashNext )
 		{
 			if ( psSym->s_nSection != SHN_UNDEF && strcmp( psSym->s_pzName, pzName ) == 0 )
@@ -697,6 +699,11 @@ static ElfSymbol_s *lookup_symbol( ElfImage_s *psImage, const char *pzName )
 		}
 	}
 	return ( NULL );
+}
+
+static ElfSymbol_s *lookup_symbol( ElfImage_s *psImage, const char *pzName )
+{
+	return ( lookup_symbol_hashed( psImage, pzName, elf_sysv_sym_hash( pzName ), elf_sym_hash( pzName ) ) );
 }
 
 /*****************************************************************************
@@ -711,6 +718,8 @@ static int find_symbol( ImageContext_s * psCtx, const char *pzName, ElfImageInst
 	ElfSymbol_s *psSym;
 	ElfSymbol_s *psWeak = NULL;
 	ElfImageInst_s *psWeakInst = NULL;
+	const uint32 nSysvHash = elf_sysv_sym_hash( pzName );
+	const uint32 nKernelHash = elf_sym_hash( pzName );
 	int i;
 
 	for ( i = 0; i < MAX_IMAGE_COUNT; ++i )
@@ -723,7 +732,7 @@ static int find_symbol( ImageContext_s * psCtx, const char *pzName, ElfImageInst
 			continue;
 		}
 		psImage = psInst->ii_psImage;
-		psSym = lookup_symbol( psImage, pzName );
+		psSym = lookup_symbol_hashed( psImage, pzName, nSysvHash, nKernelHash );
 
 		if ( psSym != NULL )
 		{
