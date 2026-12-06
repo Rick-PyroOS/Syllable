@@ -1,0 +1,9 @@
+#include <sysdep.h>
+#include <tls.h>
+#include <kernel-features.h>
+
+-- Offsets in the Syllable (Pyro) i386 TCB (sysdeps/syllable/i386/tls.h).
+MULTIPLE_THREADS_OFFSET offsetof (tcbhead_t, multiple_threads)
+SYSINFO_OFFSET          offsetof (tcbhead_t, sysinfo)
+POINTER_GUARD           offsetof (tcbhead_t, pointer_guard)
+TCB_THREAD_ID           offsetof (tcbhead_t, thread_id)

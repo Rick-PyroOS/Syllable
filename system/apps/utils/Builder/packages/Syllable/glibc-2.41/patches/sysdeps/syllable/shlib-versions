@@ -1,0 +1,10 @@
+# Syllable (Pyro) glibc 2.41: a new ABI with no compatibility symbols.
+# The kernel loader does not pick between symbol versions, so every symbol
+# gets the one baseline version (see Syllable/docs/glibc-upgrade.md, Risks).
+DEFAULT			GLIBC_2.41
+
+# libc.so.3 sits beside the old glibc 2.7 libc.so.2; one libc per process.
+libc=3
+libm=3
+# GCC 9.5.0's libgcc_s on Syllable.
+libgcc_s=1

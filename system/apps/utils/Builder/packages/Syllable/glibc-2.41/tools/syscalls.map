@@ -1,0 +1,92 @@
+# Syllable glibc 2.41: which kernel calls glibc's wrappers go to.
+# Input of tools/gen-syscalls.py (see there for the format).  The kernel's
+# numbers come from <syllable/syscall.h>, so only names are kept here.
+#
+# "wrap" rows are plain int $0x80 calls whose kernel ABI is the POSIX one
+# (same arguments, -errno on failure).  Flags, struct layouts and signal
+# numbers in those calls must match the port's bits/ headers, which are taken
+# from the kernel's <posix/*.h>.
+#
+# Phase 1 (scaffold) keeps this to the calls whose ABI is obviously POSIX.
+# Calls that need a C wrapper (64-bit offsets split in two registers, a
+# different argument order, ...) are "stub" for now, with the reason, and
+# move to "c" when the wrapper is written.
+
+# --- files and directories ---
+wrap	read		-	read		Ci:ibU	__libc_read	__read read
+wrap	write		-	write		Ci:ibU	__libc_write	__write write
+wrap	open		-	open		Ci:siv	__libc_open	__open open
+wrap	close		-	close		Ci:i	__libc_close	__close close
+wrap	readv		-	readv		Ci:ipi	__readv		readv
+wrap	writev		-	writev		Ci:ipi	__writev	writev
+wrap	access		-	access		i:si	__access	access
+wrap	chdir		-	chdir		i:s	__chdir		chdir
+wrap	fchdir		-	fchdir		i:i	__fchdir	fchdir
+wrap	chmod		-	chmod		i:si	__chmod		chmod
+wrap	fchmod		-	fchmod		i:ii	__fchmod	fchmod
+wrap	chown		-	chown		i:sii	__chown		chown
+wrap	fchown		-	fchown		i:iii	__fchown	fchown
+wrap	chroot		-	chroot		i:s	chroot
+wrap	dup		-	dup		i:i	__dup		dup
+wrap	dup2		-	dup2		i:ii	__dup2		dup2
+wrap	mkdir		-	mkdir		i:si	__mkdir		mkdir
+wrap	rmdir		-	rmdir		i:s	__rmdir		rmdir
+wrap	unlink		-	unlink		i:s	__unlink	unlink
+wrap	rename		-	rename		i:ss	rename
+wrap	symlink		-	symlink		i:ss	__symlink	symlink
+wrap	readlink	-	readlink	i:spU	__readlink	readlink
+wrap	umask		-	umask		Ei:i	__umask		umask
+wrap	sync		-	sync		i:	sync
+wrap	fcntl		-	fcntl		Ci:iiF	__libc_fcntl	__fcntl fcntl
+wrap	ioctl		-	ioctl		i:iiI	__ioctl		ioctl
+wrap	select		-	select		Ci:iPPPP	__select	__libc_select select
+stub	lseek		C: kernel lseek(fd, off_lo, off_hi, whence, &newpos)
+stub	truncate	C: kernel truncate(path, len_lo, len_hi)
+stub	ftruncate	C: kernel ftruncate(fd, len_lo, len_hi)
+
+# --- memory ---
+wrap	munmap		-	munmap		i:aU	__munmap	munmap
+wrap	mprotect	-	mprotect	i:aUi	__mprotect	mprotect
+stub	mmap		C: kernel mmap(start, len, flags, fd, off) has no prot argument
+
+# --- processes and ids ---
+c	getpid		get_thread_id(NULL) of the main thread (cache it: threads have their own ids)
+wrap	getppid		-	getppid		Ei:	__getppid	getppid
+wrap	getpgrp		-	getpgrp		Ei:	getpgrp
+wrap	getpgid		-	getpgid		i:i	__getpgid	getpgid
+wrap	setpgid		-	setpgid		i:ii	__setpgid	setpgid
+wrap	getsid		-	getsid		i:i	getsid
+wrap	setsid		-	setsid		i:	__setsid	setsid
+wrap	getuid		-	getuid		Ei:	__getuid	getuid
+wrap	geteuid		-	geteuid		Ei:	__geteuid	geteuid
+wrap	getgid		-	getgid		Ei:	__getgid	getgid
+wrap	getegid		-	getegid		Ei:	__getegid	getegid
+wrap	setuid		-	setuid		i:i	__setuid	setuid
+wrap	setgid		-	setgid		i:i	__setgid	setgid
+wrap	setreuid	-	setreuid	i:ii	__setreuid	setreuid
+wrap	setregid	-	setregid	i:ii	__setregid	setregid
+wrap	getgroups	-	getgroups	i:ip	__getgroups	getgroups
+wrap	setgroups	-	setgroups	i:ip	setgroups
+wrap	wait4		-	wait4		i:iWip	__wait4		wait4
+stub	reboot		kernel reboot() takes no howto argument
+stub	ptrace		Syllable ptrace requests differ from the BSD ones
+
+# --- signals ---
+wrap	kill		-	kill		i:ii	__kill		kill
+wrap	killpg		-	killpg		i:ii	killpg
+wrap	sigaltstack	-	sigaltstack	i:PP	__sigaltstack	sigaltstack
+stub	sigsuspend	C: kernel sigsuspend(lo, hi) takes the 64-bit mask by value
+
+# --- sockets ---
+wrap	socket		-	socket		i:iii	__socket	socket
+wrap	bind		-	bind		i:ipi	__bind		bind
+wrap	connect		-	connect		Ci:ipi	__libc_connect	__connect connect
+wrap	listen		-	listen		i:ii	__listen	listen
+wrap	accept		-	accept		Ci:iBN	__libc_accept	accept
+wrap	getsockopt	-	getsockopt	i:iiiBN	getsockopt
+wrap	setsockopt	-	setsockopt	i:iiibn	setsockopt	__setsockopt
+wrap	getpeername	-	getpeername	i:ibN	__getpeername	getpeername
+wrap	getsockname	-	getsockname	i:ibN	__getsockname	getsockname
+wrap	shutdown	-	shutdown	i:ii	shutdown
+wrap	sendmsg		-	sendmsg		Ci:ipi	__libc_sendmsg	__sendmsg sendmsg
+wrap	recvmsg		-	recvmsg		Ci:ipi	__libc_recvmsg	__recvmsg recvmsg

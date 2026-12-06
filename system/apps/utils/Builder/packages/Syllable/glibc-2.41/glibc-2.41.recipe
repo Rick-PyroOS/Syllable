@@ -1,0 +1,34 @@
+authors
+	Rick Caudill
+status				developing
+warnings
+	Phase 1 (scaffold) of Syllable/docs/glibc-upgrade.md: only the cross build
+	(Syllable-Build-System/toolchain, ./build.sh -g) is meant to work, and it
+	builds a static libc.a only.  Not for installing on a Syllable system yet.
+notes
+	glibc 2.41 as libc.so.3, beside glibc 2.7 (libc.so.2); one libc per process.
+	The sysdeps tree is new (patches/sysdeps/syllable, modelled on the Hurd's),
+	not a forward port of the 2.7 add-on.  2.41 has no add-ons.
+	syscalls.list and the ENOSYS stub tables are generated from the kernel's
+	<syllable/syscall.h> and <syllable/syscalltable.h> by tools/gen-syscalls.py
+	(input tools/syscalls.map); patches/sysdeps/syllable/SYSCALL-AUDIT.md lists
+	the calls glibc wants that the kernel does not have yet.
+	Needs the native TLS kernel (set_thread_area, syscalls 228-230) and a GCC
+	built with --enable-tls.
+	The patch is for scripts/config.sub (syllable), and for Makeconfig and
+	Makerules, which only generate some headers for shared builds.
+
+needs				Syllable >= 0.6.7
+
+configure-options
+	--disable-shared
+	--disable-multi-arch
+	--disable-werror
+	--disable-nscd
+	--disable-build-nscd
+	--disable-timezone-tools
+	--disable-profile
+	--disable-mathvec
+	--without-selinux
+	--without-gd
+	--sysconfdir=/etc

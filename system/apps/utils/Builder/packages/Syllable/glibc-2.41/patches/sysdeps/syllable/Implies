@@ -1,0 +1,8 @@
+# Syllable (Pyro).  The kernel offers a BSD/SysV-flavoured POSIX syscall
+# interface (int $0x80, negative errno returns, Syllable's own numbering in
+# <syllable/syscall.h>), so the generic Unix and BSD code fits best.  The
+# thread library is htl, as on the Hurd: it sits on a few OS primitives
+# (sysdeps/syllable/htl) instead of Linux futexes and clone.
+syllable/htl
+unix/bsd
+htl

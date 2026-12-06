@@ -1,0 +1,3 @@
+# i386 bits that are not in the machine directories glibc already searches
+# (sysdeps/i386/i586, sysdeps/i386, sysdeps/x86, ...): htl's i386 parts.
+i386/htl

@@ -1,0 +1,49 @@
+diff -ruN a/Makeconfig b/Makeconfig
+--- a/Makeconfig
++++ b/Makeconfig
+@@ -1192,7 +1192,9 @@
+ 	sed '/^[ 	]*#/d;/^[ 	]*$$/d' $< > $@T
+ 	mv -f $@T $@
+ 
+-ifeq (yes, $(build-shared))
++# Syllable: soversions.mk is needed by static-only (--disable-shared) builds
++# too: libc-modules.h is generated from it.
++ifeq (yes,yes)
+ 
+ # To generate a header to support more than one ABI for different
+ # architecture variants, the CPU/Makefile defines abi-variants to be a
+@@ -1283,7 +1285,8 @@
+ 
+ # Generate version maps, but wait until sysdep-subdirs is known
+ ifeq ($(sysd-sorted-done),t)
+-ifeq ($(build-shared),yes)
++# Syllable: static-only builds need Versions.all too (abi-versions.h).
++ifeq (yes,yes)
+ -include $(common-objpfx)sysd-versions
+ -include $(common-objpfx)Versions.mk
+ $(addprefix $(common-objpfx),$(version-maps)): $(common-objpfx)sysd-versions
+diff -ruN a/Makerules b/Makerules
+--- a/Makerules
++++ b/Makerules
+@@ -93,7 +93,8 @@
+ 			       $(before-compile))
+ 
+ # Even before that, we need abi-versions.h which is generated right here.
+-ifeq ($(build-shared),yes)
++# Syllable: static-only (--disable-shared) builds need it too (shlib-compat.h).
++ifeq (yes,yes)
+ ifndef avoid-generated
+ before-compile := $(common-objpfx)abi-versions.h $(before-compile)
+ $(common-objpfx)abi-versions.h: $(..)scripts/abi-versions.awk \
+diff -ruN a/scripts/config.sub b/scripts/config.sub
+--- a/scripts/config.sub
++++ b/scripts/config.sub
+@@ -1754,7 +1754,7 @@
+ 	     | onefs* | tirtos* | phoenix* | fuchsia* | redox* | bme* \
+ 	     | midnightbsd* | amdhsa* | unleashed* | emscripten* | wasi* \
+ 	     | nsk* | powerunix* | genode* | zvmoe* | qnx* | emx* | zephyr* \
+-	     | fiwix* )
++	     | fiwix* | syllable* )
+ 		;;
+ 	# This one is extra strict with allowed versions
+ 	sco3.2v2 | sco3.2v[4-9]* | sco5v6*)

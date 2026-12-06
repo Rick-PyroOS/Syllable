@@ -1,0 +1,14 @@
+# preconfigure fragment for Syllable (Pyro).  Every sysdeps/*/preconfigure
+# runs for every target, so only act on Syllable.
+case "$config_os" in
+syllable*)
+  # Syllable is a supported platform of this port: skip the
+  # "unavailable for this platform" check without --enable-hacker-mode.
+  libc_config_ok=yes
+  # Search sysdeps/syllable (and its Implies) before the machine directories,
+  # as base_os does for the Hurd (mach/hurd) and Linux (unix/sysv).
+  base_os=syllable
+  # The kernel links every image (no ld.so), so there is no IFUNC.
+  multi_arch=no
+  ;;
+esac
