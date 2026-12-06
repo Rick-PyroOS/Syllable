@@ -22,6 +22,9 @@ sysdep_routines += get_msg_x send_msg_x
 # Processes & threads
 sysdep_routines += tld get_thread_id get_process_id spawn_thread exit_thread
 
+# Native TLS: TCB, static TLS blocks, DTV, ___tls_get_addr (syllable-tls.c)
+sysdep_routines += syllable-tls
+
 # ELF images & libraries
 sysdep_routines += image
 

@@ -121,6 +121,9 @@ make_port_private	EXTRA	make_port_private	i:i	__make_port_private	make_port_priv
 find_port		EXTRA	find_port		i:s	__find_port		find_port
 
 get_image_info		EXTRA	get_image_info		i:iiib	__get_image_info	get_image_info
+get_image_tls_info	EXTRA	get_image_tls_info	i:ip	__get_image_tls_info	get_image_tls_info
+set_thread_area		EXTRA	set_thread_area		i:p	__set_thread_area	set_thread_area
+get_thread_area		EXTRA	get_thread_area		i:p	__get_thread_area	get_thread_area
 get_symbol_address	EXTRA	get_symbol_address	i:isib	__get_symbol_address	get_symbol_address
 open_image_file		EXTRA	open_image_file		i:i	__open_image_file	open_image_file
 find_module_by_address	EXTRA	find_module_by_address	i:p	__find_module_by_address	find_module_by_address

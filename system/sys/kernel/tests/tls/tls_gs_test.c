@@ -15,10 +15,15 @@
  *  - a fork()ed child sees the same TCB;
  *  - set_thread_area( NULL ) goes back to the TLD.
  *
- * Between set_thread_area( TCB ) and set_thread_area( NULL ) nothing from the
- * C library is called: it still finds errno and the thread id through %gs.
- * The TCB here is a copy of the thread's TLD with the self pointer at 0, so
- * errno (%gs:8) still works even so.
+ * Between set_thread_area( TCB ) and putting the thread's own TCB back,
+ * nothing from the C library is called: it finds errno and the thread id
+ * through %gs.  The TCB here is a copy of the thread's TLD with the self
+ * pointer at 0, so errno (%gs:8) still works even so.
+ *
+ * A C library with native TLS gives every thread of a TLS-mode process a TCB
+ * of its own before main() (%gs:0 = %gs:16 = the TP, the thread id at
+ * %gs:20); then "own TCB" is that one, and the test checks it too.  With
+ * the older C library there is none, and "own TCB" is NULL (the TLD).
  */
 
 #include <stdio.h>
@@ -56,6 +61,28 @@ static inline unsigned gs0( void )
 	return v;
 }
 
+static inline unsigned gs16( void )
+{
+	unsigned v;
+	__asm__ __volatile__( "movl %%gs:16,%0" : "=r"( v ) );
+	return v;
+}
+
+static inline unsigned gs20( void )
+{
+	unsigned v;
+	__asm__ __volatile__( "movl %%gs:20,%0" : "=r"( v ) );
+	return v;
+}
+
+static inline unsigned own_tcb( void )
+{
+	void *p = NULL;
+	int r;
+	__asm__ __volatile__( "int $0x80" : "=a"( r ) : "0"( NR_get_thread_area ), "b"( &p ) : "memory" );
+	return ( unsigned )p;
+}
+
 static inline unsigned gsm4( void )
 {
 	unsigned v;
@@ -79,6 +106,7 @@ typedef struct
 	unsigned seen0, seenm4;
 	int sig_ok;
 	unsigned sig0;
+	unsigned libc_tcb;		/* the TCB the C library gave the thread, or 0 */
 } ThreadTest_s;
 
 static ThreadTest_s g_asT[2];
@@ -127,6 +155,7 @@ static void run_loops( int i )
 	unsigned self = ( unsigned )t->tcb.tld;
 	int n;
 
+	t->libc_tcb = own_tcb();
 	t->set_err = sc1( NR_set_thread_area, self );
 	if ( t->set_err != 0 )
 		return;
@@ -148,7 +177,7 @@ static void run_loops( int i )
 			sc1( NR_do_schedule, 0 );	/* yield: force switches */
 		t->loops++;
 	}
-	sc1( NR_set_thread_area, 0 );
+	sc1( NR_set_thread_area, t->libc_tcb );
 }
 
 static int thread_entry( void *data )
@@ -162,17 +191,25 @@ static int thread_entry( void *data )
 int main( void )
 {
 	thread_id hThread;
-	unsigned thid = gs0();
+	unsigned libc_tcb = own_tcb();
+	unsigned thid = libc_tcb ? gs20() : gs0();
 	void *area = ( void * )1;
 	pid_t pid = getpid();
 	int r;
 
-	printf( "tls_gs_test: native TLS kernel checks (pid %d)\n", ( int )pid );
+	printf( "tls_gs_test: native TLS kernel checks (pid %d, C library TCB %08x)\n", ( int )pid, libc_tcb );
 
-	report( thid == ( unsigned )get_thread_id( NULL ) || thid == ( unsigned )pid, "%gs:0 is the TLD thread id before set_thread_area()" );
-
-	__asm__ __volatile__( "int $0x80" : "=a"( r ) : "0"( NR_get_thread_area ), "b"( &area ) : "memory" );
-	report( r == 0 && area == NULL, "get_thread_area() is NULL before set_thread_area()" );
+	if ( libc_tcb != 0 )
+	{
+		report( gs0() == libc_tcb && gs16() == libc_tcb, "the C library gave the main thread a TCB (%gs:0 = %gs:16 = TP)" );
+		report( thid == ( unsigned )get_thread_id( NULL ), "the thread id is at %gs:20 in the C library's TCB" );
+	}
+	else
+	{
+		report( thid == ( unsigned )get_thread_id( NULL ) || thid == ( unsigned )pid, "%gs:0 is the TLD thread id before set_thread_area()" );
+		__asm__ __volatile__( "int $0x80" : "=a"( r ) : "0"( NR_get_thread_area ), "b"( &area ) : "memory" );
+		report( r == 0 && area == NULL, "get_thread_area() is NULL before set_thread_area()" );
+	}
 
 	setup_tcb( &g_asT[0], 0xa0a0a0a0 );
 	setup_tcb( &g_asT[1], 0xb1b1b1b1 );
@@ -188,7 +225,19 @@ int main( void )
 	printf( "  thread 1: %d loops, %d bad %%gs:0 (last %08x), %d bad %%gs:-4 (last %08x)\n", g_asT[1].loops, g_asT[1].bad0, g_asT[1].seen0, g_asT[1].badm4, g_asT[1].seenm4 );
 	report( g_asT[0].loops == LOOPS && g_asT[0].bad0 == 0 && g_asT[0].badm4 == 0, "thread 0 always saw its own %gs:0 and %gs:-4" );
 	report( g_asT[1].loops == LOOPS && g_asT[1].bad0 == 0 && g_asT[1].badm4 == 0, "thread 1 always saw its own %gs:0 and %gs:-4" );
-	report( gs0() == thid, "set_thread_area(NULL) restores the TLD (%gs:0 = thread id)" );
+	report( g_asT[0].libc_tcb == libc_tcb && gs0() == ( libc_tcb ? libc_tcb : thid ), "each thread got its own TCB back" );
+	if ( libc_tcb != 0 )
+	{
+		unsigned v;
+
+		report( g_asT[1].libc_tcb != 0 && g_asT[1].libc_tcb != libc_tcb, "the C library gave the second thread a TCB of its own" );
+		sc1( NR_set_thread_area, 0 );
+		v = gs0();
+		sc1( NR_set_thread_area, libc_tcb );
+		report( v == thid, "set_thread_area(NULL) restores the TLD (%gs:0 = thread id)" );
+	}
+	else
+		report( gs0() == thid, "set_thread_area(NULL) restores the TLD (%gs:0 = thread id)" );
 
 	/* Signal handler sees the TCB */
 	signal( SIGUSR1, sig_handler );
@@ -204,7 +253,7 @@ int main( void )
 		int rr;
 		__asm__ __volatile__( "int $0x80" : "=a"( rr ) : "0"( NR_get_thread_area ), "b"( &area ) : "memory" );
 	}
-	sc1( NR_set_thread_area, 0 );
+	sc1( NR_set_thread_area, libc_tcb );
 	report( g_asT[0].sig_ok, "signal handler sees the thread's TCB" );
 	report( area == ( void * )g_asT[0].tcb.tld, "get_thread_area() returns the TCB" );
 
@@ -220,7 +269,7 @@ int main( void )
 			int ok = ( gs0() == self && gsm4() == g_asT[0].magic );
 			sc1( NR_exit, ok ? 0 : 1 );
 		}
-		sc1( NR_set_thread_area, 0 );
+		sc1( NR_set_thread_area, libc_tcb );
 		if ( child < 0 )
 			report( 0, "fork() child sees the same TCB (fork failed)" );
 		else

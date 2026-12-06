@@ -21,13 +21,15 @@
 #include <sys/syscall.h>
 #include <syllable/threads.h>
 #include <syllable/tld.h>
+#include <tcb.h>
 
 thread_id __get_thread_id( const char *name )
 {
   if( NULL == name )
   {
     thread_id id;
-    __asm__("movl %%gs:(%1),%0" : "=r" (id) : "r" (TLD_THID));
+    /* TLD_THID, or TCB_THID once the thread has a TCB (tcb.h) */
+    __asm__("movl %%gs:(%1),%0" : "=r" (id) : "r" (__tcb_thid_offset ()));
     return id;
   }
   else

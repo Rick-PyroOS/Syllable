@@ -26,6 +26,8 @@
 #include <bits/libc-tsd.h>
 
 #include <ldsodefs.h>
+#include <alloca.h>
+#include <tcb.h>
 
 /* This is a bad hack but required by the way the LOCALE TLD is used. */
 #include "../../../../locale/localeinfo.h"
@@ -62,6 +64,15 @@ __libc_start_main (int (*main) (int, char **, char **), char** argv,
 		   void *stack_end)
 {
   int argc, tld;
+  unsigned int tls_size;
+
+  /* Native TLS: the main thread's TCB and static TLS blocks, before any
+     constructor and anything that uses errno.  They live in this frame,
+     which never returns.  */
+  tls_size = __libc_tls_init ();
+  if (tls_size != 0)
+    __libc_tls_setup (alloca (tls_size));
+
 #ifndef PIC
   /* The next variable is only here to work around a bug in gcc <= 2.7.2.2.
      If the address would be taken inside the expression the optimizer

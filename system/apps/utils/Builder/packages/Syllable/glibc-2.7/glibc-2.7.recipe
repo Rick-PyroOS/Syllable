@@ -16,8 +16,9 @@ configure-options
 ;	--disable-profile
 ;	--with-headers=/usr/include
 	--without-cvs
-;	There is no TLS support on Syllable:
-	--without-__thread
+;	Native TLS: errno etc. are __thread variables (needs a kernel with
+;	set_thread_area(), and GCC/binutils with TLS support):
+	--with-__thread
 ;	Prevent linking against the host:
 ;	--without-gd
 ;	--with-cpu=

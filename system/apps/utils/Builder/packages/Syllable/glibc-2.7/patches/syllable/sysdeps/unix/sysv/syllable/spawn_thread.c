@@ -24,6 +24,8 @@
 #include <bits/libc-tsd.h>
 
 #include <syllable/threads.h>
+#include <alloca.h>
+#include <tcb.h>
 
 /* This is a bad hack but required by the way the LOCALE TLD is used. */
 #include "../../../../locale/localeinfo.h"
@@ -37,9 +39,18 @@ struct thread_entry_args{
 
 static int __thread_start( struct thread_entry_args *entry_args )
 {
-  thread_entry *entry = entry_args->entry;
-  void *arg = entry_args->arg;
-  
+  thread_entry *entry;
+  void *arg;
+  unsigned int tls_size = __libc_tls_alloc_size();
+
+  /* Native TLS: this thread's TCB and static TLS blocks, at the top of its
+     stack (__spawn_thread made room); this frame never returns.  Before
+     anything else, since errno may be a __thread variable. */
+  if( tls_size != 0 )
+    __libc_tls_setup(alloca(tls_size));
+
+  entry = entry_args->entry;
+  arg = entry_args->arg;
   free(entry_args);
   __libc_tsd_set(LOCALE,&_nl_global_locale);
 
@@ -55,7 +66,20 @@ thread_id __spawn_thread( const char *name, void* const entry,
 {
   struct thread_entry_args *entry_args;
   thread_id id;
-  
+  unsigned int tls_size = __libc_tls_alloc_size();
+
+  /* Room for the TCB and static TLS blocks __thread_start puts on the new
+     stack.  The kernel makes 0 its default (128 KB) and anything smaller
+     than 32 KB 32 KB; keep that much for the thread itself. */
+  if( tls_size != 0 )
+  {
+    if( stack_size <= 0 )
+      stack_size = 128 * 1024;
+    else if( stack_size < 32 * 1024 )
+      stack_size = 32 * 1024;
+    stack_size += tls_size;
+  }
+
   entry_args = malloc(sizeof(struct thread_entry_args));
   if( NULL == entry_args )
     return -1;

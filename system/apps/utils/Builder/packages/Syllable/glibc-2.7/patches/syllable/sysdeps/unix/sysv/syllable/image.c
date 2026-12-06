@@ -28,6 +28,7 @@
 #include <sys/debug.h>
 
 #include <syllable/atomic.h>
+#include <tcb.h>
 
 #define MAX_OPEN_LIBS	1024
 
@@ -132,6 +133,7 @@ weak_alias( __load_library, load_library )
 int __unload_library( int lib )
 {
   int error;
+  unsigned char tls_tree[TCB_MAX_MODULES];
 
   assert( lib > 0 && lib < MAX_OPEN_LIBS );
 
@@ -140,7 +142,11 @@ int __unload_library( int lib )
 
   /* Unload the library */
   __deinit_library( lib );
+  /* The TLS blocks of what goes with it are stale; its module ids may be
+     given to the next library loaded */
+  __libc_tls_unload_begin( lib, tls_tree );
   error = INLINE_SYSCALL( unload_library, 1, lib );
+  __libc_tls_unload_end( tls_tree );
   return error;
 }
 

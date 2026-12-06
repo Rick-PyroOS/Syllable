@@ -77,7 +77,8 @@ int main( void )
 	int n = tls_rt_init();
 
 	printf( "tls_static_test: %d TLS module(s), module 1 static offset %d\n", n, tls_rt_module_offset( 1 ) );
-	report( n == 1 && tls_rt_module_offset( 1 ) > 0, "the program is TLS module 1 with a static block", 0 );
+	/* (n is 2 with a C library that has __thread variables of its own) */
+	report( n >= 1 && tls_rt_module_offset( 1 ) > 0, "the program is TLS module 1 with a static block", 0 );
 	run( 0 );
 	h = spawn_thread( "tls_static_2", ( void * )thread_entry, 0, 0, NULL );
 	resume_thread( h );

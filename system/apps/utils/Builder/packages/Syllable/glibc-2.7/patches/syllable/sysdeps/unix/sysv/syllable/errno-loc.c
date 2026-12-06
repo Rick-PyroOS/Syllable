@@ -33,8 +33,14 @@ weak_const_function
 #endif
 __errno_location( void )
 {
+#if USE___THREAD
+	/* errno is a __thread variable (native TLS); the TCB's TLD_ERRNO_ADDR
+	   points at it too (syllable-tls.c) */
+	return( &errno );
+#else
 	int *errno_addr;
 	__asm__( "movl %%gs:(%1),%0" : "=r" (errno_addr) : "r" (TLD_ERRNO_ADDR) );
 	return( errno_addr );
+#endif
 }
 libc_hidden_def(__errno_location);

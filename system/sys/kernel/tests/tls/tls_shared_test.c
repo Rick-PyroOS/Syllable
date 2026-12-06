@@ -96,7 +96,8 @@ int main( void )
 	int n = tls_rt_init();
 
 	printf( "tls_shared_test: %d TLS module(s); offsets: program %d, library %d\n", n, tls_rt_module_offset( 1 ), tls_rt_module_offset( 2 ) );
-	report( n == 2, "two TLS modules (program + libtlstest.so)", 0 );
+	/* (3 with a C library that has __thread variables of its own) */
+	report( n >= 2 && tls_rt_module_offset( 1 ) > 0, "two TLS modules (program + libtlstest.so)", 0 );
 	run( 0 );
 	h = spawn_thread( "tls_shared_2", ( void * )thread_entry, 0, 0, NULL );
 	resume_thread( h );

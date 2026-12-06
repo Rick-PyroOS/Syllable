@@ -23,6 +23,7 @@
 #include <bits/libc-lock.h>
 #include <syllable/threads.h>
 #include <syllable/tld.h>
+#include <tcb.h>
 
 int __fork( void )
 {
@@ -36,7 +37,9 @@ int __fork( void )
 
 		nThid = INLINE_SYSCALL( get_thread_id, 1, NULL );
 		nPrid = INLINE_SYSCALL( get_process_id, 1, NULL );
-		__asm__( "movl %0,%%gs:(%1)" : : "r" (nThid), "r" (TLD_THID) );
+		/* The child has the parent thread's TCB (a copy, at the same
+		   address), if it had one: the thread id is at TCB_THID then */
+		__asm__( "movl %0,%%gs:(%1)" : : "r" (nThid), "r" (__tcb_thid_offset ()) );
 		__asm__( "movl %0,%%gs:(%1)" : : "r" (nPrid), "r" (TLD_PRID) );
 	}
 

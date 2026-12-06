@@ -6,6 +6,9 @@ libc {
   GLIBC_2.3 {
 
     # helper functions
+    # native TLS (the general and local dynamic models)
+    ___tls_get_addr; __tls_get_addr;
+
     __errno_location; __lock_lock; __lock_lock_recursive; __lock_unlock;
 
     # global variables
@@ -40,6 +43,7 @@ libc {
     get_next_semaphore_info; get_area_info; get_msg; get_msg_size; get_port_info;
     get_next_port_info; get_image_info; get_symbol_address; get_thread_id; get_fs_info;
     get_idle_time; get_msg_x; get_process_id; get_semaphore_count; get_semaphore_holder;
+    get_image_tls_info; get_thread_area;
 
     # h
     has_data;
@@ -68,7 +72,7 @@ libc {
     rewind_attrdir; rewind_indexdir;
 
     # s
-    set_tld; sendfile; setfsgid; setfsuid; sysinfo; set_real_time; stat_attr; stat_index;
+    set_thread_area; set_tld; sendfile; setfsgid; setfsuid; sysinfo; set_real_time; stat_attr; stat_index;
     set_app_server_port; set_strace_level; suspend_thread; send_data; set_thread_priority;
     snooze; send_msg; send_msg_x; spawn_thread; strace; strace_exclude; strace_include;
 

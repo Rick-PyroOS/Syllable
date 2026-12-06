@@ -23,10 +23,13 @@
 #include <sys/syscall.h>
 
 #include <syllable/threads.h>
+#include <tcb.h>
 
 int	__exit_thread( int code )
 {
   __cleanup_all_tlds();
+  /* The TCB itself is on the thread's stack; the kernel frees it */
+  __libc_tls_thread_free();
   return INLINE_SYSCALL(exit_thread,1,code);
 }
 weak_alias(__exit_thread,exit_thread)
