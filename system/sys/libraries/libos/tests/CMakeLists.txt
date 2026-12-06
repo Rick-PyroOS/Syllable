@@ -42,7 +42,18 @@ set_target_properties(libos_tests PROPERTIES NO_SYSTEM_FROM_IMPORTED ON)
 #   /system/development/tests/LibosGuiTests
 syllable_program(libos_gui_tests OUTPUT_NAME LibosGuiTests
   SOURCES gui_test_main.cpp view_callbacks_test.cpp
+          ../graphics/tests/host/textengine_test.cpp
   OPTIONS -O2 -Wall
-  LIBS libos syllable::gtest ${_install})
+  LIBS libos syllable::cairo syllable::gtest ${_install})
+
+# graphics::TextEngine's benchmark (the host one, built for Pyro): load,
+# scroll, type and hit test, with the cache counters.  Needs fonts, not the
+# app server.
+#
+#   /system/development/tests/TextEngineBench 100000
+syllable_program(textengine_bench OUTPUT_NAME TextEngineBench
+  SOURCES ../graphics/tests/host/textengine_bench.cpp
+  OPTIONS -O2 -Wall
+  LIBS libos syllable::cairo ${_install})
 
 set_target_properties(libos_gui_tests PROPERTIES NO_SYSTEM_FROM_IMPORTED ON)
