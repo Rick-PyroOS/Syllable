@@ -6,9 +6,12 @@
 if [ "$(cat /system/config/sshd 2>/dev/null)" = on ] && [ -x /usr/index/sbin/sshd ]
 then
 	# In the background, so the rest of the boot doesn't wait for it.
-	# Host keys on the first boot, never in the image: each disk gets its own.
-	# ssh-keygen reads /dev/urandom (OpenSSL), which waits until the kernel's
-	# generator is fully seeded (./sb run gives QEMU RDRAND/RDSEED: -cpu max).
+	# Host keys: ./sb image puts its checkout's own in the image (made once on
+	# the Mac, out/ssh-host-keys), since ./sb run boots a fresh copy every time
+	# and making them took every boot.  Without them (sb release takes them
+	# out), the first boot makes them here.  ssh-keygen reads /dev/urandom
+	# (OpenSSL), which waits until the kernel's generator is fully seeded
+	# (./sb run gives QEMU RDRAND/RDSEED: -cpu max).
 	# IPv4 only: glibc's getaddrinfo asserts on IPv6, which Syllable's network
 	# stack doesn't have.  root logs in with its password (a dev disk's root).
 	# SetEnv: sessions get /etc/profile's PATH and DLL_PATH (start.sh sourced
