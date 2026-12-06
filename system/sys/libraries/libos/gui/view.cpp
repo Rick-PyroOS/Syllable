@@ -41,6 +41,7 @@
 #include <util/locker.h>
 
 #include <map>
+#include <memory>
 #include <string>
 
 using namespace os;
@@ -225,6 +226,28 @@ public:
 
 	ShortcutKey	m_cKey;	// Keyboard shortcut
 	Menu* m_pcContextMenu; // Popup menu for this view.
+
+	// Lambda handlers (on_mouse_down() and the rest).  To add an event:
+	// a CallbackList here, an on_*() that adds to it with _NextHandlerId(),
+	// a line in remove_handler() and remove_all_handlers(), and a
+	// _Deliver*() that Window calls instead of the virtual.
+	CallbackList<const MouseEvent&> m_cMouseDownHandlers;
+	CallbackList<const MouseEvent&> m_cMouseUpHandlers;
+	CallbackList<const MouseEvent&> m_cMouseMoveHandlers;
+	CallbackList<const MouseEvent&> m_cWheelHandlers;
+	CallbackList<const KeyEvent&> m_cKeyDownHandlers;
+	CallbackList<const KeyEvent&> m_cKeyUpHandlers;
+	CallbackList<const FocusEvent&> m_cFocusHandlers;
+	HandlerId m_nNextHandlerId;	// Unique across all the lists, so remove_handler() needs only the id
+	std::shared_ptr<bool> m_pbAlive;	// False once ~View has started: a handler deleted the view
+
+	HandlerId _NextHandlerId()
+	{
+		HandlerId nId = m_nNextHandlerId++;
+		if( m_nNextHandlerId <= 0 )
+			m_nNextHandlerId = 1;
+		return nId;
+	}
 };
 
 
@@ -247,6 +270,8 @@ View::View( const Rect & cFrame, const String & cTitle, uint32 nResizeMask, uint
 	m = new Private;
 
 	m->m_hToolTipPort = create_port( "tooltip_reply", DEFAULT_PORT_SIZE );
+	m->m_nNextHandlerId = 1;
+	m->m_pbAlive = std::make_shared<bool>( true );
 
 	m->m_pcContextMenu = NULL;
 
@@ -312,6 +337,8 @@ View::View( const Rect & cFrame, const String & cTitle, uint32 nResizeMask, uint
 View::~View()
 {
 	View *pcChild;
+
+	*m->m_pbAlive = false;	// a _Deliver*() running a handler that deleted us stops here
 
 	if( m->m_pcVScrollBar != NULL )
 	{
@@ -895,7 +922,7 @@ void View::_WindowActivated( bool bIsActive )
 		WindowActivated( bIsActive );
 		if( pcWnd->GetFocusChild() == this )
 		{
-			Activated( bIsActive );
+			_DeliverFocusChanged( bIsActive );
 		}
 	
 		for( pcChild = m->m_pcBottomChild; NULL != pcChild; pcChild = pcChild->m->m_pcHigherSibling )
@@ -1340,7 +1367,7 @@ void View::MouseDown( const Point & cPosition, uint32 nButtons )
 		m->m_pcContextMenu->Open( ConvertToScreen( cPosition ) );
 	} else if( m->m_pcParent != NULL )
 	{
-		m->m_pcParent->MouseDown( ConvertToParent( cPosition ), nButtons );
+		m->m_pcParent->_DeliverMouseDown( ConvertToParent( cPosition ), nButtons );
 	}
 }
 
@@ -1380,7 +1407,7 @@ void View::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
 {
 	if( m->m_pcParent != NULL )
 	{
-		m->m_pcParent->MouseUp( ConvertToParent( cPosition ), nButtons, pcData );
+		m->m_pcParent->_DeliverMouseUp( ConvertToParent( cPosition ), nButtons, pcData );
 	}
 }
 
@@ -1406,7 +1433,7 @@ void View::WheelMoved( const Point & cDelta )
 {
 	if( m->m_pcParent != NULL )
 	{
-		m->m_pcParent->WheelMoved( cDelta );
+		m->m_pcParent->_DeliverWheel( cDelta );
 	}
 }
 
@@ -1443,7 +1470,7 @@ void View::KeyDown( const char *pzString, const char *pzRawString, uint32 nQuali
 {
 	if( m->m_pcParent != NULL )
 	{
-		m->m_pcParent->KeyDown( pzString, pzRawString, nQualifiers );
+		m->m_pcParent->_DeliverKeyDown( pzString, pzRawString, nQualifiers );
 	}
 }
 
@@ -1458,7 +1485,7 @@ void View::KeyUp( const char *pzString, const char *pzRawString, uint32 nQualifi
 {
 	if( m->m_pcParent != NULL )
 	{
-		m->m_pcParent->KeyUp( pzString, pzRawString, nQualifiers );
+		m->m_pcParent->_DeliverKeyUp( pzString, pzRawString, nQualifiers );
 	}
 }
 
@@ -3796,6 +3823,309 @@ void View::AllDetached()
 
 void View::Activated( bool bIsActive )
 {
+}
+
+//----------------------------------------------------------------------------
+// Lambda event handlers
+//----------------------------------------------------------------------------
+
+/** Run a function when a mouse button goes down over this view.
+ * \par Description:
+ *	The handler runs on the window's thread, with the window locked,
+ *	before MouseDown().  MouseEvent::nClickCount is 2 for a double click,
+ *	3 for a triple click, and so on.  Calling Accept() on the event stops
+ *	MouseDown() from being called, and so stops the press from bubbling
+ *	to the parent view (the parent's own handlers then don't run either).
+ * \par
+ *	A handler may remove itself, add handlers, or delete the view.
+ * \code
+ *	pcIcon->on_mouse_down( [=]( const os::MouseEvent& e ) {
+ *		if( e.nClickCount == 2 )
+ *			Open( pcIcon );
+ *	} );
+ * \endcode
+ * \return An id for remove_handler(), or 0 if cHandler is empty.
+ * \sa remove_handler(), MouseDown(), os::MouseEvent
+ *****************************************************************************/
+HandlerId View::on_mouse_down( MouseHandler cHandler )
+{
+	return ( m->m_cMouseDownHandlers.Add( std::move( cHandler ), m->_NextHandlerId() ) );
+}
+
+/** Run a function when a mouse button is released over this view.
+ * \par Description:
+ *	As on_mouse_down(), before MouseUp().  MouseEvent::pcDragData is
+ *	what was dropped, if anything.
+ *****************************************************************************/
+HandlerId View::on_mouse_up( MouseHandler cHandler )
+{
+	return ( m->m_cMouseUpHandlers.Add( std::move( cHandler ), m->_NextHandlerId() ) );
+}
+
+/** Run a function when the mouse moves over this view (or this view has
+ *  the focus and the mouse moves anywhere in the window).
+ * \par Description:
+ *	As on_mouse_down(), before MouseMove().  MouseEvent::nTransit says
+ *	whether the pointer entered, is inside, exited or is outside.
+ *****************************************************************************/
+HandlerId View::on_mouse_move( MouseHandler cHandler )
+{
+	return ( m->m_cMouseMoveHandlers.Add( std::move( cHandler ), m->_NextHandlerId() ) );
+}
+
+/** Run a function when the scroll wheel turns over this view.
+ * \par Description:
+ *	As on_mouse_down(), before WheelMoved().  The amount is in
+ *	MouseEvent::cWheelDelta.
+ *****************************************************************************/
+HandlerId View::on_wheel( MouseHandler cHandler )
+{
+	return ( m->m_cWheelHandlers.Add( std::move( cHandler ), m->_NextHandlerId() ) );
+}
+
+/** Run a function when a key goes down while this view (or a child of
+ *  it that lets the key bubble up) has the focus.
+ * \par Description:
+ *	Runs before KeyDown().  Calling Accept() stops KeyDown(), the
+ *	bubbling to the parent, and the window's keyboard shortcuts.
+ *****************************************************************************/
+HandlerId View::on_key_down( KeyHandler cHandler )
+{
+	return ( m->m_cKeyDownHandlers.Add( std::move( cHandler ), m->_NextHandlerId() ) );
+}
+
+/** Run a function when a key is released.  As on_key_down(), before KeyUp(). */
+HandlerId View::on_key_up( KeyHandler cHandler )
+{
+	return ( m->m_cKeyUpHandlers.Add( std::move( cHandler ), m->_NextHandlerId() ) );
+}
+
+/** Run a function when this view gets or loses the keyboard focus.
+ * \par Description:
+ *	Called when it does Activated() is: when it becomes or stops being
+ *	the window's focus child, and when its window is activated or
+ *	deactivated while it is the focus child.  FocusEvent::bFocused is
+ *	the new state.  Runs before Activated(); Accept() stops Activated().
+ *****************************************************************************/
+HandlerId View::on_focus_changed( FocusHandler cHandler )
+{
+	return ( m->m_cFocusHandlers.Add( std::move( cHandler ), m->_NextHandlerId() ) );
+}
+
+/** Remove a handler added with one of the on_*() members.
+ * \par Description:
+ *	Safe from inside a handler, including the one being removed.
+ * \return True if it was there.
+ *****************************************************************************/
+bool View::remove_handler( HandlerId nId )
+{
+	return ( m->m_cMouseDownHandlers.Remove( nId ) || m->m_cMouseUpHandlers.Remove( nId ) ||
+		 m->m_cMouseMoveHandlers.Remove( nId ) || m->m_cWheelHandlers.Remove( nId ) ||
+		 m->m_cKeyDownHandlers.Remove( nId ) || m->m_cKeyUpHandlers.Remove( nId ) ||
+		 m->m_cFocusHandlers.Remove( nId ) );
+}
+
+/** Remove every handler added with the on_*() members. */
+void View::remove_all_handlers()
+{
+	m->m_cMouseDownHandlers.Clear();
+	m->m_cMouseUpHandlers.Clear();
+	m->m_cMouseMoveHandlers.Clear();
+	m->m_cWheelHandlers.Clear();
+	m->m_cKeyDownHandlers.Clear();
+	m->m_cKeyUpHandlers.Clear();
+	m->m_cFocusHandlers.Clear();
+}
+
+// The fields every event has, from the message being dispatched
+void View::_FillEvent( ViewEvent* psEvent ) const
+{
+	Looper *pcLooper = GetLooper();
+	Message *pcMsg = ( pcLooper != NULL ) ? pcLooper->GetCurrentMessage() : NULL;
+	int32 nQualifiers = 0;
+
+	psEvent->pcView = const_cast < View * >( this );
+	psEvent->bAccepted = false;
+	if( pcMsg == NULL || pcMsg->FindInt64( "_timestamp", &psEvent->nTimestamp ) != 0 )
+	{
+		psEvent->nTimestamp = get_system_time();
+	}
+	if( pcMsg != NULL )
+	{
+		pcMsg->FindInt32( "_qualifiers", &nQualifiers );
+	}
+	psEvent->nQualifiers = nQualifiers;
+}
+
+// The click count Window put in the message being dispatched (1 if none)
+static int current_click_count( const Looper* pcLooper )
+{
+	Message *pcMsg = ( pcLooper != NULL ) ? pcLooper->GetCurrentMessage() : NULL;
+	int32 nClicks = 1;
+
+	if( pcMsg == NULL || pcMsg->FindInt32( "_clicks", &nClicks ) != 0 || nClicks < 1 )
+	{
+		nClicks = 1;
+	}
+	return ( nClicks );
+}
+
+// Each _Deliver*() is the same: without handlers, just the virtual.  With
+// handlers, fill in the event, run them, and stop if one deleted the view;
+// then the virtual unless one accepted the event.
+
+void View::_DeliverMouseDown( const Point & cPosition, uint32 nButton )
+{
+	if( m->m_cMouseDownHandlers.IsEmpty() )
+	{
+		MouseDown( cPosition, nButton );
+		return;
+	}
+	std::shared_ptr<bool> pbAlive = m->m_pbAlive;
+	MouseEvent sEvent = MouseEvent();
+
+	_FillEvent( &sEvent );
+	sEvent.cPosition = cPosition;
+	sEvent.cScreenPosition = ConvertToScreen( cPosition );
+	sEvent.nButton = nButton;
+	sEvent.nClickCount = current_click_count( GetLooper() );
+	m->m_cMouseDownHandlers( sEvent );
+	if( *pbAlive && !sEvent.bAccepted )
+	{
+		MouseDown( cPosition, nButton );
+	}
+}
+
+void View::_DeliverMouseUp( const Point & cPosition, uint32 nButton, Message * pcData )
+{
+	if( m->m_cMouseUpHandlers.IsEmpty() )
+	{
+		MouseUp( cPosition, nButton, pcData );
+		return;
+	}
+	std::shared_ptr<bool> pbAlive = m->m_pbAlive;
+	MouseEvent sEvent = MouseEvent();
+
+	_FillEvent( &sEvent );
+	sEvent.cPosition = cPosition;
+	sEvent.cScreenPosition = ConvertToScreen( cPosition );
+	sEvent.nButton = nButton;
+	sEvent.nClickCount = current_click_count( GetLooper() );
+	sEvent.pcDragData = pcData;
+	m->m_cMouseUpHandlers( sEvent );
+	if( *pbAlive && !sEvent.bAccepted )
+	{
+		MouseUp( cPosition, nButton, pcData );
+	}
+}
+
+void View::_DeliverMouseMove( const Point & cPosition, int nCode, uint32 nButtons, Message * pcData )
+{
+	if( m->m_cMouseMoveHandlers.IsEmpty() )
+	{
+		MouseMove( cPosition, nCode, nButtons, pcData );
+		return;
+	}
+	std::shared_ptr<bool> pbAlive = m->m_pbAlive;
+	MouseEvent sEvent = MouseEvent();
+
+	_FillEvent( &sEvent );
+	sEvent.cPosition = cPosition;
+	sEvent.cScreenPosition = ConvertToScreen( cPosition );
+	sEvent.nButtons = nButtons;
+	sEvent.nTransit = nCode;
+	sEvent.pcDragData = pcData;
+	m->m_cMouseMoveHandlers( sEvent );
+	if( *pbAlive && !sEvent.bAccepted )
+	{
+		MouseMove( cPosition, nCode, nButtons, pcData );
+	}
+}
+
+void View::_DeliverWheel( const Point & cDelta )
+{
+	if( m->m_cWheelHandlers.IsEmpty() )
+	{
+		WheelMoved( cDelta );
+		return;
+	}
+	std::shared_ptr<bool> pbAlive = m->m_pbAlive;
+	MouseEvent sEvent = MouseEvent();
+	Window *pcWnd = GetWindow();
+
+	_FillEvent( &sEvent );
+	if( pcWnd != NULL )
+	{
+		sEvent.cScreenPosition = pcWnd->_GetMousePos();
+		sEvent.cPosition = ConvertFromScreen( sEvent.cScreenPosition );
+	}
+	sEvent.cWheelDelta = cDelta;
+	m->m_cWheelHandlers( sEvent );
+	if( *pbAlive && !sEvent.bAccepted )
+	{
+		WheelMoved( cDelta );
+	}
+}
+
+void View::_DeliverKeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+{
+	if( m->m_cKeyDownHandlers.IsEmpty() )
+	{
+		KeyDown( pzString, pzRawString, nQualifiers );
+		return;
+	}
+	std::shared_ptr<bool> pbAlive = m->m_pbAlive;
+	KeyEvent sEvent = KeyEvent();
+
+	_FillEvent( &sEvent );
+	sEvent.nQualifiers = nQualifiers;
+	sEvent.pzString = pzString;
+	sEvent.pzRawString = pzRawString;
+	m->m_cKeyDownHandlers( sEvent );
+	if( *pbAlive && !sEvent.bAccepted )
+	{
+		KeyDown( pzString, pzRawString, nQualifiers );
+	}
+}
+
+void View::_DeliverKeyUp( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+{
+	if( m->m_cKeyUpHandlers.IsEmpty() )
+	{
+		KeyUp( pzString, pzRawString, nQualifiers );
+		return;
+	}
+	std::shared_ptr<bool> pbAlive = m->m_pbAlive;
+	KeyEvent sEvent = KeyEvent();
+
+	_FillEvent( &sEvent );
+	sEvent.nQualifiers = nQualifiers;
+	sEvent.pzString = pzString;
+	sEvent.pzRawString = pzRawString;
+	m->m_cKeyUpHandlers( sEvent );
+	if( *pbAlive && !sEvent.bAccepted )
+	{
+		KeyUp( pzString, pzRawString, nQualifiers );
+	}
+}
+
+void View::_DeliverFocusChanged( bool bFocused )
+{
+	if( m->m_cFocusHandlers.IsEmpty() )
+	{
+		Activated( bFocused );
+		return;
+	}
+	std::shared_ptr<bool> pbAlive = m->m_pbAlive;
+	FocusEvent sEvent = FocusEvent();
+
+	_FillEvent( &sEvent );
+	sEvent.bFocused = bFocused;
+	m->m_cFocusHandlers( sEvent );
+	if( *pbAlive && !sEvent.bAccepted )
+	{
+		Activated( bFocused );
+	}
 }
 
 /** Hook called when the window hosting this view gain or loose focus.

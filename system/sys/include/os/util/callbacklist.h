@@ -76,6 +76,20 @@ public:
 		return nId;
 	}
 
+	/** Add a handler under an id the caller chose (> 0), so one object can
+	 *  keep ids unique across several lists and remove by id alone.
+	 *  \return nId, or 0 if fn is empty or nId isn't positive */
+	HandlerId Add( Function fn, HandlerId nId )
+	{
+		if( !fn || nId <= 0 )
+			return 0;
+		if( m_nDepth > 0 )
+			m_cAdded.push_back( Entry( nId, std::move( fn ) ) );
+		else
+			m_cEntries.push_back( Entry( nId, std::move( fn ) ) );
+		return nId;
+	}
+
 	/** Remove a handler.  \return True if it was there */
 	bool Remove( HandlerId nId )
 	{

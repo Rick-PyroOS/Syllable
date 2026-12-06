@@ -33,3 +33,16 @@ syllable_program(libos_tests OUTPUT_NAME LibosTests
 
 # Google Test's headers by -I, not -isystem (see system/libs/guitest)
 set_target_properties(libos_tests PROPERTIES NO_SYSTEM_FROM_IMPORTED ON)
+
+# os::View's on_*() lambda handlers.  Kept out of LibosTests: a View needs a
+# Font, and a Font needs an os::Application, which needs the app server.
+# gui_test_main.cpp creates the application before running the tests.  Run
+# it from a Terminal on the desktop (the app server must be running),
+#
+#   /system/development/tests/LibosGuiTests
+syllable_program(libos_gui_tests OUTPUT_NAME LibosGuiTests
+  SOURCES gui_test_main.cpp view_callbacks_test.cpp
+  OPTIONS -O2 -Wall
+  LIBS libos syllable::gtest ${_install})
+
+set_target_properties(libos_gui_tests PROPERTIES NO_SYSTEM_FROM_IMPORTED ON)

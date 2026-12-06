@@ -20,6 +20,7 @@
 
 #include <limits.h>
 #include <string.h>
+#include <math.h>
 #include <assert.h>
 #include <stdio.h>
 
@@ -150,6 +151,10 @@ class Window::Private
 		m_pcDefaultButton = NULL;
 		m_pcDefaultWheelView = NULL;
 		m_bDidScrollRect = false;
+		m_pcClickView = NULL;
+		m_nClickButton = 0;
+		m_nClickTime = 0;
+		m_nClickCount = 0;
 		memset( m_apcFocusStack, 0, FOCUS_STACK_SIZE * sizeof( View * ) );
 	}
 
@@ -180,9 +185,43 @@ class Window::Private
 	
 	os::Locker m_cRenderLock;
 
+	// Click counting for MouseEvent::nClickCount ("_clicks" in the message)
+	View *m_pcClickView;
+	int32 m_nClickButton;
+	bigtime_t m_nClickTime;
+	Point m_cClickPos;
+	int32 m_nClickCount;
+
+	int32 CountClick( View *pcView, int32 nButton, bigtime_t nTime, const Point & cScreenPos );
+
 	shortcut_map	m_cShortcuts;
 
 };
+
+// A press counts as another click (double, triple...) when it is the same
+// button on the same view, soon enough and close enough to the last press.
+// TODO: take the delay from the user's mouse settings.
+static const bigtime_t CLICK_DELAY = 500000;
+static const float CLICK_SLOP = 4.0f;
+
+int32 Window::Private::CountClick( View *pcView, int32 nButton, bigtime_t nTime, const Point & cScreenPos )
+{
+	if( pcView != NULL && pcView == m_pcClickView && nButton == m_nClickButton &&
+	    nTime - m_nClickTime <= CLICK_DELAY &&
+	    fabs( cScreenPos.x - m_cClickPos.x ) <= CLICK_SLOP && fabs( cScreenPos.y - m_cClickPos.y ) <= CLICK_SLOP )
+	{
+		m_nClickCount++;
+	}
+	else
+	{
+		m_nClickCount = 1;
+	}
+	m_pcClickView = pcView;
+	m_nClickButton = nButton;
+	m_nClickTime = nTime;
+	m_cClickPos = cScreenPos;
+	return ( m_nClickCount );
+}
 
 //----------------------------------------------------------------------------
 // NAME:
@@ -460,11 +499,11 @@ View *Window::SetFocusChild( View * pcView )
 
 	if( pcPrevView != NULL )
 	{
-		pcPrevView->Activated( false );
+		pcPrevView->_DeliverFocusChanged( false );
 	}
 	if( pcView != NULL )
 	{
-		pcView->Activated( true );
+		pcView->_DeliverFocusChanged( true );
 	}
 	return ( pcPrevView );
 }
@@ -995,6 +1034,10 @@ void Window::_ViewDeleted( View * pcView )
 	{
 		m->m_pcDefaultWheelView = NULL;
 	}
+	if( pcView == m->m_pcClickView )
+	{
+		m->m_pcClickView = NULL;
+	}
 	for( int i = 0; i < FOCUS_STACK_SIZE; ++i )
 	{
 		if( m->m_apcFocusStack[i] == pcView )
@@ -1302,7 +1345,7 @@ void Window::_CallMouseMoved( View * pcView, uint32 nButtons, int nWndTransit, M
 		}
 	}
 	pcView->_SetMouseMoveRun( m->m_nMouseMoveRun );
-	pcView->MouseMove( cPos, nCode, nButtons, pcData );
+	pcView->_DeliverMouseMove( cPos, nCode, nButtons, pcData );
 }
 
 
@@ -1466,18 +1509,23 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 					   }
 					 */
 					pcChild = FindView( m->m_pcTopView->ConvertFromScreen( m->m_cMousePos ) );
-					if( pcChild != NULL /*  && pcChild != GetFocusChild() */  )
-					{
-						pcChild->MouseDown( pcChild->ConvertFromScreen( m->m_cMousePos ), nButton );
-					}
-					else
-					{
-						View *pcFocusView = GetFocusChild();
 
-						if( pcFocusView != NULL )
-						{
-							pcFocusView->MouseDown( pcFocusView->ConvertFromScreen( m->m_cMousePos ), nButton );
-						}
+					View *pcTarget = ( pcChild != NULL ) ? pcChild : GetFocusChild();
+					bigtime_t nTime;
+
+					if( pcMsg->FindInt64( "_timestamp", &nTime ) != 0 )
+					{
+						nTime = get_system_time();
+					}
+					int32 nClicks = m->CountClick( pcTarget, nButton, nTime, m->m_cMousePos );
+
+					if( pcMsg->FindInt32( "_clicks", &nClicks ) != 0 )
+					{
+						pcMsg->AddInt32( "_clicks", nClicks );
+					}
+					if( pcTarget != NULL )
+					{
+						pcTarget->_DeliverMouseDown( pcTarget->ConvertFromScreen( m->m_cMousePos ), nButton );
 					}
 				}
 				else
@@ -1507,17 +1555,25 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 					m->m_nButtons &= ~( 1 << ( nButton - 1 ) );
 					Point cPos = m->m_pcTopView->ConvertFromScreen( m->m_cMousePos );
 
+					// The release belongs to the same click as the last press
+					int32 nUpClicks;
+
+					if( pcMsg->FindInt32( "_clicks", &nUpClicks ) != 0 )
+					{
+						pcMsg->AddInt32( "_clicks", ( nButton == m->m_nClickButton && m->m_nClickCount > 0 ) ? m->m_nClickCount : 1 );
+					}
+
 					pcChild = FindView( cPos );
 					if( pcChild != NULL )
 					{
-						pcChild->MouseUp( pcChild->ConvertFromScreen( m->m_cMousePos ), nButton, pcData );
+						pcChild->_DeliverMouseUp( pcChild->ConvertFromScreen( m->m_cMousePos ), nButton, pcData );
 					}
 					if( pcChild != GetFocusChild() )
 					{
 						pcChild = GetFocusChild();
 						if( pcChild != NULL )
 						{
-							pcChild->MouseUp( pcChild->ConvertFromScreen( m->m_cMousePos ), nButton, NULL );
+							pcChild->_DeliverMouseUp( pcChild->ConvertFromScreen( m->m_cMousePos ), nButton, NULL );
 						}
 					}
 				}
@@ -1591,7 +1647,7 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 					Point cDelta;
 
 					pcMsg->FindPoint( "delta_move", &cDelta );
-					pcView->WheelMoved( cDelta );
+					pcView->_DeliverWheel( cDelta );
 				}
 				break;
 			}
@@ -1623,7 +1679,7 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 				{
 					if( m->m_pcDefaultButton != NULL && pzString[0] == VK_ENTER && pzString[1] == '\0' )
 					{
-						m->m_pcDefaultButton->KeyDown( pzString, pzRawString, nQualifier );
+						m->m_pcDefaultButton->_DeliverKeyDown( pzString, pzRawString, nQualifier );
 						break;
 					}
 					int nFocusOrder = pcFocusChild->GetTabOrder();
@@ -1657,7 +1713,7 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 						// This flag will let us know if the event was rejected by the focus
 						// child and all it's ancestors.
 						m->m_pcTopView->m_bKeyDownRejected = false;
-						pcFocusChild->KeyDown( pzString, pzRawString, nQualifier );
+						pcFocusChild->_DeliverKeyDown( pzString, pzRawString, nQualifier );
 						if( m->m_pcTopView->m_bKeyDownRejected ) {
 							_HandleShortcuts( pzString, pzRawString, nQualifier );
 						}
@@ -1696,11 +1752,11 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 					}
 					if( m->m_pcDefaultButton != NULL && pzString[0] == VK_ENTER && pzString[1] == '\0' )
 					{
-						m->m_pcDefaultButton->KeyUp( pzString, pzRawString, nQualifier );
+						m->m_pcDefaultButton->_DeliverKeyUp( pzString, pzRawString, nQualifier );
 					}
 					else
 					{
-						pcFocusChild->KeyUp( pzString, pzRawString, nQualifier );
+						pcFocusChild->_DeliverKeyUp( pzString, pzRawString, nQualifier );
 					}
 				}
 				break;
@@ -1936,7 +1992,7 @@ void Window::_HandleShortcuts( const char* pzString, const char* pzRawString, ui
 			if( (*cItem).second.m_nFlags & SDF_MESSAGE ) {
 				PostMessage( (*cItem).second.m_pcMessage, this );
 			} else if( (*cItem).second.m_nFlags & SDF_VIEW ) {
-				(*cItem).second.m_pcView->KeyDown( pzString, pzRawString, nQualifiers );
+				(*cItem).second.m_pcView->_DeliverKeyDown( pzString, pzRawString, nQualifiers );
 			}
 		}
 	}
@@ -2046,6 +2102,11 @@ void Window::_DefaultColorsChanged()
 void Window::_SetMenuOpen( bool bOpen )
 {
 	m->m_bMenuOpen = bOpen;
+}
+
+Point Window::_GetMousePos() const
+{
+	return ( m->m_cMousePos );
 }
 
 View *Window::_GetTopView() const

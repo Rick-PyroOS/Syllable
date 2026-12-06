@@ -36,6 +36,7 @@
 #include <gui/gfxtypes.h>
 #include <gui/region.h>
 #include <graphics/graphics.h>
+#include <gui/viewevents.h>
 
 namespace os
 {
@@ -451,6 +452,20 @@ public:
     void		GetFontHeight( font_height* psHeight ) const;
   
     void		Ping( int nSize = 0 ) const;
+
+      // Lambda event handlers (gui/viewevents.h).  Each runs before the
+      // matching virtual; a handler that calls Accept() on the event stops
+      // the virtual, and so the bubbling to the parent.  Register with the
+      // window locked (or before the view is attached).
+    HandlerId		on_mouse_down( MouseHandler cHandler );
+    HandlerId		on_mouse_up( MouseHandler cHandler );
+    HandlerId		on_mouse_move( MouseHandler cHandler );
+    HandlerId		on_wheel( MouseHandler cHandler );
+    HandlerId		on_key_down( KeyHandler cHandler );
+    HandlerId		on_key_up( KeyHandler cHandler );
+    HandlerId		on_focus_changed( FocusHandler cHandler );
+    bool		remove_handler( HandlerId nId );
+    void		remove_all_handlers();
 private:
     friend class Window;
     friend class ScrollBar;
@@ -482,6 +497,16 @@ private:
     
     void	_ParentSized( const Point& cDelta );
     void	_WindowActivated( bool bIsActive );
+
+      // Run the lambda handlers, then the virtual unless one accepted it
+    void	_DeliverMouseDown( const Point& cPosition, uint32 nButton );
+    void	_DeliverMouseUp( const Point& cPosition, uint32 nButton, Message* pcData );
+    void	_DeliverMouseMove( const Point& cPosition, int nCode, uint32 nButtons, Message* pcData );
+    void	_DeliverWheel( const Point& cDelta );
+    void	_DeliverKeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+    void	_DeliverKeyUp( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+    void	_DeliverFocusChanged( bool bFocused );
+    void	_FillEvent( ViewEvent* psEvent ) const;
     void	_ReleaseFont();
     void	_ConstrictRectangle( Rect* pcRect, const Point& cOffset );
 

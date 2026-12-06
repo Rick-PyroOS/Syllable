@@ -193,6 +193,7 @@ private:
     void	_DefaultColorsChanged();
 
     View*	_GetTopView() const;
+    Point	_GetMousePos() const;
     port_id	_GetAppserverPort() const;
 
 	void	_HandleShortcuts( const char* pzString, const char* pzRawString, uint32 nQualifiers );
