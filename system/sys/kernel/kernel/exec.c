@@ -39,6 +39,7 @@
 #include <inc/mman.h>
 #include <inc/intel.h>
 #include <inc/smp.h>
+#include <inc/sampler.h>
 
 #define MAX_ARGS_PER_NODE 500
 
@@ -278,6 +279,7 @@ int sys_execve( const char *a_pzPath, char *const *argv, char *const *envv )
 #ifdef __PROFILE_EXEC
 	nTime2 = read_pentium_clock();
 #endif
+	sampler_process_exec( psProc );
 	close_all_images( psProc->pr_psImageContext );
 
 #ifdef __PROFILE_EXEC

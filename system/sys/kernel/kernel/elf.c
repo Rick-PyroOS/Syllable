@@ -42,6 +42,7 @@
 #include <inc/mman.h>
 #include <inc/ksyms.h>
 #include <inc/bootsplash.h>
+#include <atheos/sampler.h>
 
 static sem_id g_hImageList;
 static ImageContext_s *g_psKernelCtx;
@@ -2470,6 +2471,52 @@ int get_process_image_info( Process_s *psProc, int nIndex, image_info * psInfo )
 		do_get_image_info( psInfo, psCtx->ic_psInstances[nIndex] );
 	UNLOCK( psCtx->ic_hLock );
 	return ( nError );
+}
+
+/**
+ * Fill pasList with the text area of each image in a process (psProc), or in
+ * the kernel (psProc NULL): where it is mapped, its size, the address the
+ * linker gave it and its path.  For the sampling profiler (sampler.c), which
+ * turns a sampled address into image + link-time address with these.
+ * \return the number of entries filled.
+ */
+int get_image_text_list( Process_s *psProc, SampleImage_s *pasList, int nMax )
+{
+	ImageContext_s *psCtx = ( psProc == NULL ) ? g_psKernelCtx : psProc->pr_psImageContext;
+	int nCount = 0;
+	int i;
+
+	if ( psCtx == NULL )
+		return ( 0 );
+
+	LOCK( psCtx->ic_hLock );
+	for ( i = 0; i < MAX_IMAGE_COUNT && nCount < nMax; ++i )
+	{
+		ElfImageInst_s *psInst = psCtx->ic_psInstances[i];
+		ElfImage_s *psImage;
+		SampleImage_s *psEntry;
+
+		if ( psInst == NULL )
+			continue;
+		psImage = psInst->ii_psImage;
+		psEntry = &pasList[nCount++];
+		psEntry->si_nTextAddress = psInst->ii_nTextAddress;
+		psEntry->si_nTextSize = psImage->im_nTextSize;
+		psEntry->si_nLinkAddress = psImage->im_nVirtualAddress;
+		psEntry->si_nKernel = ( psProc == NULL );
+		strncpy( psEntry->si_zPath, ( psImage->im_pzPath != NULL ) ? psImage->im_pzPath : psImage->im_zName, sizeof( psEntry->si_zPath ) - 1 );
+		if ( psProc == NULL && psInst->ii_nTextAddress == 0 )
+		{
+			/* kernel.so itself: the boot loader put it where it was linked,
+			   and its size isn't recorded (0: up to the first driver) */
+			psEntry->si_nTextAddress = psImage->im_nVirtualAddress;
+			if ( psEntry->si_zPath[0] == '\0' )
+				strcpy( psEntry->si_zPath, "/boot/system/kernel.so" );
+		}
+		psEntry->si_zPath[sizeof( psEntry->si_zPath ) - 1] = '\0';
+	}
+	UNLOCK( psCtx->ic_hLock );
+	return ( nCount );
 }
 
 /*****************************************************************************
