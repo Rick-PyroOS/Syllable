@@ -50,6 +50,11 @@ public:
 		{
 			dbprintf( "Layer::_BeginUpdate() Error: Forgot to free graphic context (missing a EndUpdate?)\n" );
 
+			if( bCursorHidden )
+			{
+				SrvSprite::Unhide();
+				bCursorHidden = false;
+			}
 			cairo_destroy( psCairo );
 			cairo_surface_destroy( psSurface );
 		
@@ -93,24 +98,29 @@ public:
 					cairo_translate( psCairo, cTopLeft.x, cTopLeft.y );
 				
 					// Find affected regions
-					Region* pcReg = pcView->GetRegion();
+					pcReg = pcView->GetRegion();
+					cairo_save( psCairo );
+					cairo_new_path( psCairo );	// Make sure the previous path is empty
 					if( NULL != pcReg )
 					{	
-						// Hide mouse cursor if needed
+						// Hide the mouse cursor if it is over what we may draw
+						// (not the whole screen's: Hide() with no frame erases
+						// and redraws it for every view that paints)
 						if( ( pcView->m_pcWindow == NULL || pcView->m_pcWindow->IsOffScreen() == false ) && pcView->m_pcBitmap == g_pcScreenBitmap )
-							SrvSprite::Hide();
-	
-						cairo_save( psCairo );
+						{
+							SrvSprite::Hide( pcReg->GetBounds() + IPoint( cTopLeft ) );
+							bCursorHidden = true;
+						}
 
 						// Create list of clipping rectangles
-						cairo_new_path( psCairo );	// Make sure the previous path is empty
 						ClipRect *pcClip;
 						ENUMCLIPLIST( &pcReg->m_cRects, pcClip )
 						cairo_rectangle( psCairo, pcClip->m_cBounds.left, pcClip->m_cBounds.top, pcClip->m_cBounds.Width() + 1, pcClip->m_cBounds.Height() + 1 );
-
-						// Set the clip active
-						cairo_clip( psCairo );
 					}
+					// Set the clip active (an empty path, when the view has
+					// nothing to draw into, clips everything: drawing must
+					// not land unclipped on the screen)
+					cairo_clip( psCairo );
 				}
 				else
 				{
@@ -131,11 +141,17 @@ public:
 	{		
 		cairo_restore( psCairo );
 
-		// Show mouse
-		if( ( pcView->m_pcWindow == NULL || pcView->m_pcWindow->IsOffScreen() == false ) && pcView->m_pcBitmap == g_pcScreenBitmap )
+		// Show mouse (only if _BeginUpdate() hid it: an Unhide() with no
+		// Hide() unbalances the sprite's hide count)
+		if( bCursorHidden )
+		{
 			SrvSprite::Unhide();
-			
-		pcView->PutRegion( pcReg );
+			bCursorHidden = false;
+		}
+
+		if( pcReg != NULL )
+			pcView->PutRegion( pcReg );
+		pcReg = NULL;
 
 		cairo_destroy( psCairo );
 		cairo_surface_destroy( psSurface );
@@ -554,7 +570,6 @@ public:
 
 	void _CreatePath( GRndPath_s* psMsg )
 	{
-dbprintf( "_CreatePath\n" );
 		// Create transform matrix from message
 		delete psCurrentPathMatrix; // Delete old matrix
 		psCurrentPathMatrix = NULL;
@@ -571,7 +586,6 @@ dbprintf( "_CreatePath\n" );
 		// (If the new path is empty we use the old path)
 		if( psMsg->m_nNumData > 0 )
 		{
-dbprintf( "Create new path\n" );
 			// Delete old path
 			if( psCurrentPath != NULL )
 				delete psCurrentPath->data;
@@ -588,6 +602,8 @@ dbprintf( "Create new path\n" );
 
 	Layer* pcView;
 	Region* pcReg;
+	bool bCursorHidden;		// _BeginUpdate() hid the cursor
+	bool bBeginPending;		// GFX_BEGIN_UPDATE seen, no drawing yet
 	cairo_surface_t* psSurface;
 	cairo_t* psCairo;
 	cairo_path_t* psCurrentPath;
@@ -619,6 +635,9 @@ GraphicsCairo :: GraphicsCairo( Layer* pcView )
 	my->psPangoContext = NULL;
 	my->psPangoFont = NULL;
 	my->pcView = pcView;
+	my->pcReg = NULL;
+	my->bCursorHidden = false;
+	my->bBeginPending = false;
 	my->psCurrentPath = NULL;
 	my->psCurrentPathMatrix = NULL;
 	my->psPattern = NULL;
@@ -668,6 +687,28 @@ GraphicsCairo :: ~GraphicsCairo()
 
 void GraphicsCairo :: DispatchCommand( GRndHeader_s* psHdr )
 {
+	// libos's Window sends GFX_BEGIN_UPDATE and GFX_END_UPDATE round every
+	// view's Paint(), whether it draws with graphics::Graphics or not.  Make
+	// the cairo context (and hide the cursor) only when something is drawn,
+	// so a paint that draws nothing here costs nothing.
+	if( psHdr->nCmd == GFX_BEGIN_UPDATE )
+	{
+		// (A context left by an update with no end is freed by
+		// _BeginUpdate() when the first drawing command comes)
+		my->bBeginPending = true;
+		return;
+	}
+	if( psHdr->nCmd == GFX_END_UPDATE && my->bBeginPending )
+	{
+		my->bBeginPending = false;	// nothing was drawn
+		return;
+	}
+	if( my->bBeginPending )
+	{
+		my->bBeginPending = false;
+		my->_BeginUpdate();
+	}
+
 	if( ( my->psSurface == NULL || my->psCairo == NULL ) && psHdr->nCmd != GFX_BEGIN_UPDATE )
 	{
 		dbprintf( "GraphicsCairo :: DispatchCommand() Error: Forgot to allocate graphic context (missing a BeginUpdate?)\n" );

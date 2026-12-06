@@ -958,15 +958,17 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 		case DRC_INVALIDATE_VIEW:
 			if( pcView->m_nFlags & WID_TRANSPARENT )
 			{
-				/* Update parent layers for transparent layers */
-				os::IRect cDummy;
-				Layer* pcNonTransparent = pcView->GetNonTransparentParent( cDummy );
+				/* Update parent layers for transparent layers: only the area
+				   the view covers.  (Invalidating the whole parent repainted
+				   it and every view in it: a hovered Button redrew the window.) */
+				os::IRect cRect( pcView->GetIBounds() );
+				Layer* pcNonTransparent = pcView->GetNonTransparentParent( cRect );
 				if( pcNonTransparent == NULL )
 				{
 					dbprintf( "Error: Layer::GetNonTransparentParent() returned NULL\n" );
 					break;
 				}
-				pcNonTransparent->Invalidate( true );
+				pcNonTransparent->Invalidate( cRect, true );
 				if( pcNonTransparent->GetLevel() < nLowest )
 				{
 					nLowest = pcNonTransparent->GetLevel();
