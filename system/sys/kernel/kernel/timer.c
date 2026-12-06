@@ -38,6 +38,7 @@
 #include <inc/io_ports.h>
 #include <inc/pit_timer.h>
 #include <inc/mc146818.h>
+#include <inc/sampler.h>
 #include <inc/global.h>
 #include <inc/smp.h>
 
@@ -286,6 +287,7 @@ void TimerInterrupt( SysCallRegs_s* psRegs )
 	nCurTime = g_sSysBase.ex_nRealTime - g_sSysBase.ex_nBootTime;
 	write_sequnlock( &g_sTimerSeqLock );
 
+	sampler_tick( psRegs );
 	send_timer_signals( nCurTime );
 	wake_up_sleepers( nCurTime );
 	if( g_bAPICPresent == false )

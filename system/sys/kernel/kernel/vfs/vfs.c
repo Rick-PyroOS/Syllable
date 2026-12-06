@@ -5176,6 +5176,11 @@ void* sys_mmap( void *pStart, size_t nLen, int nFlags, int nFile, off_t nOffset 
 	area_id	hArea;
 	void *pRet = (void*)MAP_FAILED;
 
+	/* A system call has five 32-bit arguments, and libc's mmap() passes the
+	   offset as the fifth (int): only the low word of the 64-bit nOffset is the
+	   caller's, the high word is whatever follows on the stack */
+	nOffset = ( off_t )( int32 )nOffset;
+
 	/* Protection & Flags arguments are muxed together so squeeze us in under the 5 arg limit */
 	nProtFlags = PROT_FLAGS( nFlags );
 	nMapFlags = MAP_FLAGS( nFlags );
@@ -5183,34 +5188,78 @@ void* sys_mmap( void *pStart, size_t nLen, int nFlags, int nFile, off_t nOffset 
 	kerndbg( KERN_DEBUG_LOW, "sys_mmap( %p, %d, 0x%02x, 0x%02x, %d, %d ) ENTER\n",
 			 pStart, nLen, nProtFlags, nMapFlags, nFile, (uint32)nOffset );
 
-	/* PROT_WRITE always implies PROT_READ */
-	if( nProtFlags & PROT_WRITE )
+	/* x86 can't write or run a page it can't read */
+	if( nProtFlags & ( PROT_WRITE | PROT_EXEC ) )
 		nProtFlags |= PROT_READ;
 
-	if( nMapFlags & MAP_FIXED )
-		nProtFlags &= AREA_EXACT_ADDRESS;	
-
-	if( nMapFlags & MAP_ANONYMOUS )
+	if( nLen == 0 )
 	{
-		/* XXXKV: All MAP_ANONYMOUS maps are treated as MAP_PRIVATE I.e. no one else
-		   can see changes. However it is likely to be created with MAP_SHARED
-		   because MAP_PRIVATE may not be supported. Is there a difference between
-		   the two when used with MAP_ANONYMOUS? */
-
-		hArea = create_area( "mmap", &pStart, nLen, nLen, nProtFlags, AREA_NO_LOCK );
-		pRet = pStart;
-	}
-	else if( nMapFlags & MAP_PRIVATE )
-	{
-		printk( "%s: Eeek, somone asked for MAP_PRIVATE!\n", __FUNCTION__ );
-
-		/* XXXKV: Should be ENOTSUP but we don't have it(?!) */
 		pRet = (void*)-EINVAL;
+		goto error;
+	}
+
+	if( nMapFlags & MAP_FIXED )
+	{
+		/* Exactly at pStart, which must be page aligned, and whatever was
+		   mapped there is unmapped first (POSIX) */
+		int nError;
+
+		if( ( (uintptr_t)pStart & ~PAGE_MASK ) != 0 )
+		{
+			pRet = (void*)-EINVAL;
+			goto error;
+		}
+		nError = sys_munmap( pStart, nLen );
+		if( nError < 0 )
+		{
+			pRet = (void*)nError;
+			goto error;
+		}
+		nProtFlags |= AREA_EXACT_ADDRESS;
 	}
 	else
 	{
+		/* pStart is only a hint, and create_area() would refuse an unaligned
+		   one: let it choose */
+		pStart = NULL;
+	}
+
+	if( nMapFlags & MAP_ANONYMOUS )
+	{
+		/* MAP_PRIVATE: the pages are the process's own, and copied on write
+		   after fork().  MAP_SHARED: a forked child shares them, and what one
+		   writes the other sees (set_area_anon_shared()). */
+		bool bShared = ( nMapFlags & MAP_SHARED ) != 0;
+
+		if( bShared )
+			nProtFlags |= AREA_SHARED;
+		hArea = create_area( "mmap", &pStart, nLen, nLen, nProtFlags, AREA_NO_LOCK );
+		if( hArea < 0 )
+		{
+			pRet = (void*)hArea;
+			goto error;
+		}
+		if( bShared )
+			set_area_anon_shared( hArea );
+		pRet = pStart;
+	}
+	else
+	{
+		/* A file mapping, MAP_SHARED or MAP_PRIVATE.  Both are mapped the same
+		   way: pages are read from the file on demand and shared while clean,
+		   and a write gives the area its own copy (memmap_no_page()).  Only
+		   msync() writes a MAP_SHARED area's changes back; a MAP_PRIVATE area is
+		   marked so msync() never does. */
 		File_s *psFile;
 		status_t nError;
+		bool bPrivate = ( nMapFlags & MAP_PRIVATE ) != 0;
+
+		/* The file offset must be page aligned (POSIX) */
+		if( nOffset < 0 || ( nOffset & ~PAGE_MASK ) != 0 )
+		{
+			pRet = (void*)-EINVAL;
+			goto error;
+		}
 
 		psFile = get_fd( false, nFile );
 		if( NULL == psFile )
@@ -5219,7 +5268,8 @@ void* sys_mmap( void *pStart, size_t nLen, int nFlags, int nFile, off_t nOffset 
 			goto error;
 		}
 
-		if( ( ( psFile->f_nMode & O_RDONLY ) && ( nProtFlags & PROT_WRITE ) ) ||
+		/* A private mapping may be written even when the file can't be */
+		if( ( !bPrivate && ( psFile->f_nMode & O_RDONLY ) && ( nProtFlags & PROT_WRITE ) ) ||
 			( ( psFile->f_nMode & O_WRONLY ) && ( nProtFlags & PROT_READ ) ) )
 		{
 			put_fd( psFile );
@@ -5245,14 +5295,13 @@ void* sys_mmap( void *pStart, size_t nLen, int nFlags, int nFile, off_t nOffset 
 		if( hArea < 0 )
 		{
 			put_fd( psFile );
-			pRet = (void*)MAP_FAILED;
+			pRet = (void*)hArea;
 			goto error;
 		}
 
-		/* XXXKV: Hardwired for debugging... */
-		nOffset = 0;
-
 		nError = map_area_to_file( hArea, psFile, nProtFlags, nOffset, nLen );
+		if( nError == EOK && bPrivate )
+			set_area_private_map( hArea );
 		if( nError == EOK )
 		{
 			pRet = pStart;

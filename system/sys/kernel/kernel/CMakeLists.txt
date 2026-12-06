@@ -37,7 +37,7 @@ add_custom_command(OUTPUT ${GEN}/objs/smp_entry.hex
 set(KERNEL_SOURCES
   cpuid.c descriptors.c kernel.c dbconsole.c ksyms.c init.c fork.c
   debug.c timer.c process.c threads.c sema.c msgport.c memory.c strace.c
-  smp.c apic.c udelay.c fault.c exec.c pci.c pgroup.c kmalloc.c swap.c dma.c
+  smp.c apic.c udelay.c fault.c exec.c pci.c pgroup.c kmalloc.c swap.c dma.c sampler.c
   elf.c timecalc.c virt86.c irq.c array.c schedule.c psignals.c mman.c
   areas.c vmalloc.c pagefault.c bcache.c bcalloc.c vesa_gfx.c random.c
   bootsplash.c bootsplash_font.c

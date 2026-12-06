@@ -578,7 +578,8 @@ int swap_out_pages( int nCount )
 		}
 		
 		
-		if ( psArea->a_nLockMode & AREA_FULL_LOCK )
+		/* Fully locked areas, and areas locked with mlock() */
+		if ( ( psArea->a_nLockMode & AREA_FULL_LOCK ) || psArea->a_bMLocked )
 		{
 			UNLOCK( g_hAreaTableSema );
 			put_area( psArea );

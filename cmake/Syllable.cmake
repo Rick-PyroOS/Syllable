@@ -100,8 +100,18 @@ macro(_syllable_common name)
     target_compile_options(${name} PRIVATE -gdwarf-2)
   elseif(A_STRIP)
     # stripped in the build tree (the Makefiles' install -s), so installing is
-    # a plain copy that only happens when the target changed
-    add_custom_command(TARGET ${name} POST_BUILD COMMAND ${CMAKE_STRIP} $<TARGET_FILE:${name}>)
+    # a plain copy that only happens when the target changed.  A copy with its
+    # symbols goes to unstripped/<install dir>/ first: the sampling profiler
+    # (sb profile samples) names functions with it, and gprof reads it.
+    if(A_INSTALL)
+      set(_unstripped ${CMAKE_BINARY_DIR}/unstripped/${A_INSTALL})
+    else()
+      set(_unstripped ${CMAKE_BINARY_DIR}/unstripped/other)
+    endif()
+    add_custom_command(TARGET ${name} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${_unstripped}
+      COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:${name}> ${_unstripped}/
+      COMMAND ${CMAKE_STRIP} $<TARGET_FILE:${name}>)
   endif()
   if(A_INSTALL)
     install(TARGETS ${name} DESTINATION ${A_INSTALL})

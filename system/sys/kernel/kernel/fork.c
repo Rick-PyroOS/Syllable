@@ -38,6 +38,7 @@
 #include <inc/sysbase.h>
 #include <inc/smp.h>
 #include <inc/aio.h>
+#include <inc/sampler.h>
 
 extern MultiArray_s g_sProcessTable;
 extern MultiArray_s g_sThreadTable;	// Global thread table
@@ -142,6 +143,9 @@ int do_exit( int nErrorCode )
 		delete_area( psProc->pr_nHeapArea );
 		psProc->pr_nHeapArea = -1;
 
+
+		/* A sampled process: snapshot its images while they are loaded */
+		sampler_process_exit( psProc );
 
 		close_all_images( psProc->pr_psImageContext );
 		delete_image_context( psProc->pr_psImageContext );

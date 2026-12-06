@@ -54,6 +54,7 @@ struct _MemContext
 	int mc_nAreaCount;
 	int mc_nMaxAreaCount;
 	bool mc_bBusy;		/* true while fork() is cloning the segment */
+	bool mc_bLockFuture;	/* mlockall( MCL_FUTURE ): lock every area made from now on */
 };
 
 struct _MemArea
@@ -79,6 +80,9 @@ struct _MemArea
 	WaitQueue_s *a_psIOThreads;	/* Threads waiting for all IO to . */
 	atomic_t a_nIOPages;		/* Number of pages currently being loaded/swapped in or out. */
 	bool a_bDeleted;	/* True while waiting for pending IO on a deleted area */
+	bool a_bPrivateMap;	/* mmap( MAP_PRIVATE ): written pages are this area's own, never written back to the file */
+	bool a_bMLocked;	/* mlock(): its pages are kept in memory (faulted in, never swapped out) */
+	bool a_bAnonShared;	/* mmap( MAP_SHARED | MAP_ANONYMOUS ): shares its pages with its copies in forked children */
 };
 
 
@@ -148,6 +152,8 @@ inline int find_area( MemContext_s *psCtx, uintptr_t nAddress );
 uint32_t find_unmapped_area( MemContext_s *psCtx, int nAllocMode, uint32_t nSize, uintptr_t nAddress );
 
 int unmap_area( MemContext_s *psSegment, MemArea_s *psArea );
+status_t set_area_private_map( area_id hArea );
+status_t set_area_anon_shared( area_id hArea );
 
 inline MemArea_s *get_area( MemContext_s *psCtx, uintptr_t nAddress );
 MemArea_s *get_area_from_handle( area_id hArea );

@@ -42,6 +42,7 @@
 #include <inc/mman.h>
 #include <inc/ksyms.h>
 #include <inc/bootsplash.h>
+#include <atheos/sampler.h>
 
 static sem_id g_hImageList;
 static ImageContext_s *g_psKernelCtx;
@@ -655,7 +656,10 @@ static int parse_section_headers( ElfImage_s *psImage )
  * SEE ALSO:
  ****************************************************************************/
 
-static ElfSymbol_s *lookup_symbol( ElfImage_s *psImage, const char *pzName )
+/* nSysvHash is elf_sysv_sym_hash( pzName ), for an image's own DT_HASH table;
+   nKernelHash is elf_sym_hash( pzName ), for the kernel's.  find_symbol()
+   computes them once per name instead of once per image it tries. */
+static ElfSymbol_s *lookup_symbol_hashed( ElfImage_s *psImage, const char *pzName, uint32 nSysvHash, uint32 nKernelHash )
 {
 	ElfSymbol_s *psSym;
 	
@@ -663,7 +667,6 @@ static ElfSymbol_s *lookup_symbol( ElfImage_s *psImage, const char *pzName )
 	{
 		/* Use hashtable provided by the image */
 		Elf32_HashTable_s* psHashTab = psImage->im_psHashTable;
-		uint32 nSysvHash = elf_sysv_sym_hash( pzName );
 		kerndbg( KERN_DEBUG_LOW, "Symbol %s Hash %x Entry %x\n", pzName, nSysvHash, nSysvHash % psHashTab->h_nBucketEntries );
 		nSysvHash %= psHashTab->h_nBucketEntries;
 		
@@ -686,7 +689,7 @@ static ElfSymbol_s *lookup_symbol( ElfImage_s *psImage, const char *pzName )
 	else
 	{
 		/* For the kernel library use the created hash table */
-		uint32 nHash = elf_sym_hash( pzName ) % ELF_KERNEL_SYM_HASHTAB_SIZE;
+		uint32 nHash = nKernelHash % ELF_KERNEL_SYM_HASHTAB_SIZE;
 		for ( psSym = psImage->im_apsKernelSymHash[nHash]; psSym != NULL; psSym = psSym->s_psHashNext )
 		{
 			if ( psSym->s_nSection != SHN_UNDEF && strcmp( psSym->s_pzName, pzName ) == 0 )
@@ -696,6 +699,11 @@ static ElfSymbol_s *lookup_symbol( ElfImage_s *psImage, const char *pzName )
 		}
 	}
 	return ( NULL );
+}
+
+static ElfSymbol_s *lookup_symbol( ElfImage_s *psImage, const char *pzName )
+{
+	return ( lookup_symbol_hashed( psImage, pzName, elf_sysv_sym_hash( pzName ), elf_sym_hash( pzName ) ) );
 }
 
 /*****************************************************************************
@@ -710,6 +718,8 @@ static int find_symbol( ImageContext_s * psCtx, const char *pzName, ElfImageInst
 	ElfSymbol_s *psSym;
 	ElfSymbol_s *psWeak = NULL;
 	ElfImageInst_s *psWeakInst = NULL;
+	const uint32 nSysvHash = elf_sysv_sym_hash( pzName );
+	const uint32 nKernelHash = elf_sym_hash( pzName );
 	int i;
 
 	for ( i = 0; i < MAX_IMAGE_COUNT; ++i )
@@ -722,7 +732,7 @@ static int find_symbol( ImageContext_s * psCtx, const char *pzName, ElfImageInst
 			continue;
 		}
 		psImage = psInst->ii_psImage;
-		psSym = lookup_symbol( psImage, pzName );
+		psSym = lookup_symbol_hashed( psImage, pzName, nSysvHash, nKernelHash );
 
 		if ( psSym != NULL )
 		{
@@ -2470,6 +2480,52 @@ int get_process_image_info( Process_s *psProc, int nIndex, image_info * psInfo )
 		do_get_image_info( psInfo, psCtx->ic_psInstances[nIndex] );
 	UNLOCK( psCtx->ic_hLock );
 	return ( nError );
+}
+
+/**
+ * Fill pasList with the text area of each image in a process (psProc), or in
+ * the kernel (psProc NULL): where it is mapped, its size, the address the
+ * linker gave it and its path.  For the sampling profiler (sampler.c), which
+ * turns a sampled address into image + link-time address with these.
+ * \return the number of entries filled.
+ */
+int get_image_text_list( Process_s *psProc, SampleImage_s *pasList, int nMax )
+{
+	ImageContext_s *psCtx = ( psProc == NULL ) ? g_psKernelCtx : psProc->pr_psImageContext;
+	int nCount = 0;
+	int i;
+
+	if ( psCtx == NULL )
+		return ( 0 );
+
+	LOCK( psCtx->ic_hLock );
+	for ( i = 0; i < MAX_IMAGE_COUNT && nCount < nMax; ++i )
+	{
+		ElfImageInst_s *psInst = psCtx->ic_psInstances[i];
+		ElfImage_s *psImage;
+		SampleImage_s *psEntry;
+
+		if ( psInst == NULL )
+			continue;
+		psImage = psInst->ii_psImage;
+		psEntry = &pasList[nCount++];
+		psEntry->si_nTextAddress = psInst->ii_nTextAddress;
+		psEntry->si_nTextSize = psImage->im_nTextSize;
+		psEntry->si_nLinkAddress = psImage->im_nVirtualAddress;
+		psEntry->si_nKernel = ( psProc == NULL );
+		strncpy( psEntry->si_zPath, ( psImage->im_pzPath != NULL ) ? psImage->im_pzPath : psImage->im_zName, sizeof( psEntry->si_zPath ) - 1 );
+		if ( psProc == NULL && psInst->ii_nTextAddress == 0 )
+		{
+			/* kernel.so itself: the boot loader put it where it was linked,
+			   and its size isn't recorded (0: up to the first driver) */
+			psEntry->si_nTextAddress = psImage->im_nVirtualAddress;
+			if ( psEntry->si_zPath[0] == '\0' )
+				strcpy( psEntry->si_zPath, "/boot/system/kernel.so" );
+		}
+		psEntry->si_zPath[sizeof( psEntry->si_zPath ) - 1] = '\0';
+	}
+	UNLOCK( psCtx->ic_hLock );
+	return ( nCount );
 }
 
 /*****************************************************************************
