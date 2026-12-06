@@ -41,6 +41,7 @@
 #include <servers/inputserver/inputservermethod.h>
 #include <servers/inputserver/inputservercontainer.h>
 #include <servers/inputserver/inputserverhost.h>
+#include <servers/inputserver/addonmanager.h>
 
 #include "inputnode.h"
 #include "offlinewindow.h"
@@ -160,7 +161,15 @@ private:
 	
 	status_t				LoadFilter( String &cFilter );
 	status_t				UnloadFilter( String &cFilter );
-	bool					IsFilterEnabled( const String &cFilter ) const;
+	
+	// Add-ons: enabled state (os::AddonManager over s_pcSettings) and IS_*_ADDON*
+	status_t				LoadAllAddons( InputAddonType eType );
+	int						ReleaseLooperLock( void );
+	void					RestoreLooperLock( int nLocks );
+	bool					IsAddonEnabled( InputAddonType eType, const String &cPath ) const;
+	bool					IsAddonLoaded( InputAddonType eType, const String &cPath );
+	void					GetAddons( Message *pcReply );
+	status_t				SetAddonEnabled( InputAddonType eType, const String &cName, bool bEnabled, bool *pbLoaded );
 	
 	// ****** start static members
     static InputServer*		s_pcInstance;

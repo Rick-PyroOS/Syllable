@@ -21,6 +21,7 @@
 #define __INPUT_SERVER_CONTAINER_H__
 
 #include <set>
+#include <vector>
 
 #include <atheos/kdebug.h>
 #include <atheos/types.h>
@@ -55,6 +56,10 @@ public:
 	T*	GetLastObj( void );
 	T*	End( void );
 	T*	GetNextObj( T* pcObject );
+	
+	/* A copy of the objects, taken with the lock held: safe to walk while
+	 * the set changes, and never dereferences end() as End() does */
+	void GetObjects( std::vector<T*>& cObjects ) const;
 	
 private:
 	void IncCount( void );
@@ -224,6 +229,13 @@ T* InputServerContainer<T>::End( void )
 	typename std::set<T*>::iterator it;
 	it = m_tSet.end();
 	return (*it);
+}
+
+template<class T>
+void InputServerContainer<T>::GetObjects( std::vector<T*>& cObjects ) const
+{
+	AutoLocker _lock_(m_pcSetLock);
+	cObjects.assign( m_tSet.begin(), m_tSet.end() );
 }
 
 template<class T>
