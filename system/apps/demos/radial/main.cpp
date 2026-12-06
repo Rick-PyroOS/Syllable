@@ -17,10 +17,12 @@
 #include <gui/region.h>
 #include <gui/view.h>
 #include <gui/window.h>
+#include <graphics/graphics.h>
 #include <util/application.h>
 #include <util/message.h>
 
 using namespace os;
+using namespace graphics;
 
 enum { SIZE = 260 };
 static const float RING_INNER = 0.34f;		// the ring's hole, as a fraction of its size
@@ -103,24 +105,46 @@ public:
 		return ( -1 );
 	}
 
-	void FillRegion( const Region & cReg, const Color32_s & sColour )
+	// Colour from a Color32_s, in place (Colour has no copy constructor)
+	static void set_colour( Colour & cOut, const Color32_s & sIn )
 	{
-		ClipRect *pcClip;
-		ENUMCLIPLIST( &cReg.m_cRects, pcClip )
-			FillRect( Rect( pcClip->m_cBounds ), sColour );
+		cOut.m_nRed = sIn.red / 255.0;
+		cOut.m_nGreen = sIn.green / 255.0;
+		cOut.m_nBlue = sIn.blue / 255.0;
+		cOut.m_nAlpha = 1.0;
 	}
 
-	void DrawCentred( const String & cText, const Point & cCentre, const Color32_s & sColour, const Color32_s & sBackground )
+	void FillShapeIn( Graphics & cGraphics, const Shape & cShape, const Color32_s & sColour )
 	{
-		font_height sHeight;
-		GetFontHeight( &sHeight );
-		SetFgColor( sColour );
-		SetBgColor( sBackground );
-		DrawString( Point( cCentre.x - GetStringWidth( cText ) / 2,
-				   cCentre.y + ( sHeight.ascender - sHeight.descender ) / 2 ), cText );
+		Colour cColour;
+		set_colour( cColour, sColour );
+		FillStyleSolid cFill( cColour );
+		cGraphics.SetFillStyle( cFill );
+		cGraphics.FillShape( cShape );
 	}
 
+	// The label centred on cCentre, laid out by the appserver (no
+	// GetStringWidth() round trips)
+	void DrawCentred( Graphics & cGraphics, const String & cText, const Point & cCentre, const Color32_s & sColour )
+	{
+		Colour cColour;
+		set_colour( cColour, sColour );
+		PenStyle cPen( cColour );
+		cGraphics.SetPen( cPen );
+		const Rect cBox( cCentre.x - 50, cCentre.y - 12, cCentre.x + 50, cCentre.y + 12 );
+		cGraphics.DrawText( cBox, cText, TEXTLAYOUT_ALIGN_CENTER, false, TEXTLAYOUT_ALIGN_MIDDLE );
+	}
+
+	// Old-API Paint(): nothing, it's all drawn below
 	void Paint( const Rect & cUpdateRect )
+	{
+	}
+
+	// One filled shape per item (an annular sector) and one for the hub,
+	// instead of a FillRect() per row of each item's region: the appserver
+	// clips each command against the ring-shaped window, so hundreds of
+	// row fills cost hundreds of clip passes
+	void Paint( const Rect & cUpdateRect, Graphics & cGraphics )
 	{
 		// A shade off the window colour, so the ring reads over other windows
 		const Color32_s sBase = mix( get_default_color( COL_NORMAL ), get_default_color( COL_SHADOW ), 0.12f );
@@ -131,22 +155,52 @@ public:
 		const Color32_s sHub = mix( get_default_color( COL_NORMAL ), get_default_color( COL_SHADOW ), 0.32f );
 
 		// Everything first, so the soft edge's pixels have the ring's colour
-		FillRect( GetBounds(), sBase );
+		{
+			Colour cColour;
+			set_colour( cColour, sBase );
+			FillStyleSolid cFill( cColour );
+			cGraphics.SetFillStyle( cFill );
+			cGraphics.FillRectangle( GetBounds() );
+		}
 
-		const float vStep = 360.0f / ITEM_COUNT;
+		const double vStep = 2 * M_PI / ITEM_COUNT;
 		const double vMid = SIZE / 2.0;
+		const Point cCentre( vMid, vMid );
+		const double vOuter = vMid;
+		const double vInner = vMid * RING_INNER;
 		const double vLabel = vMid * ( 1 + RING_INNER ) / 2;	// half way across the ring
 		for( int i = 0; i < ITEM_COUNT; ++i )
 		{
+			if( !cUpdateRect.DoIntersect( Rect( m_acItems[i].GetBounds() ) ) )
+				continue;
+			// Item 0 straight up, the rest clockwise (cairo's angles: 0
+			// along +x, clockwise on the screen)
+			const double vAngle = i * vStep - M_PI / 2;
+			const double a1 = vAngle - vStep / 2, a2 = vAngle + vStep / 2;
+			Shape cSector;
+			cSector.MoveTo( Point( vMid + cos( a1 ) * vInner, vMid + sin( a1 ) * vInner ) );
+			cSector.Arc( cCentre, vOuter, a1, a2 );
+			cSector.NegativeArc( cCentre, vInner, a2, a1 );
+			cSector.CloseShape();
+
 			const Color32_s sFill = i == m_nHover ? sHover : ( i % 2 ? sAlt : sBase );
-			FillRegion( m_acItems[i], sFill );
-			const double vAngle = i * vStep * M_PI / 180.0;
-			DrawCentred( g_apzItems[i], Point( vMid + sin( vAngle ) * vLabel, vMid - cos( vAngle ) * vLabel ),
-				     i == m_nHover ? sHoverText : sText, sFill );
+			FillShapeIn( cGraphics, cSector, sFill );
+			DrawCentred( cGraphics, g_apzItems[i], Point( vMid + cos( vAngle ) * vLabel, vMid + sin( vAngle ) * vLabel ),
+				     i == m_nHover ? sHoverText : sText );
 		}
 
-		FillRegion( m_cHub, sHub );
-		DrawCentred( m_nPicked >= 0 ? g_apzItems[m_nPicked] : "Radial", Point( vMid, vMid ), sText, sHub );
+		Shape cHub;
+		cHub.Arc( cCentre, vMid * HUB, 0, 2 * M_PI );
+		cHub.CloseShape();
+		FillShapeIn( cGraphics, cHub, sHub );
+		DrawCentred( cGraphics, m_nPicked >= 0 ? g_apzItems[m_nPicked] : "Radial", cCentre, sText );
+	}
+
+	// Repaint only an item (and what changed in the hub), not the ring
+	void InvalidateItem( int nItem )
+	{
+		if( nItem >= 0 && nItem < ITEM_COUNT )
+			Invalidate( Rect( m_acItems[nItem].GetBounds() ) );
 	}
 
 	void MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
@@ -160,8 +214,9 @@ public:
 		const int nHover = nCode == MOUSE_EXITED ? -1 : ItemAt( cNewPos );
 		if( nHover != m_nHover )
 		{
+			InvalidateItem( m_nHover );
+			InvalidateItem( nHover );
 			m_nHover = nHover;
-			Invalidate();
 			Flush();
 		}
 	}
@@ -185,7 +240,7 @@ public:
 		{
 			m_nPicked = nItem;
 			printf( "Radial: %s\n", g_apzItems[nItem] );
-			Invalidate();
+			Invalidate( Rect( m_cHub.GetBounds() ) );
 			Flush();
 		}
 	}
