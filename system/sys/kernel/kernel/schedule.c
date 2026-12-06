@@ -408,7 +408,8 @@ void remove_from_waitlist( bool bLock, WaitQueue_s **ppsList, WaitQueue_s *psNod
  * Wake up one or all threads from the given wait queue.  A woken thread is marked as ready and
  * added to the ready list.  The wait queue element containing the woken thread has it's return
  * value set to the given return value.  If <bAll> is true, then all the threads on the queue are
- * woken, otherwise only the first thread is woken.  No threads are removed from the queue.  If any
+ * woken, otherwise only the first thread that is still waiting (not one an earlier call already
+ * woke, which stays on the queue until it runs).  No threads are removed from the queue.  If any
  * threads were woken, then g_bNeedSchedule is set so that a schedule will happen at some point in
  * the future.
  * \par Note:
@@ -467,14 +468,27 @@ int wake_up_queue( bool bLock, WaitQueue_s *psList, int nReturnCode, bool bAll )
 		}
 		else
 		{
-			Thread_s *psThread = get_thread_by_handle( psList->wq_hThread );
+			/* Wake the first thread that is still waiting.  A thread
+			 * stays on the queue after it is woken until it runs again,
+			 * so the head can be one an earlier call already woke.  Waking
+			 * only the head then did nothing: two unlock_semaphore()
+			 * calls in a row with several waiters let one thread go and
+			 * left the semaphore's count positive with the others asleep
+			 * for good (os::ConcurrentQueue's Push() then Close()). */
+			WaitQueue_s *psNode;
+			bool bFirst = true;
 
-			if ( psThread != NULL )
+			for ( psNode = psList; bFirst || psNode != psList; psNode = psNode->wq_psNext )
 			{
-				if ( psThread->tr_nState == TS_WAIT || psThread->tr_nState == TS_SLEEP )
+				Thread_s *psThread = get_thread_by_handle( psNode->wq_hThread );
+
+				bFirst = false;
+
+				if ( psThread != NULL && ( psThread->tr_nState == TS_WAIT || psThread->tr_nState == TS_SLEEP ) )
 				{
 					add_thread_to_ready( psThread );
 					nThreadsWoken++;
+					break;
 				}
 			}
 		}
