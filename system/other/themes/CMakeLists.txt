@@ -30,3 +30,17 @@ install(FILES
         Pyro/controls/radio-dot.svg Pyro/controls/plus.svg
         Pyro/controls/minus.svg Pyro/controls/close.svg
         DESTINATION system/config/themes/Pyro/controls)
+
+# The cursors (black with a white outline; the appserver rasterises each once
+# per theme, servers/appserver/server/cursors.cpp):
+# /system/config/themes/<theme>/cursors/<name>.svg, and cursors.json beside
+# them with the size to draw them at and each one's hotspot.  A theme without
+# its own uses Pyro's; without either, the appserver's built-in bitmaps.
+install(FILES
+        Pyro/cursors/cursors.json
+        Pyro/cursors/default.svg Pyro/cursors/text.svg Pyro/cursors/pointer.svg
+        Pyro/cursors/wait.svg Pyro/cursors/move.svg Pyro/cursors/not-allowed.svg
+        Pyro/cursors/crosshair.svg
+        Pyro/cursors/resize-ew.svg Pyro/cursors/resize-ns.svg
+        Pyro/cursors/resize-nwse.svg Pyro/cursors/resize-nesw.svg
+        DESTINATION system/config/themes/Pyro/cursors)

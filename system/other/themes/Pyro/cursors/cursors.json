@@ -1,0 +1,17 @@
+{
+  "description": "Pyro's cursors: the size the appserver rasterises them at, in pixels, and each one's hotspot in its SVG's 32x32 units.",
+  "size": 24,
+  "hotspots": {
+    "default": [ 6, 3 ],
+    "text": [ 16, 16 ],
+    "pointer": [ 15, 4 ],
+    "wait": [ 16, 16 ],
+    "move": [ 16, 16 ],
+    "not-allowed": [ 16, 16 ],
+    "crosshair": [ 16, 16 ],
+    "resize-ew": [ 16, 16 ],
+    "resize-ns": [ 16, 16 ],
+    "resize-nwse": [ 16, 16 ],
+    "resize-nesw": [ 16, 16 ]
+  }
+}

@@ -141,6 +141,7 @@ void AppserverConfig::SetConfig( const Message * pcConfig )
 			// The colours to the applications first, then repaint with them
 			SrvApplication::NotifyColorCfgChanged();
 			SrvApplication::RepaintAll();
+			SrvApplication::ThemeCursorsChanged();
 		}
 	}
 }

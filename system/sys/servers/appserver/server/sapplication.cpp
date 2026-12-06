@@ -47,10 +47,6 @@
 
 using namespace os;
 
-#define POINTER_WIDTH 11
-#define POINTER_HEIGHT 18
-
-extern uint8 g_anMouseImg[];
 
 SrvApplication *SrvApplication::s_pcFirstApp = NULL;
 Locker SrvApplication::s_cAppListLock( "app_list" );
@@ -177,7 +173,7 @@ SrvApplication::~SrvApplication()
 		}
 		else
 		{
-			g_pcDispDrv->SetCursorBitmap( MPTR_RGB32, IPoint( 0, 0 ), g_anMouseImg, POINTER_WIDTH, POINTER_HEIGHT );
+			ThemeCursors::ApplyDefault();
 		}
 	}
 	g_cLayerGate.Open();
@@ -193,8 +189,27 @@ void SrvApplication::SetCursor( mouse_ptr_mode eMode, const IPoint & cHotSpot, c
 	}
 	else
 	{
-		g_pcDispDrv->SetCursorBitmap( MPTR_RGB32, IPoint( 0, 0 ), g_anMouseImg, POINTER_WIDTH, POINTER_HEIGHT );
+		ThemeCursors::ApplyDefault();
 	}
+}
+
+void SrvApplication::SetCursor( cursor_id eId )
+{
+	s_bBorderCursor = true;
+	ThemeCursors::Apply( eId );
+}
+
+void SrvApplication::ThemeCursorsChanged()
+{
+	ThemeCursors::Flush();
+
+	// The cursor stack and s_bBorderCursor are the layer gate's, as in
+	// WR_PUSH_CURSOR.  A border or application cursor is left alone: the
+	// border's comes from the theme again the next time it changes
+	g_cLayerGate.Close();
+	if( !s_bBorderCursor && s_cCursorStack.empty() )
+		ThemeCursors::ApplyDefault();
+	g_cLayerGate.Open();
 }
 
 void SrvApplication::RestoreCursor()
@@ -209,7 +224,7 @@ void SrvApplication::RestoreCursor()
 		}
 		else
 		{
-			g_pcDispDrv->SetCursorBitmap( MPTR_RGB32, IPoint( 0, 0 ), g_anMouseImg, POINTER_WIDTH, POINTER_HEIGHT );
+			ThemeCursors::ApplyDefault();
 		}
 		s_bBorderCursor = false;
 	}
@@ -1147,7 +1162,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 						}
 						else
 						{
-							g_pcDispDrv->SetCursorBitmap( MPTR_RGB32, IPoint( 0, 0 ), g_anMouseImg, POINTER_WIDTH, POINTER_HEIGHT );
+							ThemeCursors::ApplyDefault();
 						}
 					}
 					break;

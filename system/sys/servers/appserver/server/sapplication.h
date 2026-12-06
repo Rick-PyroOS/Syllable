@@ -20,6 +20,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include "cursors.h"
 #include <util/locker.h>
 
 #include <set>
@@ -65,6 +66,11 @@ public:
     static void RepaintAll();	// every window and its decoration (after a colour theme change)
     static void SetCursor( os::mouse_ptr_mode eMode, const os::IPoint& cHotSpot, const void* pImage, int nWidth, int nHeight );
     static void RestoreCursor();
+    /* A border cursor (wndborder.cpp): the theme's, else the built-in one */
+    static void SetCursor( cursor_id eId );
+    /* The theme changed: drop its rasterised cursors, and redraw the
+       default arrow if it's the one showing */
+    static void ThemeCursorsChanged();
     /* The newest showing WND_MODAL window of this app that blocks pcWindow
        (see SrvWindow::GetModalBlocker()), or NULL. Call with the layer gate held. */
     SrvWindow*	FindModalBlocker( const SrvWindow* pcWindow );
