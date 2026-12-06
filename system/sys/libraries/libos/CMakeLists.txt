@@ -66,6 +66,12 @@ target_include_directories(libos BEFORE PUBLIC ${SYLLABLE_OS_HEADERS})
 target_include_directories(libos PRIVATE ${SYLLABLE_SOURCE_DIR}/system/sys/include)
 # As libsyllable: the static ports' symbols stay inside libos
 target_link_options(libos PRIVATE -Wl,--exclude-libs,libsqlite3.a:libcjson.a:libcjson_utils.a:libxml2.a:libfzf.a)
+# libos's own calls and vtables bind to its own functions at link time, so the
+# loader doesn't look each one up by name in every process (R_386_32 and
+# JUMP_SLOT become R_386_RELATIVE).  Functions only: data, typeinfo and vtables
+# stay global.  Nothing on the image overrides a libos function; libsyllable
+# can't do the same yet (several programs carry their own os:: classes).
+target_link_options(libos PRIVATE -Wl,-Bsymbolic-functions)
 # catalogs/libsyllable.h for the sources; the catalogs themselves are the same
 # as libsyllable's, which installs them (NAME libsyllable: libos loads them)
 syllable_catalogs(libos NAME libsyllable DIR catalogs
