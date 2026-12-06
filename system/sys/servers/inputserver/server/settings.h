@@ -20,7 +20,16 @@ static const bool		 DEFAULT_MOUSE_SWAP_BUTTONS		= false;
 // A filter that is not in the list is not loaded, at start-up or when it is
 // copied into the folder. The list ends with NULL.
 static const char* const SETTINGS_ENABLED_FILTERS		= "enabled_filters";
-static const char* const DEFAULT_ENABLED_FILTERS[]		= { "voyeur", NULL };
+// None by default: Voyeur (the event viewer, a debugging aid) is turned on
+// from Preferences > InputAddons when it is wanted.
+static const char* const DEFAULT_ENABLED_FILTERS[]		= { NULL };
+
+// Devices and input methods are loaded unless they are in these lists (file
+// names in INPUTSERVER_DEVICES_DIR / INPUTSERVER_METHODS_DIR). Both are empty
+// by default. os::AddonManager (<servers/inputserver/addonmanager.h>) reads
+// and changes all three lists.
+static const char* const SETTINGS_DISABLED_DEVICES		= "disabled_devices";
+static const char* const SETTINGS_DISABLED_METHODS		= "disabled_methods";
 
 }
 
