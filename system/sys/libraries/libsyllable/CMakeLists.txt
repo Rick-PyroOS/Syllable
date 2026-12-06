@@ -57,4 +57,5 @@ syllable_catalogs(libsyllable NAME libsyllable DIR catalogs
   LANGS da de es fr hu nl pl pt-br ru sv
   INSTALL system/resources/catalogs)
 
+add_subdirectory(gallery)  # WidgetGallery-libsyllable, built on libsyllable
 add_subdirectory(tests)    # LibsyllableTests: os::JSON, os::XML, os::Map, os::HashMap, os::Stack, os::Queue, os::RingBuffer, os::Deque, os::PriorityQueue, os::Set, os::HashSet, os::LRUCache, the Concurrent queues and os::FuzzyString (Google Test)
