@@ -5,12 +5,12 @@
 ViewsLayoutView::ViewsLayoutView(const os::Rect& cFrame) : BaseView(cFrame){
 
 	//TableView
-	m_pcTableViewV1 = new os::TableView( os::Rect(), "", "",(int)GetBounds().Width(),  (int)GetBounds().Height() );
+	m_pcTableViewV1 = new os::TableView( os::Rect(), "", "", 2, 1 );	// 2 columns, 1 row: it holds two buttons (it was the window size in cells: hundreds of thousands)
 	m_pcTableViewV1->SetCellBorders( 2, 2, 2, 2 );
 
 
-	m_pcTableViewV1->SetChild(new os::Button(os::Rect(),"button","Button 1",new os::Message()),1,1);
-	m_pcTableViewV1->SetChild(new os::Button(os::Rect(),"button","Button 2",new os::Message()),2,1);
+	m_pcTableViewV1->SetChild(new os::Button(os::Rect(),"button","Button 1",new os::Message()),0,0);
+	m_pcTableViewV1->SetChild(new os::Button(os::Rect(),"button","Button 2",new os::Message()),1,0);
 
 	m_pcTableViewV2 = new os::TableViewV2( GetBounds(), "", 4, 6, false, os::CF_FOLLOW_ALL );
 	m_pcTableViewV2->SetRowSpacings( 3 );
