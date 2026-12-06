@@ -64,6 +64,7 @@
 # gdb through gdbserver shows their source.  ./sb image mirrors the stage to
 # out/sysroot for the Mac's gdb.
 option(SYLLABLE_DEBUG_INFO "Userland built with debug info and not stripped" OFF)
+option(SYLLABLE_FRAME_POINTERS "Userland keeps frame pointers (-fno-omit-frame-pointer), for the sampling profiler's call chains" ON)
 
 # SYLLABLE_PROFILE (sb profile picks them; or sb configure
 # -DSYLLABLE_PROFILE="appserver;aterm"): the userland programs named (CMake
@@ -132,6 +133,13 @@ macro(_syllable_common name)
   # -fno-strict-aliasing: much of the old code type-puns through casts.
   if(_syllable_userland AND NOT "${A_OPTIONS}" MATCHES "(^|;)-O")
     target_compile_options(${name} PRIVATE -O2 -fno-strict-aliasing)
+  endif()
+  # Frame pointers (SYLLABLE_FRAME_POINTERS, on by default): GCC 9.5's -O2
+  # on i386 uses %ebp as a spare register, and the sampling profiler (sb
+  # profile samples) follows the %ebp chain for call graphs, so without them
+  # a function's callers are lost.  Costs one register: see docs/profiling.md.
+  if(_syllable_userland AND SYLLABLE_FRAME_POINTERS)
+    target_compile_options(${name} PRIVATE -fno-omit-frame-pointer)
   endif()
   target_compile_options(${name} PRIVATE ${A_OPTIONS})
   target_link_libraries(${name} PRIVATE ${A_LIBS})
