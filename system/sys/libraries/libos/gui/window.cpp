@@ -32,6 +32,7 @@
 #include <gui/window.h>
 #include <gui/bitmap.h>
 #include <gui/menu.h>
+#include <gui/textfield.h>
 #include <gui/exceptions.h>
 #include <macros.h>
 #include <gui/desktop.h>
@@ -40,6 +41,14 @@
 
 
 using namespace os;
+
+// Enter goes to the default button, except in a multi-line text field, where
+// it starts a new paragraph (Ctrl+Enter commits there)
+static bool focus_takes_enter( View* pcFocus )
+{
+	TextField* pcField = dynamic_cast<TextField*>( pcFocus );
+	return pcField != NULL && pcField->IsMultiLine();
+}
 
 static bool same_color( const Color32_s& a, const Color32_s& b )
 {
@@ -1677,7 +1686,8 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 				
 				if( pcFocusChild != NULL )
 				{
-					if( m->m_pcDefaultButton != NULL && pzString[0] == VK_ENTER && pzString[1] == '\0' )
+					if( m->m_pcDefaultButton != NULL && pzString[0] == VK_ENTER && pzString[1] == '\0' &&
+					    !focus_takes_enter( pcFocusChild ) )
 					{
 						m->m_pcDefaultButton->_DeliverKeyDown( pzString, pzRawString, nQualifier );
 						break;
@@ -1750,7 +1760,8 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 						dbprintf( "Error: Window::DispatchMessage() could not find '_raw_string' member in M_KEY_UP message\n" );
 						break;
 					}
-					if( m->m_pcDefaultButton != NULL && pzString[0] == VK_ENTER && pzString[1] == '\0' )
+					if( m->m_pcDefaultButton != NULL && pzString[0] == VK_ENTER && pzString[1] == '\0' &&
+					    !focus_takes_enter( pcFocusChild ) )
 					{
 						m->m_pcDefaultButton->_DeliverKeyUp( pzString, pzRawString, nQualifier );
 					}

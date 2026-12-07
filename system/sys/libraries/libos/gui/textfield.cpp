@@ -16,6 +16,7 @@
 #include <gui/textfield.h>
 #include <gui/bitmap.h>
 #include <gui/menu.h>
+#include <gui/scrollbar.h>
 #include <gui/window.h>
 #include <util/clipboard.h>
 #include <util/looper.h>
@@ -51,7 +52,8 @@ enum
 	M_TF_COPY,
 	M_TF_PASTE,
 	M_TF_DELETE,
-	M_TF_SELECT_ALL
+	M_TF_SELECT_ALL,
+	M_TF_SCROLLED
 };
 
 // Where the mouse is
@@ -104,13 +106,13 @@ public:
 	{
 		uint64 nGen;
 		TextPos cAnchor, cCaret;
-		double vX;
+		double vX, vY;
 		uint32 nState;
 		bool bPlaceholder;
 		uint32 anColours[4];	// text, background, selection back and text: a theme switch redraws
 		bool operator==( const Key& k ) const
 		{
-			return nGen == k.nGen && cAnchor == k.cAnchor && cCaret == k.cCaret && vX == k.vX &&
+			return nGen == k.nGen && cAnchor == k.cAnchor && cCaret == k.cCaret && vX == k.vX && vY == k.vY &&
 			       nState == k.nState && bPlaceholder == k.bPlaceholder &&
 			       memcmp( anColours, k.anColours, sizeof( anColours ) ) == 0;
 		}
@@ -118,6 +120,12 @@ public:
 	bool bDrawnValid;
 
 	double vScrollX;
+	double vScrollY;	// multi-line
+	bool bMultiLine, bWrap, bTabInserts;
+	int nPrefLines;
+	ScrollBar* pcScrollBar;	// multi-line; a child, made on first use
+	bool bScrollBarShown;	// counts in the geometry
+	bool bBarVisible;	// pcScrollBar->Show()n
 	int nAlign;
 	bool bReadOnly, bPassword, bFrameless, bSelectAllOnFocus, bClearButton;
 	int nPrefChars, nMaxLength;
@@ -164,6 +172,14 @@ public:
 		nBufWidth = nBufHeight = 0;
 		bDrawnValid = false;
 		vScrollX = 0.0;
+		vScrollY = 0.0;
+		bMultiLine = false;
+		bWrap = true;
+		bTabInserts = false;
+		nPrefLines = 5;
+		pcScrollBar = NULL;
+		bScrollBarShown = false;
+		bBarVisible = false;
 		nAlign = graphics::TEXTLAYOUT_ALIGN_LEFT;
 		bReadOnly = bPassword = bFrameless = bSelectAllOnFocus = bClearButton = false;
 		nPrefChars = 20;
@@ -211,6 +227,30 @@ public:
 	}
 
 	HandlerId NextId() { return nNextId++; }
+
+	// Byte offsets in GetText() (one '\n' between paragraphs) and positions
+	int PosToOffset( const TextPos& cPos ) const
+	{
+		int n = 0;
+		for( int i = 0; i < cPos.nParagraph && i < cEngine.GetParagraphCount(); ++i )
+			n += cEngine.GetParagraph( i ).size() + 1;
+		return n + cPos.nOffset;
+	}
+
+	TextPos OffsetToPos( int nOffset ) const
+	{
+		int nCount = cEngine.GetParagraphCount();
+		if( nOffset < 0 )
+			nOffset = 0;
+		for( int i = 0; i < nCount; ++i )
+		{
+			int nLen = cEngine.GetParagraph( i ).size();
+			if( nOffset <= nLen || i == nCount - 1 )
+				return cEngine.ClampPos( TextPos( i, std::min( nOffset, nLen ) ) );
+			nOffset -= nLen + 1;
+		}
+		return TextPos( 0, 0 );
+	}
 
 	int CharCount() const
 	{
@@ -264,6 +304,15 @@ void TextField::_GetGeometry( Geometry* psGeo ) const
 	psGeo->cContent = pcLook->GetTextFieldContentRect( const_cast<TextField*>( this ), cBounds, GetLookState() );
 	Rect r = psGeo->cContent;
 	float vGlyphTop = floor( r.top + ( r.Height() + 1.0f - GLYPH_SIZE ) / 2.0f );
+	if( m->bMultiLine )
+	{
+		// The icons sit on the first line; the scroll bar takes the right edge
+		m->cEngine.GetLayout( 0 );
+		double vFirst = m->cEngine.GetCaretRect( TextPos( 0, 0 ) ).h;
+		vGlyphTop = floor( r.top + std::max( 0.0, ( vFirst - GLYPH_SIZE ) / 2.0 ) );
+		if( m->bScrollBarShown )
+			r.right -= ControlLook::Get()->GetScrollBarSize( const_cast<TextField*>( this ) ) + 2.0f;
+	}
 	Rect cInvalid( 0, 0, -1, -1 );
 	psGeo->cLeading = psGeo->cTrailing = psGeo->cClear = psGeo->cExtra = cInvalid;
 
@@ -290,6 +339,13 @@ void TextField::_GetGeometry( Geometry* psGeo ) const
 	psGeo->cText = r;
 
 	m->cEngine.GetLayout( 0 );
+	if( m->bMultiLine )
+	{
+		psGeo->vLineHeight = m->cEngine.GetCaretRect( TextPos( 0, 0 ) ).h;
+		psGeo->vTextX = r.left - m->vScrollX;
+		psGeo->vTextY = r.top - m->vScrollY;
+		return;
+	}
 	psGeo->vLineHeight = m->cEngine.GetParagraphHeight( 0 );
 	double vWidth = m->cEngine.GetMaxLineWidth();
 	double vAvail = r.Width() + 1.0;
@@ -307,14 +363,21 @@ void TextField::_GetGeometry( Geometry* psGeo ) const
 
 // --- Text ------------------------------------------------------------------
 
-/** Replace the text.  It is not an undo step: undo is cleared.
+/** Replace the text.  It is not an undo step: undo is cleared.  The caret
+ * goes to the end of a single-line field and the start of a multi-line one.
  * \param bNotify Run the changed handlers and send the changed message.
  *****************************************************************************/
 void TextField::SetText( const String& cText, bool bNotify )
 {
 	m->cEngine.SetText( cText.c_str() );
 	m->cEngine.ClearUndo();
+	// A multi-line field shows new text from its top: the caret goes to the
+	// start (the engine leaves it at the end, and _Update() scrolls to it)
+	if( m->bMultiLine )
+		m->cEngine.SetCaret( TextPos() );
 	m->vScrollX = 0.0;
+	m->vScrollY = 0.0;
+	_Relayout();
 	if( !bNotify )
 		m->nLastGen = m->cEngine.GetGeneration();
 	_Update();
@@ -376,6 +439,7 @@ void TextField::SetFontDescription( const String& cDescription )
 	if( psFont != NULL )
 		pango_font_description_free( psFont );
 	m->bDrawnValid = false;
+	_Relayout();
 	_Update();
 }
 
@@ -430,11 +494,107 @@ void TextField::SetPreferredWidthInChars( int nChars )
 	m->nPrefChars = nChars;
 }
 
+// --- Multi-line ----------------------------------------------------------------
+
+void TextField::SetMultiLine( bool bMultiLine )
+{
+	if( bMultiLine == m->bMultiLine )
+		return;
+	m->bMultiLine = bMultiLine;
+	m->cEngine.SetSingleLine( !bMultiLine );
+	m->vScrollX = m->vScrollY = 0.0;
+	if( bMultiLine )
+	{
+		if( m->pcScrollBar == NULL )
+		{
+			m->pcScrollBar = new ScrollBar( Rect( 0, 0, 15, 15 ), "scroll", new Message( M_TF_SCROLLED ), 0, 0, VERTICAL,
+							CF_FOLLOW_RIGHT | CF_FOLLOW_TOP | CF_FOLLOW_BOTTOM );
+			m->pcScrollBar->Hide();
+			AddChild( m->pcScrollBar );
+			if( GetWindow() != NULL )
+				m->pcScrollBar->SetTarget( this );
+		}
+		m->cEngine.SetWidth( -1 );	// _Relayout() sets the wrap width
+		_Relayout();
+	}
+	else
+	{
+		m->cEngine.SetWidth( -1 );
+		m->cEngine.SetViewport( 0, 0 );
+		if( m->pcScrollBar != NULL && m->bBarVisible )
+			m->pcScrollBar->Hide();
+		m->bScrollBarShown = m->bBarVisible = false;
+	}
+	m->bDrawnValid = false;
+	_Update();
+}
+
+bool TextField::IsMultiLine() const
+{
+	return m->bMultiLine;
+}
+
+void TextField::SetWordWrap( bool bWrap )
+{
+	if( bWrap == m->bWrap )
+		return;
+	m->bWrap = bWrap;
+	if( !bWrap )
+		m->cEngine.SetWidth( -1 );
+	m->vScrollX = 0.0;
+	m->bDrawnValid = false;
+	_Relayout();
+	_EnsureCaretVisible();
+	Invalidate();
+}
+
+bool TextField::IsWordWrap() const
+{
+	return m->bWrap;
+}
+
+void TextField::SetTabInserts( bool bInserts )
+{
+	m->bTabInserts = bInserts;
+}
+
+bool TextField::GetTabInserts() const
+{
+	return m->bTabInserts;
+}
+
+void TextField::SetPreferredHeightInLines( int nLines )
+{
+	m->nPrefLines = nLines;
+}
+
+int TextField::GetLineCount() const
+{
+	return m->cEngine.GetParagraphCount();
+}
+
+void TextField::SetScrollOffset( float vOffset )
+{
+	if( m->bMultiLine )
+		_SetScrollY( vOffset );
+}
+
+float TextField::GetScrollOffset() const
+{
+	return m->vScrollY;
+}
+
+void TextField::ScrollToCaret()
+{
+	_EnsureCaretVisible();
+	Invalidate();
+}
+
 // --- Selection and editing -----------------------------------------------
 
 void TextField::Select( int nStart, int nEnd )
 {
-	m->cEngine.Select( TextRange( TextPos( 0, nStart ), TextPos( 0, nEnd ) ) );
+	m->cEngine.Select( TextRange( m->OffsetToPos( nStart ), m->OffsetToPos( nEnd ) ) );
 	_Update();
 }
 
@@ -448,9 +608,9 @@ void TextField::GetSelection( int* pnStart, int* pnEnd ) const
 {
 	TextRange r = m->cEngine.GetSelection();
 	if( pnStart != NULL )
-		*pnStart = r.cStart.nOffset;
+		*pnStart = m->PosToOffset( r.cStart );
 	if( pnEnd != NULL )
-		*pnEnd = r.cEnd.nOffset;
+		*pnEnd = m->PosToOffset( r.cEnd );
 }
 
 String TextField::GetSelectedText() const
@@ -460,13 +620,13 @@ String TextField::GetSelectedText() const
 
 void TextField::SetCaretPos( int nOffset )
 {
-	m->cEngine.SetCaret( TextPos( 0, nOffset ) );
+	m->cEngine.SetCaret( m->OffsetToPos( nOffset ) );
 	_Update();
 }
 
 int TextField::GetCaretPos() const
 {
-	return m->cEngine.GetCaret().nOffset;
+	return m->PosToOffset( m->cEngine.GetCaret() );
 }
 
 /** Insert as if typed: through the input filter and the maximum length */
@@ -475,9 +635,30 @@ void TextField::Insert( const String& cText )
 	if( m->bReadOnly )
 		return;
 	std::string c = cText.c_str();
-	for( size_t i = 0; i < c.size(); ++i )
-		if( c[i] == '\n' || c[i] == '\r' )
-			c[i] = ' ';
+	if( m->bMultiLine )
+	{
+		// \r\n and \r become \n
+		std::string n;
+		n.reserve( c.size() );
+		for( size_t i = 0; i < c.size(); ++i )
+		{
+			if( c[i] == '\r' )
+			{
+				n += '\n';
+				if( i + 1 < c.size() && c[i + 1] == '\n' )
+					++i;
+			}
+			else
+				n += c[i];
+		}
+		c.swap( n );
+	}
+	else
+	{
+		for( size_t i = 0; i < c.size(); ++i )
+			if( c[i] == '\n' || c[i] == '\r' )
+				c[i] = ' ';
+	}
 	if( m->fnFilter )
 		c = m->fnFilter( String( c ) ).c_str();
 	if( m->nMaxLength > 0 )
@@ -732,6 +913,9 @@ void TextField::AttachedToWindow()
 {
 	Control::AttachedToWindow();
 	m->bWindowActive = GetWindow() != NULL ? GetWindow()->IsActive() : true;
+	if( m->pcScrollBar != NULL )
+		m->pcScrollBar->SetTarget( this );
+	_Relayout();
 }
 
 void TextField::DetachedFromWindow()
@@ -769,6 +953,13 @@ Point TextField::GetPreferredSize( bool bLargest ) const
 	m->cEngine.GetLayout( 0 );
 	float vLine = ceil( m->cEngine.GetParagraphHeight( 0 ) );
 	float vHeight = std::max( vLine, GLYPH_SIZE ) + cInsets.top + cInsets.bottom + 6.0f;
+	if( m->bMultiLine )
+	{
+		float vLineH = ceil( m->cEngine.GetCaretRect( TextPos( 0, 0 ) ).h );
+		vHeight = std::max( 1, m->nPrefLines ) * vLineH + cInsets.top + cInsets.bottom + 6.0f;
+		if( bLargest )
+			return Point( COORD_MAX, COORD_MAX );
+	}
 	if( bLargest )
 		return Point( COORD_MAX, vHeight );
 	float vChar = vLine * 0.5f;
@@ -778,6 +969,8 @@ Point TextField::GetPreferredSize( bool bLargest ) const
 	if( m->aeIcon[1] != ICON_NONE || m->bClearButton )
 		vWidth += GLYPH_SIZE + GLYPH_GAP;
 	vWidth += GetExtraTrailingWidth();
+	if( m->bMultiLine )
+		vWidth += pcLook->GetScrollBarSize( const_cast<TextField*>( this ) ) + 2.0f;
 	return Point( ceil( vWidth ), vHeight );
 }
 
@@ -843,6 +1036,7 @@ void TextField::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 		sKey.cAnchor = m->cEngine.GetAnchor();
 		sKey.cCaret = m->cEngine.GetCaret();
 		sKey.vX = sGeo.vTextX - sGeo.cText.left;
+		sKey.vY = sGeo.vTextY - sGeo.cText.top;
 		sKey.nState = nState & ( ControlLook::STATE_DISABLED | ControlLook::STATE_FOCUSED | ControlLook::STATE_INACTIVE_WINDOW );
 		sKey.bPlaceholder = bPlaceholder;
 		graphics::Colour cText( graphics::Colour::COL_TEXT );
@@ -874,8 +1068,17 @@ void TextField::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 				sStyle.sSelectionBackground = to_text_colour( cSelBack );
 				sStyle.sSelectionText = to_text_colour( cSelText );
 				sStyle.bDrawSelection = ( nState & ControlLook::STATE_FOCUSED ) != 0;
-				m->cEngine.SetViewport( 0, sGeo.vLineHeight );
-				m->cEngine.Draw( cr, sKey.vX, vY, 0, sGeo.vLineHeight, sStyle );
+				if( m->bMultiLine )
+				{
+					double vTop = -vY, vHeight = sGeo.cText.Height() + 1.0;
+					m->cEngine.SetViewport( vTop, vHeight );
+					m->cEngine.Draw( cr, sKey.vX, vY, vTop, vTop + vHeight + 1.0, sStyle );
+				}
+				else
+				{
+					m->cEngine.SetViewport( 0, sGeo.vLineHeight );
+					m->cEngine.Draw( cr, sKey.vX, vY, 0, sGeo.vLineHeight, sStyle );
+				}
 			}
 			cairo_destroy( cr );
 			cairo_surface_flush( m->psSurface );
@@ -894,7 +1097,9 @@ void TextField::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 	{
 		TextRect r = m->cEngine.GetCaretRect( m->cEngine.GetCaret() );
 		float x = floor( sGeo.vTextX + r.x );
-		if( x >= sGeo.cText.left - 1 && x <= sGeo.cText.right + 1 )
+		float y = sGeo.vTextY + r.y;
+		bool bVisible = !m->bMultiLine || ( y >= sGeo.cText.top - 1 && y + r.h - 1 <= sGeo.cText.bottom + 1 );
+		if( bVisible && x >= sGeo.cText.left - 1 && x <= sGeo.cText.right + 1 )
 		{
 			Rect cCaret( x, sGeo.vTextY + r.y, x, sGeo.vTextY + r.y + r.h - 1 );
 			pcLook->DrawCaret( cGraphics, this, cCaret, nState );
@@ -905,7 +1110,13 @@ void TextField::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 void TextField::FrameSized( const Point& cDelta )
 {
 	Control::FrameSized( cDelta );
-	_EnsureCaretVisible();
+	if( m->bMultiLine )
+	{
+		_Relayout();
+		_SetScrollY( m->vScrollY );	// clamp
+	}
+	else
+		_EnsureCaretVisible();
 	Invalidate();
 	Flush();
 }
@@ -919,7 +1130,23 @@ void TextField::_EnsureCaretVisible()
 	_GetGeometry( &sGeo );
 	double vAvail = sGeo.cText.Width() + 1.0 - ControlLook::Get()->GetCaretWidth( this );
 	double vWidth = m->cEngine.GetMaxLineWidth();
-	double vCaret = m->cEngine.GetCaretRect( m->cEngine.GetCaret() ).x;
+	TextRect sCaret = m->cEngine.GetCaretRect( m->cEngine.GetCaret() );
+	double vCaret = sCaret.x;
+	if( m->bMultiLine )
+	{
+		double vHeight = sGeo.cText.Height() + 1.0;
+		double vY = m->vScrollY;
+		if( sCaret.y + sCaret.h > vY + vHeight )
+			vY = sCaret.y + sCaret.h - vHeight;
+		if( sCaret.y < vY )
+			vY = sCaret.y;
+		_SetScrollY( vY );
+		if( m->bWrap )
+		{
+			m->vScrollX = 0.0;
+			return;
+		}
+	}
 	double vScroll = m->vScrollX;
 
 	if( vWidth <= vAvail )
@@ -950,6 +1177,8 @@ void TextField::_Update()
 	m->nLastGen = m->cEngine.GetGeneration();
 	m->cLastSelection = cSel;
 	_RestartBlink();
+	if( bChanged )
+		_Relayout();
 	_EnsureCaretVisible();
 	Invalidate();
 	Flush();
@@ -972,6 +1201,75 @@ void TextField::_Update()
 	}
 	if( bSelection && *pbAlive )
 		m->cSelection();
+}
+
+// Multi-line: the wrap width, the scroll bar and the viewport
+void TextField::_Relayout()
+{
+	if( !m->bMultiLine )
+		return;
+	ControlLook* pcLook = ControlLook::Get();
+	Geometry sGeo;
+	double vTotal = 0.0, vAvail = 0.0;
+	// Twice at most: showing the scroll bar narrows the text, which may
+	// wrap it into more lines (or hiding it, fewer)
+	for( int nPass = 0; nPass < 3; ++nPass )
+	{
+		_GetGeometry( &sGeo );
+		if( m->bWrap )
+		{
+			double vWidth = std::max( 1.0, sGeo.cText.Width() + 1.0 - pcLook->GetCaretWidth( this ) );
+			if( vWidth != m->cEngine.GetWidth() )
+			{
+				m->cEngine.SetWidth( vWidth );
+				m->bDrawnValid = false;
+			}
+		}
+		vTotal = m->cEngine.GetHeight();
+		vAvail = sGeo.cText.Height() + 1.0;
+		bool bShow = vTotal > vAvail + 0.5;
+		if( bShow == m->bScrollBarShown || nPass == 2 )
+			break;
+		m->bScrollBarShown = bShow;
+		m->bDrawnValid = false;
+	}
+	if( m->pcScrollBar == NULL )
+		return;
+	if( m->bScrollBarShown )
+	{
+		Rect cContent = pcLook->GetTextFieldContentRect( this, GetBounds(), GetLookState() );
+		float vBar = pcLook->GetScrollBarSize( this );
+		m->pcScrollBar->SetFrame( Rect( cContent.right - vBar + 1, cContent.top, cContent.right, cContent.bottom ) );
+		m->pcScrollBar->SetMinMax( 0, vTotal - vAvail );
+		m->pcScrollBar->SetProportion( vAvail / vTotal );
+		m->pcScrollBar->SetSteps( sGeo.vLineHeight, std::max( vAvail - sGeo.vLineHeight, 1.0 ) );
+		m->pcScrollBar->SetValue( m->vScrollY, false );
+		if( !m->bBarVisible )
+			m->pcScrollBar->Show();
+		m->bBarVisible = true;
+	}
+	else if( m->bBarVisible )
+	{
+		m->pcScrollBar->Hide();
+		m->bBarVisible = false;
+	}
+	m->cEngine.SetViewport( m->vScrollY, vAvail );
+}
+
+void TextField::_SetScrollY( double vScroll )
+{
+	Geometry sGeo;
+	_GetGeometry( &sGeo );
+	double vAvail = sGeo.cText.Height() + 1.0;
+	double vMax = std::max( 0.0, m->cEngine.GetHeight() - vAvail );
+	vScroll = floor( std::max( 0.0, std::min( vScroll, vMax ) ) );
+	if( vScroll == m->vScrollY )
+		return;
+	m->vScrollY = vScroll;
+	m->cEngine.SetViewport( vScroll, vAvail );
+	if( m->pcScrollBar != NULL && m->bScrollBarShown )
+		m->pcScrollBar->SetValue( vScroll, false );
+	Invalidate();	Flush();
 }
 
 void TextField::_RestartBlink()
@@ -1160,7 +1458,7 @@ void TextField::MouseDown( const Point& cPosition, uint32 nButton )
 		if( ePart == PART_TEXT )
 		{
 			// Keep a selection the click is in; otherwise move the caret there
-			TextPos p = m->cEngine.HitTest( cPosition.x - sGeo.vTextX, sGeo.vLineHeight / 2 );
+			TextPos p = m->cEngine.HitTest( cPosition.x - sGeo.vTextX, m->bMultiLine ? cPosition.y - sGeo.vTextY : sGeo.vLineHeight / 2 );
 			TextRange r = m->cEngine.GetSelection();
 			if( !( m->cEngine.HasSelection() && p >= r.cStart && p <= r.cEnd ) )
 				m->cEngine.SetCaret( p );
@@ -1188,9 +1486,11 @@ void TextField::MouseDown( const Point& cPosition, uint32 nButton )
 		default:
 			break;
 	}
-	TextPos p = m->cEngine.HitTest( cPosition.x - sGeo.vTextX, sGeo.vLineHeight / 2 );
+	TextPos p = m->cEngine.HitTest( cPosition.x - sGeo.vTextX, m->bMultiLine ? cPosition.y - sGeo.vTextY : sGeo.vLineHeight / 2 );
 	if( nClicks == 2 )
 		m->cEngine.Select( m->cEngine.WordAt( p ) );
+	else if( nClicks >= 3 && m->bMultiLine )
+		m->cEngine.Select( m->cEngine.ParagraphAt( p ) );
 	else if( nClicks >= 3 )
 		m->cEngine.SelectAll();
 	else
@@ -1243,7 +1543,7 @@ void TextField::MouseMove( const Point& cPosition, int nCode, uint32 nButtons, M
 	}
 	if( m->bSelecting && ( nButtons & 1 ) )
 	{
-		TextPos p = m->cEngine.HitTest( cPosition.x - sGeo.vTextX, sGeo.vLineHeight / 2 );
+		TextPos p = m->cEngine.HitTest( cPosition.x - sGeo.vTextX, m->bMultiLine ? cPosition.y - sGeo.vTextY : sGeo.vLineHeight / 2 );
 		if( p != m->cEngine.GetCaret() )
 		{
 			m->cEngine.SetCaret( p, true );
@@ -1293,7 +1593,8 @@ void TextField::KeyDown( const char* pzString, const char* pzRawString, uint32 n
 				return;
 			case VK_HOME:
 			case VK_END:
-				m->cEngine.MoveCaret( TextEngine::MOVE_DOCUMENT_END, pzString[0] == VK_HOME ? -1 : 1, bShift );
+				m->cEngine.MoveCaret( m->bMultiLine && !bCtrl ? TextEngine::MOVE_LINE_END : TextEngine::MOVE_DOCUMENT_END,
+						      pzString[0] == VK_HOME ? -1 : 1, bShift );
 				_Update();
 				return;
 			case VK_BACKSPACE:
@@ -1319,16 +1620,43 @@ void TextField::KeyDown( const char* pzString, const char* pzRawString, uint32 n
 					Paste();
 				return;
 			case VK_ENTER:
+				if( m->bMultiLine && !bCtrl )
+				{
+					if( bEditable )
+					{
+						m->cEngine.BreakUndoCoalescing();
+						Insert( "\n" );
+					}
+					return;
+				}
 				Commit();
 				return;
 			case VK_ESCAPE:
 				Cancel();
 				return;
-			case VK_TAB:
 			case VK_UP_ARROW:
 			case VK_DOWN_ARROW:
 			case VK_PAGE_UP:
 			case VK_PAGE_DOWN:
+				if( m->bMultiLine )
+				{
+					bool bUp = pzString[0] == VK_UP_ARROW || pzString[0] == VK_PAGE_UP;
+					bool bPage = pzString[0] == VK_PAGE_UP || pzString[0] == VK_PAGE_DOWN;
+					m->cEngine.MoveCaret( bPage ? TextEngine::MOVE_PAGE : TextEngine::MOVE_LINE, bUp ? -1 : 1, bShift );
+					_Update();
+					return;
+				}
+				Control::KeyDown( pzString, pzRawString, nQualifiers );
+				return;
+			case VK_TAB:
+				if( m->bMultiLine && m->bTabInserts && !bCtrl && !bShift )
+				{
+					if( bEditable )
+						Insert( "\t" );
+					return;
+				}
+				Control::KeyDown( pzString, pzRawString, nQualifiers );
+				return;
 			case VK_FUNCTION_KEY:
 				Control::KeyDown( pzString, pzRawString, nQualifiers );
 				return;
@@ -1347,14 +1675,36 @@ void TextField::KeyDown( const char* pzString, const char* pzRawString, uint32 n
 	Control::KeyDown( pzString, pzRawString, nQualifiers );
 }
 
+void TextField::WheelMoved( const Point& cDelta )
+{
+	if( m->bMultiLine && m->bScrollBarShown && cDelta.y != 0.0f )
+	{
+		Geometry sGeo;
+		_GetGeometry( &sGeo );
+		_SetScrollY( m->vScrollY + cDelta.y * 3.0 * sGeo.vLineHeight );
+		return;
+	}
+	Control::WheelMoved( cDelta );
+}
+
 void TextField::Activated( bool bIsActive )
 {
 	if( bIsActive )
 	{
-		if( m->bSelectAllOnFocus )
-			m->cEngine.SelectAll();
 		_RestartBlink();
-		_Update();
+		if( m->bSelectAllOnFocus )
+		{
+			m->cEngine.SelectAll();
+			_Update();
+		}
+		else
+		{
+			// Not _Update(): it scrolls to the caret, and the focus comes
+			// back here after a click on the scroll bar
+			m->bDrawnValid = false;
+			Invalidate();
+			Flush();
+		}
 	}
 	else
 	{
@@ -1363,7 +1713,12 @@ void TextField::Activated( bool bIsActive )
 		m->bDrawnValid = false;
 		Invalidate();
 		Flush();
-		if( m->bEdited )
+		// The scroll bar takes the focus while it is clicked, then gives it
+		// back: that is no commit
+		Window* pcWindow = GetWindow();
+		bool bToScrollBar = m->pcScrollBar != NULL && pcWindow != NULL &&
+				    pcWindow->GetFocusChild() == m->pcScrollBar;
+		if( m->bEdited && !bToScrollBar )
 			Commit();
 	}
 	Control::Activated( bIsActive );
@@ -1399,10 +1754,35 @@ void TextField::HandleMessage( Message* pcMessage )
 			}
 			break;
 		case M_TF_SELECT_ALL: SelectAll(); break;
+		case M_TF_SCROLLED:
+			if( m->pcScrollBar != NULL )
+				_SetScrollY( m->pcScrollBar->GetValue().AsFloat() );
+			break;
 		default:
 			Control::HandleMessage( pcMessage );
 			break;
 	}
+}
+
+// ===========================================================================
+// TextArea
+
+/** Make a multi-line field with word wrap.
+ * \param pcMessage Sent on commit (Ctrl+Enter, or losing the focus after an edit).
+ *****************************************************************************/
+TextArea::TextArea( const Rect& cFrame, const String& cName, const String& cText, Message* pcMessage,
+		    uint32 nResizeMask, uint32 nFlags )
+	: TextField( cFrame, cName, cText, pcMessage, nResizeMask, nFlags )
+{
+	SetMultiLine( true );
+	SetPreferredWidthInChars( 40 );
+	// SetMultiLine() made the text one paragraph per line: set it again so
+	// newlines in cText aren't spaces
+	SetText( cText );
+}
+
+TextArea::~TextArea()
+{
 }
 
 // ===========================================================================

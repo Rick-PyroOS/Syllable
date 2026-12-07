@@ -25,10 +25,12 @@ namespace os
 
 class Menu;
 
-/** \brief A single-line text field.
+/** \brief A text field, single-line or multi-line.
  * \ingroup gui
  * \par Description:
- *	The single-line editor that replaces TextView for fields.  Text is
+ *	The editor that replaces TextView.  It is single-line by default;
+ *	SetMultiLine() (or TextArea) makes it a multi-line editor with word
+ *	wrap and a vertical scroll bar.  Text is
  *	laid out and drawn in the application by graphics::TextEngine
  *	(Pango), into a 32-bit buffer, and ControlLook draws the frame, the
  *	caret, the selection colours and the glyphs.
@@ -119,9 +121,37 @@ public:
 	/** The width GetPreferredSize() asks for, in average characters */
 	void SetPreferredWidthInChars( int nChars );
 
+	// --- Multi-line -------------------------------------------------------
+
+	/** Several paragraphs.  Enter starts a new one and Ctrl+Enter commits;
+	 *  Up, Down, Page Up and Page Down move by lines, Home and End go to
+	 *  the start and end of the displayed line (with Ctrl, of the text);
+	 *  a scroll bar shows when the text is taller than the field.  The
+	 *  icons sit on the first line.  Alignment is left only. */
+	void SetMultiLine( bool bMultiLine );
+	bool IsMultiLine() const;
+	/** Wrap long lines at the field's width (multi-line; on by default).
+	 *  Off: the field scrolls sideways to keep the caret in view. */
+	void SetWordWrap( bool bWrap );
+	bool IsWordWrap() const;
+	/** Tab inserts a tab instead of moving the focus (multi-line; off by
+	 *  default).  Ctrl+Tab still moves the focus. */
+	void SetTabInserts( bool bInserts );
+	bool GetTabInserts() const;
+	/** The height GetPreferredSize() asks for, in lines (multi-line) */
+	void SetPreferredHeightInLines( int nLines );
+	/** Paragraphs ('\n'-separated); 1 for a single-line field */
+	int GetLineCount() const;
+	/** The vertical scroll position in pixels (multi-line) */
+	void SetScrollOffset( float vOffset );
+	float GetScrollOffset() const;
+	/** Scroll the caret into view */
+	void ScrollToCaret();
+
 	// --- Selection and editing --------------------------------------------
 
-	/** Byte offsets into GetText() */
+	/** Byte offsets into GetText(); in a multi-line field each paragraph
+	 *  break counts as one byte ('\n') */
 	void Select( int nStart, int nEnd );
 	void SelectAll();
 	void GetSelection( int* pnStart, int* pnEnd ) const;
@@ -193,6 +223,7 @@ public:
 	virtual void MouseUp( const Point& cPosition, uint32 nButton, Message* pcData );
 	virtual void MouseMove( const Point& cPosition, int nCode, uint32 nButtons, Message* pcData );
 	virtual void KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+	virtual void WheelMoved( const Point& cDelta );
 	virtual void Activated( bool bIsActive );
 	virtual void WindowActivated( bool bIsActive );
 	virtual void HandleMessage( Message* pcMessage );
@@ -221,6 +252,8 @@ private:
 	static int _HitPart( const Geometry& sGeo, const Point& cPos );
 	void _Update();
 	void _EnsureCaretVisible();
+	void _Relayout();
+	void _SetScrollY( double vScroll );
 	void _RestartBlink();
 	void _StopBlink();
 	void _InvalidateCaret();
@@ -229,6 +262,26 @@ private:
 
 	class Private;
 	Private* m;
+	uint32 __reserved[4];
+};
+
+/** \brief A multi-line TextField.
+ * \ingroup gui
+ * \par Description:
+ *	A TextField with SetMultiLine( true ) and word wrap: Enter starts a
+ *	new paragraph, Ctrl+Enter (or losing the focus after an edit)
+ *	commits, and a scroll bar shows when the text is taller than the
+ *	field.  Everything else, from undo to the right-click menu and the
+ *	validator, is TextField's.
+ *****************************************************************************/
+class TextArea : public TextField
+{
+public:
+	TextArea( const Rect& cFrame, const String& cName, const String& cText = "", Message* pcMessage = NULL,
+		  uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP, uint32 nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+	~TextArea();
+
+private:
 	uint32 __reserved[4];
 };
 
