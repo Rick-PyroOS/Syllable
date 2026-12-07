@@ -7,6 +7,9 @@
 #include <graphics/fillstyle.h>
 #include <graphics/penstyle.h>
 #include <graphics/textmetrics.h>
+#include <gui/textfield.h>
+#include <gui/stringview.h>
+#include <gui/menu.h>
 
 using namespace graphics;
 
@@ -195,6 +198,66 @@ void FieldsLayoutView::layout() {
 	root->AddChild(pcStates);
 
 	// The rows keep their own height (weight 0); this takes the rest
+	// Live fields: type in them
+	struct LiveRow { const char* pzLabel; os::View* pcField; };
+	os::TextField* pcPlain = new os::TextField(os::Rect(), "plain", "");
+	pcPlain->SetPlaceholder("Type here");
+	os::SearchField* pcSearch = new os::SearchField(os::Rect(), "search");
+	os::TextField* pcPassword = new os::TextField(os::Rect(), "password", "secret");
+	pcPassword->SetPasswordMode(true);
+	os::NumberField* pcNumber = new os::NumberField(os::Rect(), "number", 42);
+	pcNumber->SetRange(0, 100);
+	os::TextField* pcEmail = new os::TextField(os::Rect(), "email", "not an email");
+	pcEmail->set_validator([](const os::String& c) {
+		if (c.empty())
+			return os::TextField::ValidationResult(os::TextField::VALID_WARNING, "Required");
+		if (strchr(c.c_str(), '@') == NULL)
+			return os::TextField::ValidationResult(os::TextField::VALID_ERROR, "Needs an @");
+		return os::TextField::ValidationResult();
+	});
+	os::TextField* pcScope = new os::TextField(os::Rect(), "scope", "");
+	pcScope->SetPlaceholder("Scope menu on the left");
+	pcScope->SetIcon(os::TextField::SIDE_LEADING, os::TextField::ICON_SEARCH);
+	os::Menu* pcScopeMenu = new os::Menu(os::Rect(), "scopes", os::ITEMS_IN_COLUMN);
+	pcScopeMenu->AddItem("Everywhere", NULL);
+	pcScopeMenu->AddItem("This folder", NULL);
+	pcScope->SetIconMenu(os::TextField::SIDE_LEADING, pcScopeMenu);
+	pcScope->SetClearButton(true);
+	os::TextField* pcFrameless = new os::TextField(os::Rect(), "frameless", "");
+	pcFrameless->SetFrameless(true);
+	pcFrameless->SetPlaceholder("No frame");
+	os::TextField* pcReadOnly = new os::TextField(os::Rect(), "readonly", "Read-only: select and copy me");
+	pcReadOnly->SetReadOnly(true);
+	os::TextField* pcDisabled = new os::TextField(os::Rect(), "disabled", "Disabled");
+	pcDisabled->SetEnable(false);
+	os::TextField* pcLong = new os::TextField(os::Rect(), "long", "A long line that scrolls sideways to keep the caret in view as you type");
+	os::TextField* pcCentred = new os::TextField(os::Rect(), "centred", "Centred");
+	pcCentred->SetAlignment(graphics::TEXTLAYOUT_ALIGN_CENTER);
+	os::StringView* pcEvents = new os::StringView(os::Rect(), "events", "Events show here");
+	pcPlain->on_changed([pcEvents](const os::String& c) { pcEvents->SetString(os::String("changed: ") + c); });
+	pcPlain->on_commit([pcEvents](const os::String& c) { pcEvents->SetString(os::String("commit: ") + c); });
+	pcPlain->on_cancel([pcEvents]() { pcEvents->SetString("cancel"); });
+	pcNumber->on_value_changed([pcEvents](double v) { char z[64]; snprintf(z, sizeof(z), "value: %g", v); pcEvents->SetString(z); });
+
+	const LiveRow asRows[] = {
+		{ "Placeholder", pcPlain }, { "Search", pcSearch }, { "Password", pcPassword }, { "Number 0-100", pcNumber },
+		{ "Validated", pcEmail }, { "Icon menu", pcScope }, { "No frame", pcFrameless }, { "Read-only", pcReadOnly },
+		{ "Disabled", pcDisabled }, { "Scrolls", pcLong }, { "Centred", pcCentred }, { "Last event", pcEvents }
+	};
+	for (size_t i = 0; i < sizeof(asRows) / sizeof(asRows[0]); ++i) {
+		os::HLayoutNode* pcRow = new os::HLayoutNode(asRows[i].pzLabel, 0.0f);
+		pcRow->SetBorders(os::Rect(0, 2, 0, 2));
+		os::StringView* pcLabel = new os::StringView(os::Rect(), "label", asRows[i].pzLabel);
+		os::LayoutNode* pcLabelNode = pcRow->AddChild(pcLabel, 0.0f);
+		pcLabelNode->ExtendMinSize(os::Point(110, 0));
+		pcLabelNode->LimitMaxSize(os::Point(110, os::COORD_MAX));
+		os::LayoutNode* pcFieldNode = pcRow->AddChild(asRows[i].pcField, 0.0f);
+		pcFieldNode->ExtendMinSize(os::Point(320, asRows[i].pcField->GetPreferredSize(false).y));
+		pcFieldNode->LimitMaxSize(os::Point(320, asRows[i].pcField->GetPreferredSize(false).y));
+		pcRow->AddChild(new os::HLayoutSpacer(""));
+		root->AddChild(pcRow);
+	}
+
 	root->AddChild(new os::VLayoutSpacer("bottom"));
 
 	insertNode(root);

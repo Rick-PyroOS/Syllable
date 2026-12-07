@@ -322,6 +322,18 @@ Colour :: Colour( default_colour_t nColourType )
 	m_nAlpha = 1.0f;
 }
 
+/* Each Colour owns its _Private: the implicit copy constructor shared it,
+   so a copied Colour (a return by value, a ?: with an lvalue) freed it twice */
+Colour :: Colour( const Colour& cColour )
+{
+	m = new _Private();
+
+	m_nRed = cColour.m_nRed;
+	m_nGreen = cColour.m_nGreen;
+	m_nBlue = cColour.m_nBlue;
+	m_nAlpha = cColour.m_nAlpha;
+}
+
 Colour :: ~Colour()
 {
 	delete m;

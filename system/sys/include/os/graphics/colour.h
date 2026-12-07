@@ -62,6 +62,7 @@ public:
 	Colour(	const double nRed, const double nGreen, const double nBlue, const double nAlpha = 1.0f );
 	Colour( const os::String& cName, const double nAlpha = 1.0f );
 	Colour( default_colour_t nColourType );	
+	Colour( const Colour& cColour );
 	~Colour();
 
 	double m_nRed;

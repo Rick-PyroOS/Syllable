@@ -1885,6 +1885,8 @@ void View::SetToolTip(const os::String& t) const
 
 os::String View::GetToolTip() const
 {
+	if( m->m_pcToolTip == NULL )
+		return os::String();
 	return m->m_pcToolTip->GetTip();
 }
 
