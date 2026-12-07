@@ -6,6 +6,7 @@ syllable_program(libos_gallery OUTPUT_NAME WidgetGallery
   SOURCES main.cpp application.cpp common.cpp mainwindow.cpp views/view.cpp
           views/button/view.cpp views/controls/view.cpp views/dates/view.cpp views/fields/view.cpp views/itemlist/view.cpp
           views/table/view.cpp views/grid/view.cpp
+          views/tree/view.cpp views/folder/view.cpp
           views/label/view.cpp views/lists/view.cpp views/menus/view.cpp
           views/textview/view.cpp views/views/view.cpp
   OPTIONS -Wall -O2 LIBS libos STRIP INSTALL applications/Demos)

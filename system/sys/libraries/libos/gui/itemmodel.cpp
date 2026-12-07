@@ -8,6 +8,7 @@
  */
 
 #include <gui/itemmodel.h>
+#include "itemlistcore.h"
 
 #include <algorithm>
 #include <ctype.h>
@@ -39,6 +40,21 @@ String ItemModel::GetSearchText( ItemIndex nIndex ) const
 	ItemData sItem;
 	GetItem( nIndex, &sItem );
 	return sItem.cTitle;
+}
+
+bool ItemModel::IsTree() const
+{
+	return false;
+}
+
+bool ItemModel::SetExpanded( ItemIndex nIndex, bool bExpanded )
+{
+	return false;
+}
+
+ItemIndex ItemModel::GetParent( ItemIndex nIndex ) const
+{
+	return -1;
 }
 
 void ItemModel::AddListener( ItemModelListener* pcListener )
@@ -227,43 +243,6 @@ String VectorItemModel::GetSearchText( ItemIndex nIndex ) const
 	return m_cItems[nIndex].cTitle;
 }
 
-// Compares the way people read: runs of digits by their value, the rest
-// without case ("file9" < "file10", "9 KB" < "10 KB")
-static int natural_compare( const char* a, const char* b )
-{
-	while( *a != 0 && *b != 0 )
-	{
-		if( isdigit( ( unsigned char )*a ) && isdigit( ( unsigned char )*b ) )
-		{
-			while( *a == '0' )
-				a++;
-			while( *b == '0' )
-				b++;
-			const char* pa = a;
-			const char* pb = b;
-			while( isdigit( ( unsigned char )*pa ) )
-				pa++;
-			while( isdigit( ( unsigned char )*pb ) )
-				pb++;
-			if( pa - a != pb - b )
-				return ( pa - a ) < ( pb - b ) ? -1 : 1;
-			for( ; a < pa; a++, b++ )
-				if( *a != *b )
-					return *a < *b ? -1 : 1;
-			continue;
-		}
-		int ca = tolower( ( unsigned char )*a );
-		int cb = tolower( ( unsigned char )*b );
-		if( ca != cb )
-			return ca < cb ? -1 : 1;
-		a++;
-		b++;
-	}
-	if( *a == 0 && *b == 0 )
-		return 0;
-	return *a == 0 ? -1 : 1;
-}
-
 static const String& column_text( const ItemData& sItem, int nColumn )
 {
 	static const String cEmpty;
@@ -289,7 +268,7 @@ void VectorItemModel::Sort( int nColumn, bool bAscending, std::vector<ItemIndex>
 		while( nEnd < cOrder.size() && m_cItems[nEnd].eKind != ItemData::SECTION )
 			nEnd++;
 		std::stable_sort( cOrder.begin() + nStart, cOrder.begin() + nEnd, [&]( ItemIndex a, ItemIndex b ) {
-			int n = natural_compare( column_text( m_cItems[a], nColumn ).c_str(), column_text( m_cItems[b], nColumn ).c_str() );
+			int n = itemlist::natural_compare( column_text( m_cItems[a], nColumn ).c_str(), column_text( m_cItems[b], nColumn ).c_str() );
 			return bAscending ? n < 0 : n > 0;
 		} );
 		nStart = nEnd;
@@ -302,4 +281,337 @@ void VectorItemModel::Sort( int nColumn, bool bAscending, std::vector<ItemIndex>
 	if( pcOldIndices != NULL )
 		pcOldIndices->swap( cOrder );
 	NotifyReset();
+}
+
+// ===========================================================================
+// TreeItemModel
+
+struct TreeItemModel::Node
+{
+	ItemData sData;
+	Node* pcParent;
+	std::vector<Node*> cChildren;
+	int nDepth;
+	bool bExpanded;
+	bool bHasChildren;	// shows an expander before it has children
+	bool bPopulated;	// the populate function ran for it
+
+	Node() : pcParent( NULL ), nDepth( 0 ), bExpanded( false ), bHasChildren( false ), bPopulated( false ) {}
+	~Node()
+	{
+		for( size_t i = 0; i < cChildren.size(); ++i )
+			delete cChildren[i];
+	}
+	bool ShowsExpander() const { return bHasChildren || !cChildren.empty(); }
+};
+
+class TreeItemModel::Private
+{
+public:
+	Node cRoot;			// the invisible top: its children are the top level
+	std::vector<Node*> cVisible;	// the rows, in order
+	PopulateFunction fnPopulate;
+	int nUpdateDepth;
+
+	Private() : nUpdateDepth( 0 )
+	{
+		cRoot.nDepth = -1;
+		cRoot.bExpanded = true;
+		cRoot.bPopulated = true;
+	}
+
+	// Is the node shown: every parent up to the root is expanded
+	bool IsShown( const Node* pcNode ) const
+	{
+		for( const Node* p = pcNode->pcParent; p != NULL; p = p->pcParent )
+			if( !p->bExpanded )
+				return false;
+		return true;
+	}
+	// Add pcNode's open subtree (not pcNode) to cOut
+	void CollectOpen( const Node* pcNode, std::vector<Node*>* pcOut ) const
+	{
+		if( !pcNode->bExpanded )
+			return;
+		for( size_t i = 0; i < pcNode->cChildren.size(); ++i )
+		{
+			pcOut->push_back( pcNode->cChildren[i] );
+			CollectOpen( pcNode->cChildren[i], pcOut );
+		}
+	}
+	void Rebuild()
+	{
+		cVisible.clear();
+		CollectOpen( &cRoot, &cVisible );
+	}
+	// The row of a shown node: a search outward from nHint (or the start)
+	int Find( const Node* pcNode ) const
+	{
+		for( size_t i = 0; i < cVisible.size(); ++i )
+			if( cVisible[i] == pcNode )
+				return i;
+		return -1;
+	}
+	// The rows taken by a shown node's open subtree, after its row
+	int SubtreeRows( int nIndex ) const
+	{
+		int nDepth = cVisible[nIndex]->nDepth;
+		int n = nIndex + 1;
+		while( n < ( int )cVisible.size() && cVisible[n]->nDepth > nDepth )
+			n++;
+		return n - nIndex - 1;
+	}
+};
+
+TreeItemModel::TreeItemModel()
+{
+	m = new Private;
+}
+
+TreeItemModel::~TreeItemModel()
+{
+	delete m;
+}
+
+TreeItemModel::Node* TreeItemModel::AddNode( Node* pcParent, const ItemData& sItem, bool bHasChildren )
+{
+	if( pcParent == NULL )
+		pcParent = &m->cRoot;
+	Node* pcNode = new Node;
+	pcNode->sData = sItem;
+	pcNode->pcParent = pcParent;
+	pcNode->nDepth = pcParent->nDepth + 1;
+	pcNode->bHasChildren = bHasChildren;
+	bool bHadExpander = pcParent->ShowsExpander();
+	pcParent->cChildren.push_back( pcNode );
+	if( m->nUpdateDepth > 0 )
+		return pcNode;
+
+	bool bParentShown = ( pcParent == &m->cRoot ) || m->IsShown( pcParent );
+	int nParent = ( pcParent == &m->cRoot ) ? -1 : ( bParentShown ? m->Find( pcParent ) : -1 );
+	if( bParentShown && pcParent->bExpanded )
+	{
+		// After the parent's open subtree, which the new node now ends
+		int nAt = ( nParent < 0 ) ? m->cVisible.size() : nParent + 1 + m->SubtreeRows( nParent );
+		m->cVisible.insert( m->cVisible.begin() + nAt, pcNode );
+		NotifyInserted( nAt, 1 );
+	}
+	else if( nParent >= 0 && !bHadExpander )
+		NotifyChanged( nParent, 1 );	// its expander appears
+	return pcNode;
+}
+
+TreeItemModel::Node* TreeItemModel::AddNode( Node* pcParent, const String& cTitle, Bitmap* pcIcon, bool bHasChildren )
+{
+	ItemData sItem;
+	sItem.cTitle = cTitle;
+	sItem.pcIcon = pcIcon;
+	return AddNode( pcParent, sItem, bHasChildren );
+}
+
+void TreeItemModel::RemoveNode( Node* pcNode )
+{
+	if( pcNode == NULL || pcNode == &m->cRoot )
+		return;
+	Node* pcParent = pcNode->pcParent;
+	int nIndex = m->nUpdateDepth > 0 ? -1 : m->Find( pcNode );
+	int nRows = nIndex >= 0 ? 1 + m->SubtreeRows( nIndex ) : 0;
+	pcParent->cChildren.erase( std::find( pcParent->cChildren.begin(), pcParent->cChildren.end(), pcNode ) );
+	if( nRows > 0 )
+		m->cVisible.erase( m->cVisible.begin() + nIndex, m->cVisible.begin() + nIndex + nRows );
+	delete pcNode;
+	if( nRows > 0 )
+		NotifyRemoved( nIndex, nRows );
+	if( m->nUpdateDepth == 0 && pcParent != &m->cRoot && !pcParent->ShowsExpander() )
+	{
+		int nParent = m->Find( pcParent );
+		if( nParent >= 0 )
+			NotifyChanged( nParent, 1 );	// its expander goes
+	}
+}
+
+void TreeItemModel::Clear()
+{
+	for( size_t i = 0; i < m->cRoot.cChildren.size(); ++i )
+		delete m->cRoot.cChildren[i];
+	m->cRoot.cChildren.clear();
+	m->cVisible.clear();
+	if( m->nUpdateDepth == 0 )
+		NotifyReset();
+}
+
+void TreeItemModel::SetExpanded( Node* pcNode, bool bExpanded )
+{
+	if( pcNode == NULL || pcNode == &m->cRoot || pcNode->bExpanded == bExpanded )
+		return;
+	if( bExpanded && pcNode->bHasChildren && !pcNode->bPopulated && m->fnPopulate )
+	{
+		// The children are added while it is closed: no rows change yet
+		pcNode->bPopulated = true;
+		m->nUpdateDepth++;
+		m->fnPopulate( *this, pcNode );
+		m->nUpdateDepth--;
+	}
+	pcNode->bPopulated = true;
+	int nIndex = ( m->nUpdateDepth == 0 && m->IsShown( pcNode ) ) ? m->Find( pcNode ) : -1;
+	if( !bExpanded && nIndex >= 0 )
+	{
+		int nRows = m->SubtreeRows( nIndex );
+		pcNode->bExpanded = false;
+		if( nRows > 0 )
+		{
+			m->cVisible.erase( m->cVisible.begin() + nIndex + 1, m->cVisible.begin() + nIndex + 1 + nRows );
+			NotifyRemoved( nIndex + 1, nRows );
+		}
+		NotifyChanged( nIndex, 1 );
+		return;
+	}
+	pcNode->bExpanded = bExpanded;
+	if( nIndex < 0 )
+		return;
+	std::vector<Node*> cOpen;
+	m->CollectOpen( pcNode, &cOpen );
+	m->cVisible.insert( m->cVisible.begin() + nIndex + 1, cOpen.begin(), cOpen.end() );
+	NotifyChanged( nIndex, 1 );
+	if( !cOpen.empty() )
+		NotifyInserted( nIndex + 1, cOpen.size() );
+}
+
+bool TreeItemModel::IsExpanded( const Node* pcNode ) const
+{
+	return pcNode != NULL && pcNode->bExpanded;
+}
+
+static void expand_all( TreeItemModel& cModel, TreeItemModel::Node* pcNode )
+{
+	for( int i = 0; i < cModel.GetChildCount( pcNode ); ++i )
+	{
+		TreeItemModel::Node* pcChild = cModel.GetChild( pcNode, i );
+		cModel.SetExpanded( pcChild, true );
+		expand_all( cModel, pcChild );
+	}
+}
+
+void TreeItemModel::ExpandAll()
+{
+	BeginUpdate();
+	expand_all( *this, NULL );
+	EndUpdate();
+}
+
+void TreeItemModel::SetPopulateFunction( PopulateFunction fnPopulate )
+{
+	m->fnPopulate = fnPopulate;
+}
+
+void TreeItemModel::BeginUpdate()
+{
+	m->nUpdateDepth++;
+}
+
+void TreeItemModel::EndUpdate()
+{
+	if( m->nUpdateDepth > 0 && --m->nUpdateDepth == 0 )
+	{
+		m->Rebuild();
+		NotifyReset();
+	}
+}
+
+const ItemData& TreeItemModel::GetData( const Node* pcNode ) const
+{
+	return pcNode->sData;
+}
+
+void TreeItemModel::SetData( Node* pcNode, const ItemData& sItem )
+{
+	pcNode->sData = sItem;
+	int nIndex = m->nUpdateDepth == 0 ? m->Find( pcNode ) : -1;
+	if( nIndex >= 0 )
+		NotifyChanged( nIndex, 1 );
+}
+
+TreeItemModel::Node* TreeItemModel::GetParentNode( const Node* pcNode ) const
+{
+	if( pcNode == NULL || pcNode->pcParent == &m->cRoot )
+		return NULL;
+	return pcNode->pcParent;
+}
+
+int TreeItemModel::GetChildCount( const Node* pcNode ) const
+{
+	return ( pcNode == NULL ? &m->cRoot : pcNode )->cChildren.size();
+}
+
+TreeItemModel::Node* TreeItemModel::GetChild( const Node* pcNode, int nIndex ) const
+{
+	const Node* p = pcNode == NULL ? &m->cRoot : pcNode;
+	if( nIndex < 0 || nIndex >= ( int )p->cChildren.size() )
+		return NULL;
+	return p->cChildren[nIndex];
+}
+
+int TreeItemModel::GetDepth( const Node* pcNode ) const
+{
+	return pcNode != NULL ? pcNode->nDepth : -1;
+}
+
+TreeItemModel::Node* TreeItemModel::GetNode( ItemIndex nIndex ) const
+{
+	if( nIndex < 0 || nIndex >= ( int )m->cVisible.size() )
+		return NULL;
+	return m->cVisible[nIndex];
+}
+
+ItemIndex TreeItemModel::IndexOf( const Node* pcNode ) const
+{
+	if( pcNode == NULL || !m->IsShown( pcNode ) )
+		return -1;
+	return m->Find( pcNode );
+}
+
+int TreeItemModel::GetCount() const
+{
+	return m->cVisible.size();
+}
+
+void TreeItemModel::GetItem( ItemIndex nIndex, ItemData* psItem ) const
+{
+	const Node* pcNode = m->cVisible[nIndex];
+	*psItem = pcNode->sData;
+	psItem->nIndent = pcNode->nDepth;
+	if( !pcNode->ShowsExpander() || ( pcNode->bPopulated && pcNode->cChildren.empty() ) )
+		psItem->eExpander = ItemData::EXPANDER_NONE;
+	else
+		psItem->eExpander = pcNode->bExpanded ? ItemData::EXPANDER_EXPANDED : ItemData::EXPANDER_COLLAPSED;
+}
+
+String TreeItemModel::GetSearchText( ItemIndex nIndex ) const
+{
+	return m->cVisible[nIndex]->sData.cTitle;
+}
+
+bool TreeItemModel::IsTree() const
+{
+	return true;
+}
+
+bool TreeItemModel::SetExpanded( ItemIndex nIndex, bool bExpanded )
+{
+	Node* pcNode = GetNode( nIndex );
+	if( pcNode == NULL || !pcNode->ShowsExpander() )
+		return false;
+	SetExpanded( pcNode, bExpanded );
+	return true;
+}
+
+ItemIndex TreeItemModel::GetParent( ItemIndex nIndex ) const
+{
+	if( nIndex < 0 || nIndex >= ( int )m->cVisible.size() )
+		return -1;
+	int nDepth = m->cVisible[nIndex]->nDepth;
+	for( int i = nIndex - 1; i >= 0; --i )
+		if( m->cVisible[i]->nDepth < nDepth )
+			return i;
+	return -1;
 }

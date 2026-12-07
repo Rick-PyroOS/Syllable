@@ -8,6 +8,12 @@
 
 #include <gui/itemlist.h>
 #include <gui/itemmodel.h>
+#include <gui/folderview.h>
+
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string>
+#include <unistd.h>
 
 #include <sys/time.h>
 #include <vector>
@@ -372,4 +378,155 @@ TEST( ItemListTest, GridOfAMillionTiles )
 	EXPECT_GE( r.top, 0.0f );
 	EXPECT_LE( r.bottom, 599.0f );
 	cList.SetModel( NULL );
+}
+
+// --- Tree -----------------------------------------------------------------------
+
+
+namespace
+{
+	// Counts the model's notifications
+	struct Recorder : public ItemModelListener
+	{
+		std::string cLog;
+		virtual void ItemsInserted( ItemIndex nFirst, int nCount ) { cLog += "+" + std::to_string( nFirst ) + "x" + std::to_string( nCount ) + " "; }
+		virtual void ItemsRemoved( ItemIndex nFirst, int nCount ) { cLog += "-" + std::to_string( nFirst ) + "x" + std::to_string( nCount ) + " "; }
+		virtual void ItemsChanged( ItemIndex nFirst, int nCount ) { cLog += "~" + std::to_string( nFirst ) + " "; }
+		virtual void ModelReset() { cLog += "reset "; }
+	};
+}
+
+TEST( TreeItemModelTest, ExpandAndCollapse )
+{
+	TreeItemModel cTree;
+	TreeItemModel::Node* a = cTree.AddNode( NULL, "a" );
+	TreeItemModel::Node* a1 = cTree.AddNode( a, "a1" );
+	cTree.AddNode( a1, "a1x" );
+	cTree.AddNode( a, "a2" );
+	cTree.AddNode( NULL, "b" );
+	EXPECT_EQ( 2, cTree.GetCount() );		// a, b
+	Recorder cRec;
+	cTree.AddListener( &cRec );
+
+	cTree.SetExpanded( a, true );			// a, a1, a2, b
+	EXPECT_EQ( 4, cTree.GetCount() );
+	EXPECT_EQ( "~0 +1x2 ", cRec.cLog );
+	ItemData s;
+	cTree.GetItem( 1, &s );
+	EXPECT_STREQ( "a1", s.cTitle.c_str() );
+	EXPECT_EQ( 1, s.nIndent );
+	EXPECT_EQ( ItemData::EXPANDER_COLLAPSED, s.eExpander );
+	cTree.GetItem( 2, &s );
+	EXPECT_EQ( ItemData::EXPANDER_NONE, s.eExpander );
+
+	cTree.SetExpanded( a1, true );			// a, a1, a1x, a2, b
+	EXPECT_EQ( 5, cTree.GetCount() );
+	EXPECT_EQ( 1, cTree.GetParent( 2 ) );
+	EXPECT_EQ( 0, cTree.GetParent( 3 ) );
+	EXPECT_EQ( -1, cTree.GetParent( 4 ) );
+
+	cRec.cLog.clear();
+	cTree.SetExpanded( a, false );			// a, b; a1 stays open inside
+	EXPECT_EQ( 2, cTree.GetCount() );
+	EXPECT_EQ( "-1x3 ~0 ", cRec.cLog );
+	cTree.SetExpanded( a, true );			// its open subtree comes back
+	EXPECT_EQ( 5, cTree.GetCount() );
+	EXPECT_EQ( 2, cTree.IndexOf( cTree.GetChild( a1, 0 ) ) );
+
+	cTree.RemoveNode( a1 );
+	EXPECT_EQ( 3, cTree.GetCount() );		// a, a2, b
+	cTree.RemoveListener( &cRec );
+}
+
+TEST( TreeItemModelTest, LazyChildren )
+{
+	TreeItemModel cTree;
+	int nCalls = 0;
+	cTree.SetPopulateFunction( [&]( TreeItemModel& cModel, TreeItemModel::Node* pcNode ) {
+		nCalls++;
+		if( cModel.GetData( pcNode ).cTitle == "full" )
+			for( int i = 0; i < 3; ++i )
+				cModel.AddNode( pcNode, "child" );
+	} );
+	TreeItemModel::Node* pcFull = cTree.AddNode( NULL, "full", NULL, true );
+	TreeItemModel::Node* pcEmpty = cTree.AddNode( NULL, "empty", NULL, true );
+	ItemData s;
+	cTree.GetItem( 0, &s );
+	EXPECT_EQ( ItemData::EXPANDER_COLLAPSED, s.eExpander );	// before it is read
+	cTree.SetExpanded( pcFull, true );
+	EXPECT_EQ( 5, cTree.GetCount() );
+	cTree.SetExpanded( pcFull, false );
+	cTree.SetExpanded( pcFull, true );
+	EXPECT_EQ( 1, nCalls );					// read once
+	cTree.SetExpanded( pcEmpty, true );
+	cTree.GetItem( cTree.IndexOf( pcEmpty ), &s );
+	EXPECT_EQ( ItemData::EXPANDER_NONE, s.eExpander );		// nothing in it
+}
+
+TEST( ItemListTest, TreeKeys )
+{
+	TreeItemModel cTree;
+	TreeItemModel::Node* a = cTree.AddNode( NULL, "a" );
+	cTree.AddNode( a, "a1" );
+	cTree.AddNode( a, "a2" );
+	cTree.AddNode( NULL, "b" );
+	ItemList cList( Rect( 0, 0, 299, 299 ), "tree", &cTree );
+	cList.Select( 0 );
+	press( cList, VK_RIGHT_ARROW );		// open a
+	EXPECT_EQ( 4, cTree.GetCount() );
+	EXPECT_EQ( 0, cList.GetSelected() );
+	press( cList, VK_RIGHT_ARROW );		// to a1
+	EXPECT_EQ( 1, cList.GetSelected() );
+	press( cList, VK_LEFT_ARROW );		// a1 has no children: to a
+	EXPECT_EQ( 0, cList.GetSelected() );
+	cList.Select( 2 );
+	cList.Collapse( 0 );			// a2 hidden: a takes the selection
+	EXPECT_EQ( 2, cTree.GetCount() );
+	EXPECT_EQ( 0, cList.GetSelected() );
+	EXPECT_GT( cList.GetExpanderRect( 0 ).Width(), 0.0f );
+	cList.SetModel( NULL );
+}
+
+// --- Folder ---------------------------------------------------------------------
+
+TEST( FolderModelTest, ReadsSortsAndFollowsChanges )
+{
+	char zDir[] = "/tmp/folder_test_XXXXXX";
+	ASSERT_TRUE( mkdtemp( zDir ) != NULL );
+	std::string cDir = zDir;
+	const char* apzFiles[] = { "file10.txt", "file9.txt", "File2.txt", ".hidden" };
+	for( const char* pz : apzFiles )
+		close( open( ( cDir + "/" + pz ).c_str(), O_CREAT | O_WRONLY, 0644 ) );
+	mkdir( ( cDir + "/zeta" ).c_str(), 0755 );
+
+	FolderModel cModel;
+	ASSERT_TRUE( cModel.SetPath( cDir.c_str() ) );
+	ASSERT_EQ( 4, cModel.GetCount() );		// no .hidden
+	EXPECT_STREQ( "zeta", cModel.GetName( 0 ).c_str() );	// folders first
+	EXPECT_TRUE( cModel.IsDirectory( 0 ) );
+	EXPECT_STREQ( "File2.txt", cModel.GetName( 1 ).c_str() );
+	EXPECT_STREQ( "file9.txt", cModel.GetName( 2 ).c_str() );
+	EXPECT_STREQ( "file10.txt", cModel.GetName( 3 ).c_str() );
+	EXPECT_EQ( cDir + "/file9.txt", std::string( cModel.GetEntryPath( 2 ).c_str() ) );
+
+	cModel.SetShowHidden( true );
+	EXPECT_EQ( 5, cModel.GetCount() );
+	cModel.SetShowHidden( false );
+
+	close( open( ( cDir + "/file3.txt" ).c_str(), O_CREAT | O_WRONLY, 0644 ) );
+	EXPECT_EQ( 2, cModel.EntryCreated( "file3.txt" ) );	// in its sorted place
+	EXPECT_EQ( -1, cModel.EntryCreated( "file3.txt" ) );	// already there
+	unlink( ( cDir + "/file9.txt" ).c_str() );
+	EXPECT_EQ( 3, cModel.EntryRemoved( "file9.txt" ) );
+	EXPECT_EQ( 4, cModel.GetCount() );
+
+	cModel.Sort( FolderModel::COLUMN_NAME, false );
+	EXPECT_STREQ( "zeta", cModel.GetName( 0 ).c_str() );	// still first
+	EXPECT_STREQ( "file10.txt", cModel.GetName( 1 ).c_str() );
+
+	EXPECT_FALSE( cModel.SetPath( "/no/such/folder" ) );
+	for( const char* pz : { "file10.txt", "File2.txt", ".hidden", "file3.txt" } )
+		unlink( ( cDir + "/" + pz ).c_str() );
+	rmdir( ( cDir + "/zeta" ).c_str() );
+	rmdir( cDir.c_str() );
 }

@@ -720,7 +720,22 @@ void DefaultControlLook::DrawListRow( Graphics& cGraphics, os::View* pcView, con
 
 void DefaultControlLook::DrawTreeExpander( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
 {
-	// TODO: not drawn yet
+	// A small triangle: right when closed, down when open (STATE_CHECKED),
+	// as DrawArrow() draws it (the theme's arrow glyphs when it has them).
+	// On a selected row the selection's text colour is used, so it reads
+	if( nState & STATE_SELECTED )
+	{
+		Colour cBackground, cText;
+		uint32 nSelState = nState;
+		if( !( nState & STATE_FOCUSED ) )
+			nSelState |= STATE_INACTIVE_WINDOW;
+		GetSelectionColours( pcView, nSelState, cBackground, cText );
+		// The same box DrawArrow() gives the glyph, so it keeps its size
+		if( !DrawThemeGlyph( cGraphics, ( nState & STATE_CHECKED ) ? "arrow-down" : "arrow-right", cRect, cText ) )
+			DrawArrow( cGraphics, pcView, cRect, ( nState & STATE_CHECKED ) ? ARROW_DOWN : ARROW_RIGHT, nState & STATE_DISABLED );
+		return;
+	}
+	DrawArrow( cGraphics, pcView, cRect, ( nState & STATE_CHECKED ) ? ARROW_DOWN : ARROW_RIGHT, nState & STATE_DISABLED );
 }
 
 void DefaultControlLook::DrawGroupFrame( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const os::Rect& cLabelRect, uint32 nState )

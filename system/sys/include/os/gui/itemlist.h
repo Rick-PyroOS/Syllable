@@ -92,6 +92,11 @@ private:
  *	on_selection_changed(), on_invoke(), on_hover() and on_context_menu()
  *	take lambdas.  For messages, SetSelectionMessage() and the invoke
  *	message (Invoker::SetMessage()) go to the target with an "index".
+ * \par Tree
+ *	With a model whose IsTree() is true (TreeItemModel), rows are indented
+ *	by depth with an expander.  Click the expander, or press Right and
+ *	Left, to open and close a row; Left on a closed row goes to its parent,
+ *	Right on an open one to its first child.
  * \par Grid
  *	SetGridMode() lays the items out as tiles that wrap to the width (an
  *	emoji picker, a file or app grid).  Section headers still take a whole
@@ -173,6 +178,15 @@ public:
 	/** The tiles in a row, at the current width (1 when not a grid) */
 	int GetGridColumns() const;
 
+	// --- Tree -----------------------------------------------------------------
+
+	/** Open or close a tree row (a model whose IsTree() is true, such as
+	 *  TreeItemModel); false if it has no children */
+	bool Expand( ItemIndex nIndex );
+	bool Collapse( ItemIndex nIndex );
+	/** Where a tree row's expander is drawn (and clicked) */
+	Rect GetExpanderRect( ItemIndex nIndex ) const;
+
 	// --- Columns ------------------------------------------------------------
 
 	/** Add a column; the first one also shows the header.
@@ -214,6 +228,8 @@ public:
 	/** A column title was clicked (or SortBy() called): sort the model.
 	 *  With a handler here the list doesn't sort a VectorItemModel itself */
 	HandlerId on_sort( std::function<void( int nColumn, bool bAscending )> fnHandler );
+	/** A tree row was opened or closed (by the user or Expand()/Collapse()) */
+	HandlerId on_expanded( std::function<void( ItemIndex nIndex, bool bExpanded )> fnHandler );
 	/** A column was resized by dragging its edge */
 	HandlerId on_column_resized( IndexHandler fnHandler );
 	bool remove_handler( HandlerId nId );
@@ -266,6 +282,8 @@ private:
 	ItemIndex _FirstAt( float vY ) const;
 	int _Column( ItemIndex nIndex ) const;
 	float _GridTileWidth() const;
+	bool _SetExpanded( ItemIndex nIndex, bool bExpanded );
+	bool _AncestorIs( ItemIndex nIndex, ItemIndex nAncestor ) const;
 	float _RowsHeight() const;
 	void _LayoutChildren();
 	void _ColumnsChanged();

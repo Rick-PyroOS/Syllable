@@ -25,6 +25,7 @@
 // and removes.
 
 #include <algorithm>
+#include <ctype.h>
 #include <functional>
 #include <vector>
 
@@ -468,6 +469,44 @@ inline int next_selectable( int nFrom, int nDir, int nSteps, int nCount, const s
 	}
 	return nBest;
 }
+
+// Compares the way people read: runs of digits by their value, the rest
+// without case ("file9" < "file10", "9 KB" < "10 KB")
+inline int natural_compare( const char* a, const char* b )
+{
+	while( *a != 0 && *b != 0 )
+	{
+		if( isdigit( ( unsigned char )*a ) && isdigit( ( unsigned char )*b ) )
+		{
+			while( *a == '0' )
+				a++;
+			while( *b == '0' )
+				b++;
+			const char* pa = a;
+			const char* pb = b;
+			while( isdigit( ( unsigned char )*pa ) )
+				pa++;
+			while( isdigit( ( unsigned char )*pb ) )
+				pb++;
+			if( pa - a != pb - b )
+				return ( pa - a ) < ( pb - b ) ? -1 : 1;
+			for( ; a < pa; a++, b++ )
+				if( *a != *b )
+					return *a < *b ? -1 : 1;
+			continue;
+		}
+		int ca = tolower( ( unsigned char )*a );
+		int cb = tolower( ( unsigned char )*b );
+		if( ca != cb )
+			return ca < cb ? -1 : 1;
+		a++;
+		b++;
+	}
+	if( *a == 0 && *b == 0 )
+		return 0;
+	return *a == 0 ? -1 : 1;
+}
+
 
 } // namespace itemlist
 } // namespace os

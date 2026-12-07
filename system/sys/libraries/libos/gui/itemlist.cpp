@@ -42,6 +42,9 @@ static const bigtime_t TYPE_SELECT_TIMEOUT = 1000000;
 // Grid mode: the space around the tiles and between them
 static const float GRID_PAD = 8.0f;
 static const float GRID_GAP = 8.0f;
+// Tree mode: the indent per level, and the expander's box
+static const float TREE_INDENT = 16.0f;
+static const float EXPANDER_SIZE = 16.0f;
 
 // The view's height and width; 0 before a layout gives it a size (a
 // default Rect() is 999999 to -999999, so its "height" is negative)
@@ -104,6 +107,15 @@ static void draw_line( graphics::Graphics& cGraphics, const Rect& cRect, const S
 	cGraphics.DrawTextLayout( cRect, cLayout );
 }
 
+// The expander's state: STATE_CHECKED when open, and the row's
+static uint32 expander_state( const ItemData& sItem, uint32 nRowState )
+{
+	uint32 nState = nRowState;
+	if( sItem.eExpander == ItemData::EXPANDER_EXPANDED )
+		nState |= ControlLook::STATE_CHECKED;
+	return nState;
+}
+
 void ItemDelegate::DrawItem( graphics::Graphics& cGraphics, ItemList* pcList, const Rect& cRect, ItemIndex nIndex,
 			     const ItemData& sItem, uint32 nState )
 {
@@ -152,6 +164,13 @@ void ItemDelegate::DrawItem( graphics::Graphics& cGraphics, ItemList* pcList, co
 				continue;
 			if( c == 0 )
 			{
+				if( pcList->GetModel() != NULL && pcList->GetModel()->IsTree() )
+				{
+					Rect cExpander = pcList->GetExpanderRect( nIndex );
+					if( sItem.eExpander != ItemData::EXPANDER_NONE )
+						pcLook->DrawTreeExpander( cGraphics, pcList, cExpander, expander_state( sItem, nState ) );
+					cCell.left = cExpander.right + 5.0f;
+				}
 				if( sItem.pcIcon != NULL )
 				{
 					float vIcon = pcList->GetIconSize();
@@ -172,6 +191,15 @@ void ItemDelegate::DrawItem( graphics::Graphics& cGraphics, ItemList* pcList, co
 	}
 
 	Rect r( cRect.left + 12.0f, cRect.top, cRect.right - 12.0f, cRect.bottom );
+
+	// A tree: the indent, and the expander (or its room, for a leaf)
+	if( pcList->GetModel() != NULL && pcList->GetModel()->IsTree() )
+	{
+		Rect cExpander = pcList->GetExpanderRect( nIndex );
+		if( sItem.eExpander != ItemData::EXPANDER_NONE )
+			pcLook->DrawTreeExpander( cGraphics, pcList, cExpander, expander_state( sItem, nState ) );
+		r.left = cExpander.right + 5.0f;
+	}
 
 	// Icon
 	if( sItem.pcIcon != NULL )
@@ -374,6 +402,7 @@ public:
 	CallbackList<ItemIndex, Menu&> cMenuHandlers;
 	CallbackList<int, bool> cSortHandlers;
 	CallbackList<ItemIndex> cResizeHandlers;
+	CallbackList<ItemIndex, bool> cExpandHandlers;
 
 	std::vector<ItemListColumn> cColumns;
 	ItemListHeader* pcHeader;
@@ -1041,7 +1070,7 @@ bool ItemList::remove_handler( HandlerId nId )
 {
 	if( m->cSelectionHandlers.Remove( nId ) || m->cInvokeHandlers.Remove( nId ) ||
 	    m->cHoverHandlers.Remove( nId ) || m->cMenuHandlers.Remove( nId ) || m->cSortHandlers.Remove( nId ) ||
-	    m->cResizeHandlers.Remove( nId ) )
+	    m->cResizeHandlers.Remove( nId ) || m->cExpandHandlers.Remove( nId ) )
 		return true;
 	return View::remove_handler( nId );
 }
@@ -1181,6 +1210,18 @@ void ItemList::MouseDown( const Point& cPosition, uint32 nButton )
 		pcMsg->FindInt32( "_clicks", &nClicks );
 	// Mouse messages carry no "_qualifiers": the application keeps them
 	uint32 nQualifiers = GetQualifiers();
+	// A click on a tree row's expander opens or closes it, and nothing else
+	if( nButton == 1 && n >= 0 && !m->bGrid && m->pcModel != NULL && m->pcModel->IsTree() &&
+	    GetExpanderRect( n ).DoIntersect( cPosition ) )
+	{
+		ItemData sItem;
+		m->pcModel->GetItem( n, &sItem );
+		if( sItem.eExpander != ItemData::EXPANDER_NONE )
+		{
+			_SetExpanded( n, sItem.eExpander == ItemData::EXPANDER_COLLAPSED );
+			return;
+		}
+	}
 	if( !_IsSelectable( n ) )
 		return;
 
@@ -1264,6 +1305,34 @@ void ItemList::KeyDown( const char* pzString, const char* pzRawString, uint32 nQ
 	if( pzString[0] != '\0' && pzString[1] == '\0' )
 	{
 		int nTarget = -2;
+		if( !m->bGrid && m->pcModel != NULL && m->pcModel->IsTree() && nCurrent >= 0 &&
+		    ( pzString[0] == VK_LEFT_ARROW || pzString[0] == VK_RIGHT_ARROW ) )
+		{
+			ItemData sItem;
+			m->pcModel->GetItem( nCurrent, &sItem );
+			if( pzString[0] == VK_RIGHT_ARROW )
+			{
+				// Open it, or go to its first child
+				if( sItem.eExpander == ItemData::EXPANDER_COLLAPSED )
+					_SetExpanded( nCurrent, true );
+				else if( sItem.eExpander == ItemData::EXPANDER_EXPANDED && nCurrent + 1 < nCount &&
+					 m->pcModel->GetParent( nCurrent + 1 ) == nCurrent && _IsSelectable( nCurrent + 1 ) )
+					_MoveTo( nCurrent + 1, false );
+			}
+			else
+			{
+				// Close it, or go to its parent
+				if( sItem.eExpander == ItemData::EXPANDER_EXPANDED )
+					_SetExpanded( nCurrent, false );
+				else
+				{
+					ItemIndex nParent = m->pcModel->GetParent( nCurrent );
+					if( nParent >= 0 && _IsSelectable( nParent ) )
+						_MoveTo( nParent, false );
+				}
+			}
+			return;
+		}
 		if( m->bGrid )
 		{
 			_UpdateGrid();
@@ -1819,4 +1888,71 @@ int ItemList::_Column( ItemIndex nIndex ) const
 		return 0;
 	_UpdateGrid();
 	return m->cGrid.Column( nIndex );
+}
+
+// --- Tree ------------------------------------------------------------------------
+
+Rect ItemList::GetExpanderRect( ItemIndex nIndex ) const
+{
+	if( nIndex < 0 || nIndex >= m->Count() || m->pcModel == NULL || !m->pcModel->IsTree() || m->bGrid )
+		return Rect();
+	ItemData sItem;
+	m->pcModel->GetItem( nIndex, &sItem );
+	Rect cRow = GetColumnCount() > 0 ? GetCellRect( nIndex, 0 ) : GetItemRect( nIndex );
+	float vLeft = cRow.left + 8.0f + sItem.nIndent * TREE_INDENT;
+	float vTop = floor( cRow.top + ( cRow.Height() + 1.0f - EXPANDER_SIZE ) / 2.0f );
+	return Rect( vLeft, vTop, vLeft + EXPANDER_SIZE - 1.0f, vTop + EXPANDER_SIZE - 1.0f );
+}
+
+bool ItemList::Expand( ItemIndex nIndex )
+{
+	return _SetExpanded( nIndex, true );
+}
+
+bool ItemList::Collapse( ItemIndex nIndex )
+{
+	return _SetExpanded( nIndex, false );
+}
+
+HandlerId ItemList::on_expanded( std::function<void( ItemIndex nIndex, bool bExpanded )> fnHandler )
+{
+	return m->cExpandHandlers.Add( std::move( fnHandler ), m->nNextId++ );
+}
+
+bool ItemList::_SetExpanded( ItemIndex nIndex, bool bExpanded )
+{
+	if( m->pcModel == NULL || nIndex < 0 || nIndex >= m->Count() )
+		return false;
+	ItemIndex nCurrent = m->cSelection.Current();
+	if( !m->pcModel->SetExpanded( nIndex, bExpanded ) )
+		return false;
+	// Closing hid the current row: the closed row takes the selection
+	if( !bExpanded && nCurrent > nIndex && m->cSelection.Current() < 0 && _IsSelectable( nIndex ) )
+		_MoveTo( nIndex, false );
+	// Opening: show as much of the new subtree as fits
+	if( bExpanded )
+	{
+		ItemIndex nLast = nIndex;
+		while( nLast + 1 < m->Count() && _AncestorIs( nLast + 1, nIndex ) )
+			nLast++;
+		ScrollToItem( nLast );
+		ScrollToItem( nIndex );
+	}
+	InvalidateItem( nIndex );
+	Flush();
+	m->cExpandHandlers( nIndex, bExpanded );
+	return true;
+}
+
+// Is nAncestor a parent (or further up) of nIndex
+bool ItemList::_AncestorIs( ItemIndex nIndex, ItemIndex nAncestor ) const
+{
+	for( ItemIndex p = m->pcModel->GetParent( nIndex ); p >= 0; p = m->pcModel->GetParent( p ) )
+	{
+		if( p == nAncestor )
+			return true;
+		if( p < nAncestor )
+			return false;
+	}
+	return false;
 }

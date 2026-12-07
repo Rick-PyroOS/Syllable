@@ -50,7 +50,17 @@ struct ItemData
 	 *  the icon, the title and the subtitle); ItemList::AddColumn() */
 	std::vector<String> cCells;
 
-	ItemData() : pcIcon( NULL ), eKind( ROW ), bEnabled( true ), pUserData( NULL ) {}
+	/** A row in a tree: its open/close triangle */
+	enum Expander
+	{
+		EXPANDER_NONE,		///< a leaf (in a tree, it still gets the room)
+		EXPANDER_COLLAPSED,
+		EXPANDER_EXPANDED
+	};
+	Expander eExpander;
+	int nIndent;		///< the depth in a tree, 0 at the top
+
+	ItemData() : pcIcon( NULL ), eKind( ROW ), bEnabled( true ), pUserData( NULL ), eExpander( EXPANDER_NONE ), nIndent( 0 ) {}
 };
 
 /** Told about changes to an ItemModel.  ItemList is one. */
@@ -89,6 +99,15 @@ public:
 	virtual bool HasSections() const;
 	/** For type-to-select; the default is GetItem()'s title */
 	virtual String GetSearchText( ItemIndex nIndex ) const;
+
+	/** True for a tree: rows are indented by ItemData::nIndent and get room
+	 *  for an expander.  The default is false */
+	virtual bool IsTree() const;
+	/** Open or close a row's children (a tree); false if it has none.
+	 *  The default does nothing */
+	virtual bool SetExpanded( ItemIndex nIndex, bool bExpanded );
+	/** A tree row's parent row, or -1 (at the top, or not a tree) */
+	virtual ItemIndex GetParent( ItemIndex nIndex ) const;
 
 	void AddListener( ItemModelListener* pcListener );
 	void RemoveListener( ItemModelListener* pcListener );
@@ -173,6 +192,86 @@ public:
 private:
 	std::vector<ItemData> m_cItems;
 	int m_nSections;
+};
+
+}
+
+
+namespace os
+{
+
+/** \brief A tree for ItemList: nodes with children that open and close.
+ * \par Description:
+ *	The list shows the nodes whose parents are all expanded, in order,
+ *	indented by depth.  Expanding a node inserts its open subtree after it
+ *	and collapsing removes it, so the list repaints only what changed.
+ * \par
+ *	For a big or slow tree (a file system), add a node with bHasChildren
+ *	and no children, and give SetPopulateFunction(): it is called the
+ *	first time the node opens, to add its children then.
+ * \par
+ *	Adding many nodes under an open parent costs O(visible rows) each;
+ *	wrap a big build in BeginUpdate() / EndUpdate(), which send one reset.
+ * \code
+ *	TreeItemModel cTree;
+ *	TreeItemModel::Node* pcDocs = cTree.AddNode( NULL, "Documents" );
+ *	cTree.AddNode( pcDocs, "notes.txt" );
+ *	cTree.SetExpanded( pcDocs, true );
+ *	ItemList* pcList = new ItemList( Rect(), "tree", &cTree );
+ * \endcode
+ *****************************************************************************/
+class TreeItemModel : public ItemModel
+{
+public:
+	struct Node;
+	typedef std::function<void( TreeItemModel& cModel, Node* pcNode )> PopulateFunction;
+
+	TreeItemModel();
+	~TreeItemModel();
+
+	/** Add a node at the end of pcParent's children (NULL: at the top).
+	 *  bHasChildren shows an expander before it has any (lazy children) */
+	Node* AddNode( Node* pcParent, const ItemData& sItem, bool bHasChildren = false );
+	Node* AddNode( Node* pcParent, const String& cTitle, Bitmap* pcIcon = NULL, bool bHasChildren = false );
+	/** Remove a node and its subtree */
+	void RemoveNode( Node* pcNode );
+	void Clear();
+
+	void SetExpanded( Node* pcNode, bool bExpanded );
+	bool IsExpanded( const Node* pcNode ) const;
+	/** Open every node that has children (populating as needed) */
+	void ExpandAll();
+	void SetPopulateFunction( PopulateFunction fnPopulate );
+
+	void BeginUpdate();
+	void EndUpdate();
+
+	const ItemData& GetData( const Node* pcNode ) const;
+	void SetData( Node* pcNode, const ItemData& sItem );
+	Node* GetParentNode( const Node* pcNode ) const;
+	int GetChildCount( const Node* pcNode ) const;	///< NULL: the top level
+	Node* GetChild( const Node* pcNode, int nIndex ) const;
+	int GetDepth( const Node* pcNode ) const;
+
+	/** The node shown at a row, or NULL */
+	Node* GetNode( ItemIndex nIndex ) const;
+	/** The row a node is shown at, or -1 (a parent is collapsed) */
+	ItemIndex IndexOf( const Node* pcNode ) const;
+
+	// From ItemModel
+	virtual int GetCount() const;
+	virtual void GetItem( ItemIndex nIndex, ItemData* psItem ) const;
+	virtual String GetSearchText( ItemIndex nIndex ) const;
+	virtual bool IsTree() const;
+	virtual bool SetExpanded( ItemIndex nIndex, bool bExpanded );
+	virtual ItemIndex GetParent( ItemIndex nIndex ) const;
+
+private:
+	TreeItemModel( const TreeItemModel& );
+	TreeItemModel& operator=( const TreeItemModel& );
+
+	class Private;
+	Private* m;
 };
 
 }
