@@ -18,6 +18,8 @@
  */
 
 #include <graphics/controllook.h>
+#include <graphics/textmetrics.h>
+#include <math.h>
 #include <graphics/defaultcontrollook.h>
 #include <graphics/fillstyle.h>
 #include <util/locker.h>
@@ -94,4 +96,29 @@ void ControlLook::GetSelectionColours( os::View* pcView, uint32 nState, Colour& 
 
 void ControlLook::DrawFieldGlyph( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, FieldGlyph eGlyph, uint32 nState )
 {
+}
+
+// The list defaults, for a look written before them
+
+void ControlLook::DrawSectionHeader( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const os::String& cTitle, uint32 nState )
+{
+	os::Rect cText = cRect;
+	cText.left += 12.0f;
+	DrawLabel( cGraphics, pcView, cText, cTitle, nState & STATE_DISABLED, TEXTLAYOUT_ALIGN_LEFT, TEXTLAYOUT_ALIGN_MIDDLE );
+}
+
+os::Point ControlLook::GetKeyCapSize( os::View* pcView, const os::String& cKeys )
+{
+	os::Point cText = MeasureText( cKeys, false );
+	return( os::Point( ceil( cText.x ) + 12.0f, ceil( cText.y ) + 4.0f ) );
+}
+
+void ControlLook::DrawKeyCap( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const os::String& cKeys, uint32 nState )
+{
+	DrawLabel( cGraphics, pcView, cRect, cKeys, nState & STATE_DISABLED, TEXTLAYOUT_ALIGN_CENTER, TEXTLAYOUT_ALIGN_MIDDLE );
+}
+
+void ControlLook::DrawGridTile( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
+{
+	DrawListRow( cGraphics, pcView, cRect, 0, nState );
 }

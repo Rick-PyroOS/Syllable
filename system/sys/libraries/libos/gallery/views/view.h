@@ -18,6 +18,9 @@
 #include "controls/view.h"
 #include "dates/view.h"
 #include "fields/view.h"
+#include "grid/view.h"
+#include "itemlist/view.h"
+#include "table/view.h"
 #include "label/view.h"
 #include "lists/view.h"
 #include "menus/view.h"
@@ -57,6 +60,9 @@ private:
 	ViewsLayoutView* viewsView;
 	TextViewsLayoutView* textviewView;
 	FieldsLayoutView* fieldsView;
+	ItemListLayoutView* itemListView;
+	TableLayoutView* tableView;
+	GridLayoutView* gridView;
 	os::LayoutView* m_pcLayoutView;
 	os::VLayoutNode* m_pcRootNode;
 };

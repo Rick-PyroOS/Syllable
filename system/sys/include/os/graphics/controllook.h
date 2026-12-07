@@ -305,6 +305,28 @@ public:
 	 *  button.  The default draws nothing. */
 	virtual void DrawFieldGlyph( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, FieldGlyph eGlyph, uint32 nState );
 
+	// ---------------------------------------------------------------
+	// ItemList (added after the text fields, for the same reason; the
+	// row itself is DrawListRow())
+	// ---------------------------------------------------------------
+
+	/** The title row of a group of items.  The default draws cTitle with
+	 *  DrawLabel(), left-aligned and indented. */
+	virtual void DrawSectionHeader( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const os::String& cTitle, uint32 nState );
+
+	/** The size a key cap for cKeys ("Ctrl+K", "Enter") takes.  The
+	 *  default is the text's size with a little padding. */
+	virtual os::Point GetKeyCapSize( os::View* pcView, const os::String& cKeys );
+	/** A keyboard shortcut drawn as a key cap, fitted to cRect (from
+	 *  GetKeyCapSize()).  nState is the row's: STATE_SELECTED draws it for
+	 *  a selected row.  The default draws the text with DrawLabel(). */
+	virtual void DrawKeyCap( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const os::String& cKeys, uint32 nState );
+
+	/** The background of one tile in a grid (ItemList's grid mode):
+	 *  STATE_SELECTED, STATE_HOVER, STATE_ACTIVE, STATE_FOCUSED.  The
+	 *  default is DrawListRow(). */
+	virtual void DrawGridTile( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+
 protected:
 	ControlLook();
 

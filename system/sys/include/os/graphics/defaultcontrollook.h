@@ -31,8 +31,9 @@ namespace graphics
  *	Uses the colours from os::get_default_color() (graphics::Colour's
  *	COL_* values), so it follows the colour preferences.
  * \par
- *	Button, Separator and the text field parts (frame, caret, selection
- *	colours, search and clear glyphs) are drawn; the other controls' methods are stubs that draw
+ *	Button, Separator, the text field parts (frame, caret, selection
+ *	colours, search and clear glyphs) and the list parts (rows, section
+ *	headers, key caps) are drawn; the other controls' methods are stubs that draw
  *	nothing yet, and get filled in as each control moves to
  *	Paint( const Rect&, Graphics& ).  The metrics already return sizes
  *	close to what the controls use today.
@@ -115,6 +116,11 @@ public:
 	virtual float GetCaretWidth( os::View* pcView );
 	virtual void GetSelectionColours( os::View* pcView, uint32 nState, Colour& cBackground, Colour& cText );
 	virtual void DrawFieldGlyph( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, FieldGlyph eGlyph, uint32 nState );
+
+	virtual void DrawSectionHeader( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const os::String& cTitle, uint32 nState );
+	virtual os::Point GetKeyCapSize( os::View* pcView, const os::String& cKeys );
+	virtual void DrawKeyCap( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const os::String& cKeys, uint32 nState );
+	virtual void DrawGridTile( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
 
 protected:
 	/** The theme's control colour pzName (warning, error, caret,

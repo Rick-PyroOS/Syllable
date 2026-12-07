@@ -23,7 +23,8 @@ set(SOURCES
   graphics/graphics_view.cpp graphics/graphics_backend.cpp graphics/graphics_image.cpp
   graphics/graphics_ps.cpp graphics/pangosupport.cpp graphics/textmetrics.cpp
   graphics/controllook.cpp graphics/defaultcontrollook.cpp graphics/svgimage.cpp
-  graphics/textengine.cpp gui/textfield.cpp
+  graphics/textengine.cpp gui/itemmodel.cpp gui/itemlist.cpp
+  gui/textfield.cpp
   # TODO: graphics/canvas.cpp
   util/appserverconfig.cpp util/looper.cpp util/handler.cpp util/application.cpp
   util/message.cpp util/messenger.cpp util/messagequeue.cpp util/invoker.cpp

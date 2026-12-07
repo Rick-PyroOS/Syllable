@@ -23,6 +23,9 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 	menuView = new MenusLayoutView(cFrame);
 	textviewView = new TextViewsLayoutView(cFrame);
 	fieldsView = new FieldsLayoutView(cFrame);
+	itemListView = new ItemListLayoutView(cFrame);
+	tableView = new TableLayoutView(cFrame);
+	gridView = new GridLayoutView(cFrame);
 	viewsView = new ViewsLayoutView(cFrame);
 
 	_SetupMenus();
@@ -35,8 +38,11 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 	m_pcTabView->AppendTab("Calendar and Time Selectors",(View*)datesLayoutView);
 	m_pcTabView->AppendTab("Controls", (View*)controlsLayoutView);
 	m_pcTabView->AppendTab("Dropdown and Popup Menus", (View*)menuView);
+	m_pcTabView->AppendTab("Grid", (View*)gridView);
+	m_pcTabView->AppendTab("Item List", (View*)itemListView);
 	m_pcTabView->AppendTab("Labels", (View*)labelView);
 	m_pcTabView->AppendTab("Lists & Trees", (View*)listsAndTreesViewLayoutView);
+	m_pcTabView->AppendTab("Table", (View*)tableView);
 	m_pcTabView->AppendTab("TextView", (View*)textviewView);
 	m_pcTabView->AppendTab("Text Fields", (View*)fieldsView);
 	m_pcTabView->AppendTab("Views", (View*)viewsView);

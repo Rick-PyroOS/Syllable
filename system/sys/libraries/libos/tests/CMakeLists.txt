@@ -5,7 +5,7 @@
 # os::LRUCache, the thread-safe os::ConcurrentQueue and
 # os::ConcurrentRingBuffer, os::FuzzyString, os::Directory's static
 # Exists() and Create(), os::CallbackList, and os::Looper's callback timers
-# and Post().
+# and Post(), and os::ItemList's row offsets and selection.
 # They need no app server: run them from a Terminal, all or some,
 #
 #   /system/development/tests/LibosTests
@@ -27,7 +27,7 @@ syllable_program(libos_tests OUTPUT_NAME LibosTests
           deque_test.cpp priorityqueue_test.cpp set_test.cpp lrucache_test.cpp
           concurrent_test.cpp
           fuzzystring_test.cpp directory_test.cpp
-          looper_callback_test.cpp callbacklist_test.cpp
+          looper_callback_test.cpp callbacklist_test.cpp itemlistcore_test.cpp
   OPTIONS -O2 -Wall
   LIBS libos syllable::gtest_main ${_install})
 
@@ -41,7 +41,7 @@ set_target_properties(libos_tests PROPERTIES NO_SYSTEM_FROM_IMPORTED ON)
 #
 #   /system/development/tests/LibosGuiTests
 syllable_program(libos_gui_tests OUTPUT_NAME LibosGuiTests
-  SOURCES gui_test_main.cpp view_callbacks_test.cpp
+  SOURCES gui_test_main.cpp view_callbacks_test.cpp itemlist_test.cpp
           ../graphics/tests/host/textengine_test.cpp
   OPTIONS -O2 -Wall
   LIBS libos syllable::cairo syllable::gtest ${_install})

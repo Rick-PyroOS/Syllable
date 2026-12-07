@@ -24,6 +24,7 @@
 #include <graphics/penstyle.h>
 #include <graphics/shape.h>
 #include <graphics/svgimage.h>
+#include <graphics/textmetrics.h>
 #include <gui/view.h>
 #include <util/appserverconfig.h>
 #include <util/json.h>
@@ -634,17 +635,87 @@ void DefaultControlLook::DrawMenuSeparator( Graphics& cGraphics, os::View* pcVie
 
 void DefaultControlLook::DrawListHeader( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
 {
-	// TODO: not drawn yet
+	// The window's colour, a step towards the text, with a line under it
+	Colour cNormal( Colour::COL_NORMAL );
+	Colour cText( Colour::COL_TEXT );
+	Colour cBackground, cLine;
+	Blend( cBackground, cNormal, cText, 0.035 );
+	Blend( cLine, cNormal, cText, 0.18 );
+
+	FillStyleSolid cFill( cBackground );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillRectangle( cRect );
+	FillStyleSolid cLineFill( cLine );
+	cGraphics.SetFillStyle( cLineFill );
+	cGraphics.FillRectangle( os::Rect( cRect.left, cRect.bottom, cRect.right, cRect.bottom ) );
 }
 
 void DefaultControlLook::DrawListColumn( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
 {
-	// TODO: not drawn yet
+	// Hover and pressed are washes of the text colour over the header; the
+	// sort column (STATE_SELECTED) shows only by its arrow and title.  A
+	// short divider at the right edge, inset from the top and bottom
+	Colour cNormal( Colour::COL_NORMAL );
+	Colour cText( Colour::COL_TEXT );
+	if( !( nState & STATE_DISABLED ) && ( nState & ( STATE_HOVER | STATE_ACTIVE ) ) )
+	{
+		Colour cWash;
+		Blend( cWash, cNormal, cText, ( nState & STATE_ACTIVE ) ? 0.12 : 0.07 );
+		FillStyleSolid cFill( cWash );
+		cGraphics.SetFillStyle( cFill );
+		cGraphics.FillRectangle( os::Rect( cRect.left, cRect.top, cRect.right, cRect.bottom - 1.0f ) );
+	}
+	Colour cDivider;
+	Blend( cDivider, cNormal, cText, 0.18 );
+	FillStyleSolid cDividerFill( cDivider );
+	cGraphics.SetFillStyle( cDividerFill );
+	cGraphics.FillRectangle( os::Rect( cRect.right, cRect.top + 5.0f, cRect.right, cRect.bottom - 5.0f ) );
 }
 
 void DefaultControlLook::DrawListRow( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, int nRow, uint32 nState )
 {
-	// TODO: not drawn yet
+	// A rounded highlight inset from the row's edges, so rows read as
+	// items in a list rather than stripes across it.  The selection is
+	// the selection colour (the quieter pair when the list doesn't have the
+	// focus or its window isn't active); hover is a lighter wash of the
+	// text colour.  Nothing is drawn for a plain row: the list's background
+	// shows through
+	const bool bSelected = ( nState & STATE_SELECTED ) != 0;
+	const bool bHover = ( nState & STATE_HOVER ) != 0 && !( nState & STATE_DISABLED );
+	if( !bSelected && !bHover )
+		return;
+
+	os::Rect cBox = cRect;
+	cBox.Resize( 6.0f, 1.0f, -6.0f, -1.0f );
+	if( !cBox.IsValid() )
+		return;
+
+	Colour cFillColour;
+	if( bSelected )
+	{
+		Colour cText;
+		uint32 nSelState = nState;
+		if( !( nState & STATE_FOCUSED ) )
+			nSelState |= STATE_INACTIVE_WINDOW;
+		GetSelectionColours( pcView, nSelState, cFillColour, cText );
+		// Pressed: a little deeper
+		if( nState & STATE_ACTIVE )
+			Shade( cFillColour, cFillColour, IsDarkMode() ? 1.15 : 0.92 );
+	}
+	else
+	{
+		Colour cNormal( Colour::COL_NORMAL );
+		Colour cText( Colour::COL_TEXT );
+		// Lighter than the quiet (unfocused) selection, so a hovered row
+		// never looks selected
+		Blend( cFillColour, cNormal, cText, ( nState & STATE_ACTIVE ) ? 0.12 : 0.04 );
+	}
+
+	Shape cShape;
+	cShape.RoundRectangle( cBox, GetCornerRadius( pcView ) + 2 );
+	FillStyleSolid cFill( cFillColour );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillShape( cShape );
 }
 
 void DefaultControlLook::DrawTreeExpander( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
@@ -869,4 +940,123 @@ void DefaultControlLook::DrawFieldGlyph( Graphics& cGraphics, os::View* pcView, 
 		cGraphics.SetPen( cPen );
 		cGraphics.DrawShape( cCross );
 	}
+}
+
+void DefaultControlLook::DrawSectionHeader( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const os::String& cTitle, uint32 nState )
+{
+	// Quiet text, low in its row so it sits with the items under it
+	Colour cText( Colour::COL_TEXT );
+	Colour cNormal( Colour::COL_NORMAL );
+	Blend( cText, cText, cNormal, ( nState & STATE_DISABLED ) ? 0.7 : 0.45 );
+
+	os::Rect cBox = cRect;
+	// Indented as ItemDelegate indents a row's icon and text
+	cBox.left += 12.0f;
+	cBox.right -= 12.0f;
+	cBox.bottom -= 3.0f;
+	if( !cBox.IsValid() )
+		return;
+
+	TextLayout cLayout;
+	cLayout.SetText( cTitle );
+	cLayout.SetEllipsize( TEXTLAYOUT_ELLIPSIZE_END );
+	cLayout.SetSingleParagraphMode( true );
+	cLayout.SetAlignment( TEXTLAYOUT_ALIGN_LEFT );
+	cLayout.SetVertAlignment( TEXTLAYOUT_ALIGN_BOTTOM );
+	PenStyle cPen( cText );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawTextLayout( cBox, cLayout );
+}
+
+os::Point DefaultControlLook::GetKeyCapSize( os::View* pcView, const os::String& cKeys )
+{
+	// The text plus 7 points each side, never narrower than it is tall
+	const os::Point cText = MeasureText( cKeys, false );
+	const float vHeight = ceil( cText.y ) + 4.0f;
+	const float vWidth = ceil( cText.x ) + 14.0f;
+	return( os::Point( vWidth < vHeight ? vHeight : vWidth, vHeight ) );
+}
+
+void DefaultControlLook::DrawKeyCap( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const os::String& cKeys, uint32 nState )
+{
+	// A soft rounded box a step away from what is behind it, with the keys
+	// in quiet text.  On a selected row it is tinted from the selection's
+	// text colour, so it reads on the selection
+	Colour cBehind, cInk;
+	if( nState & STATE_SELECTED )
+	{
+		uint32 nSelState = nState;
+		if( !( nState & STATE_FOCUSED ) )
+			nSelState |= STATE_INACTIVE_WINDOW;
+		GetSelectionColours( pcView, nSelState, cBehind, cInk );
+	}
+	else
+	{
+		cBehind = Colour( Colour::COL_NORMAL );
+		cInk = Colour( Colour::COL_TEXT );
+	}
+
+	os::Rect cBox = cRect;
+	cBox.Resize( 0.5f, 0.5f, -0.5f, -0.5f );
+	if( !cBox.IsValid() )
+		return;
+	Shape cShape;
+	cShape.RoundRectangle( cBox, GetCornerRadius( pcView ) );
+
+	Colour cFillColour, cBorder, cText;
+	Blend( cFillColour, cBehind, cInk, 0.08 );
+	Blend( cBorder, cBehind, cInk, 0.2 );
+	Blend( cText, cInk, cBehind, ( nState & STATE_DISABLED ) ? 0.6 : 0.25 );
+
+	FillStyleSolid cFill( cFillColour );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillShape( cShape );
+	PenStyle cBorderPen( cBorder, 1.0 );
+	cGraphics.SetPen( cBorderPen );
+	cGraphics.DrawShape( cShape );
+
+	TextLayout cLayout;
+	cLayout.SetText( cKeys );
+	cLayout.SetSingleParagraphMode( true );
+	cLayout.SetAlignment( TEXTLAYOUT_ALIGN_CENTER );
+	cLayout.SetVertAlignment( TEXTLAYOUT_ALIGN_MIDDLE );
+	PenStyle cTextPen( cText );
+	cGraphics.SetPen( cTextPen );
+	cGraphics.DrawTextLayout( cRect, cLayout );
+}
+
+void DefaultControlLook::DrawGridTile( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
+{
+	// A soft card, so the grid reads as tiles even before anything is
+	// selected; the selection fills it with the selection colour (the
+	// quieter pair without the focus), hover and pressed deepen the card
+	const bool bSelected = ( nState & STATE_SELECTED ) != 0;
+	const bool bDisabled = ( nState & STATE_DISABLED ) != 0;
+	Colour cFillColour;
+	if( bSelected )
+	{
+		Colour cText;
+		uint32 nSelState = nState;
+		if( !( nState & STATE_FOCUSED ) )
+			nSelState |= STATE_INACTIVE_WINDOW;
+		GetSelectionColours( pcView, nSelState, cFillColour, cText );
+		if( nState & STATE_ACTIVE )
+			Shade( cFillColour, cFillColour, IsDarkMode() ? 1.15 : 0.92 );
+	}
+	else
+	{
+		Colour cNormal( Colour::COL_NORMAL );
+		Colour cText( Colour::COL_TEXT );
+		double vMix = 0.035;
+		if( !bDisabled && ( nState & STATE_ACTIVE ) )
+			vMix = 0.12;
+		else if( !bDisabled && ( nState & STATE_HOVER ) )
+			vMix = 0.07;
+		Blend( cFillColour, cNormal, cText, vMix );
+	}
+	Shape cShape;
+	cShape.RoundRectangle( cRect, GetCornerRadius( pcView ) + 4 );
+	FillStyleSolid cFill( cFillColour );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillShape( cShape );
 }
