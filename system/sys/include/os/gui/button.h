@@ -24,6 +24,9 @@
 #include <atheos/types.h>
 
 #include <gui/control.h>
+#include <util/callbacklist.h>
+
+#include <functional>
 
 namespace os
 {
@@ -31,31 +34,57 @@ namespace os
 }
 #endif
 
-/** Simple push-button class.
+class Image;
+
+/** A push button, toggle button or radio-style button, with a label, an
+ *  icon or both.
  * \ingroup gui
  * \par Description:
- *	A button object renders a labeled button and accept user-input
- *	through the mouse or keyboard. The button will Invoke() the
- *	Control if the user click it with the mouse or hit space or
- *	enter while the button have focus (it will take focus when
- *	clicked). Each window can have a "default" button assigned
- *	with the os::Window::SetDefaultButton() member. The default
- *	button can be invoked with the Enter key even when it don't
- *	have the focus.
- *	
- * \sa Control, Invoker, View
- * \author	Kurt Skauen (kurt@atheos.cx)
+ *	Drawn by the graphics::ControlLook.  A button has a style: STYLE_NORMAL
+ *	(raised), STYLE_FLAT (no frame until the mouse is over it: toolbars
+ *	and icon buttons), STYLE_ACCENT (filled with the accent colour: the
+ *	main action of a dialog) or STYLE_DESTRUCTIVE (filled in the error
+ *	colour: delete, erase).
+ * \par
+ *	An icon (SetIcon()) goes to the left of the label by default, or
+ *	right, above or below it (SetIconPosition()); a button with an icon
+ *	and no label is an icon button.  The old ImageButton is a Button
+ *	with an icon.
+ * \par
+ *	Clicks arrive as the button's message (as always) and as on_click()
+ *	lambdas; a toggle or radio button also calls on_toggled( bool ).
+ * \code
+ *	Button* pcSave = new Button( Rect(), "save", "Save", NULL );
+ *	pcSave->SetStyle( Button::STYLE_ACCENT );
+ *	pcSave->on_click( [this]() { Save(); } );
+ * \endcode
  *****************************************************************************/
-
-
 class Button : public Control
 {
 public:
 	enum InputMode {
-		InputModeNormal,
-		InputModeToggle,
-		InputModeRadio
+		InputModeNormal,	///< A push button: clicks
+		InputModeToggle,	///< On and off: each click flips it
+		InputModeRadio		///< On when clicked; something else turns it off
 	};
+
+	enum Style {
+		STYLE_NORMAL,		///< Raised
+		STYLE_FLAT,			///< No frame until hovered
+		STYLE_ACCENT,		///< Filled with the accent colour
+		STYLE_DESTRUCTIVE	///< Filled with the error colour
+	};
+
+	enum IconPosition {
+		ICON_LEFT,			///< Icon, then label (the default)
+		ICON_RIGHT,			///< Label, then icon
+		ICON_TOP,			///< Icon above the label
+		ICON_BOTTOM			///< Icon below the label
+	};
+
+	typedef std::function<void()> ClickHandler;
+	typedef std::function<void( bool )> ToggleHandler;
+
 public:
     Button( Rect cFrame, const String& cName, const String& cLabel, Message* pcMessage,
 	    uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP, uint32 nFlags  = WID_WILL_DRAW | WID_CLEAR_BACKGROUND | WID_FULL_UPDATE_ON_RESIZE );
@@ -75,10 +104,49 @@ public:
     virtual void LabelChanged( const String& cNewLabel );
     virtual void EnableStatusChanged( bool bIsEnabled );
     virtual bool Invoked( Message* pcMessage );
-    
+
 	void SetInputMode( InputMode eInputMode );
 	InputMode GetInputMode() const;
 
+	/** How the button is drawn (STYLE_NORMAL by default). */
+	void SetStyle( Style eStyle );
+	Style GetStyle() const;
+
+	/** The icon; the button takes ownership (deletes it), NULL for none.
+	 *  It is drawn at its own size unless SetIconSize() says otherwise,
+	 *  and greyed when the button is disabled. */
+	void SetIcon( Image* pcIcon );
+	Image* GetIcon() const;
+	/** Take the icon back without deleting it. */
+	Image* ReleaseIcon();
+	void SetIconPosition( IconPosition ePosition );
+	IconPosition GetIconPosition() const;
+	/** The size to draw the icon at; ( 0, 0 ), the default, for its own. */
+	void SetIconSize( const Point& cSize );
+	Point GetIconSize() const;
+
+	/** Whether the label is drawn (true by default).  Hidden, the label
+	 *  still names the button (tooltips, accessibility): an icon button
+	 *  with a name. */
+	void SetLabelShown( bool bShown );
+	bool IsLabelShown() const;
+
+	/** Called on each click (the mouse released over the button, Enter,
+	 *  Space or the shortcut), after the message is sent. */
+	HandlerId on_click( ClickHandler fnHandler );
+	/** Called when a toggle or radio button turns on or off. */
+	HandlerId on_toggled( ToggleHandler fnHandler );
+	/** Remove a handler added with on_click(), on_toggled() or one of
+	 *  View's on_*(). */
+	bool remove_handler( HandlerId nId );
+
+	/** The state the control look draws the button with (hover, pressed,
+	 *  checked, focused, default, the style); for subclasses and tests. */
+	uint32 GetLookState() const;
+
+protected:
+	/** Fire on_click().  Subclasses that click in their own way call it. */
+	void Clicked();
 
 private:
     Button& operator=( const Button& );

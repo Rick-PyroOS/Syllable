@@ -122,3 +122,27 @@ void ControlLook::DrawGridTile( Graphics& cGraphics, os::View* pcView, const os:
 {
 	DrawListRow( cGraphics, pcView, cRect, 0, nState );
 }
+
+void ControlLook::DrawProgressBarBusy( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vPhase, os::orientation eOrientation, uint32 nState )
+{
+	DrawProgressBar( cGraphics, pcView, cRect, vPhase, eOrientation, nState );
+}
+
+os::Rect ControlLook::GetMenuItemPadding( os::View* pcView )
+{
+	return( os::Rect( 8.0f, 3.0f, 8.0f, 3.0f ) );
+}
+
+void ControlLook::DrawAlertIcon( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, AlertIcon eIcon, uint32 nState )
+{
+}
+
+void ControlLook::DrawCalendarDay( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
+{
+	DrawListRow( cGraphics, pcView, cRect, 0, nState );
+}
+
+float ControlLook::GetSplitterThickness( os::View* pcView )
+{
+	return( 6.0f );
+}

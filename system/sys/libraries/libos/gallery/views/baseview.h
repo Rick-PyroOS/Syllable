@@ -18,12 +18,10 @@ struct Style{
 class BaseView : public os::View{
 public:
 
-	BaseView(const os::Rect& cFrame) : os::View(cFrame, "",os::CF_FOLLOW_ALL){
+	BaseView(const os::Rect& cFrame) : os::View(cFrame, "",os::CF_FOLLOW_ALL, os::WID_TRANSPARENT | os::WID_FULL_UPDATE_ON_RESIZE){
 		m_pcView = new os::LayoutView(cFrame, "",NULL,os::CF_FOLLOW_ALL);
 		m_pcRoot = new os::VLayoutNode("__root__");
 		m_pcRoot->SetBorders(os::Rect(5,5,5,5));
-
-		m_pcRoot->AddChild(new os::Separator( os::Rect(), "separator", os::HORIZONTAL ),0);
 
 		os::VLayoutSpacer* spacer = new os::VLayoutSpacer("");
 		spacer->SetWeight(0);

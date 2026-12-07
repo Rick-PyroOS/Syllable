@@ -28,7 +28,8 @@
 #include <util/message.h>
 #include <macros.h>
 
-#include "stdbitmaps.h"
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
 
 using namespace os;
 
@@ -39,6 +40,17 @@ enum
 	HIT_KNOB, 
 	HIT_ARROW 
 };
+
+//what the mouse is over, besides the arrows (0 to 3)
+enum
+{
+	HOVER_NONE = -1,
+	HOVER_KNOB = 4,
+	HOVER_TRACK = 5
+};
+
+//the shortest the knob gets, in pixels
+static const float KNOB_MIN_SIZE = 24.0f;
 
 //used to set a timer on the scrollbar
 enum
@@ -66,6 +78,7 @@ public:
 		m_pcTarget = NULL; //the target is null
 		m_bFirstTick = true; //first tick is true
 		memset( m_abArrowStates, 0, sizeof( m_abArrowStates ) ); //allocate memory for the states of the arrows
+		m_nHover = HOVER_NONE;
 	}
 
 	View *m_pcTarget; //the target to send messages to
@@ -83,30 +96,8 @@ public:
 	Point m_cHitPos; //the position hit
 	int m_nHitButton; //the button hit
 	int m_nHitState; //the state hit
+	int m_nHover; //what the mouse is over: an arrow (0-3), HOVER_KNOB, HOVER_TRACK or HOVER_NONE
 };
-
-
-//should be a static member in os::Color32_s???
-static Color32_s Tint( const Color32_s & sColor, float vTint )
-{
-	int r = int ( ( float ( sColor.red ) * vTint + 127.0f * ( 1.0f - vTint ) ) );
-	int g = int ( ( float ( sColor.green ) * vTint + 127.0f * ( 1.0f - vTint ) ) );
-	int b = int ( ( float ( sColor.blue ) * vTint + 127.0f * ( 1.0f - vTint ) ) );
-
-	if( r < 0 )
-		r = 0;
-	else if( r > 255 )
-		r = 255;
-	if( g < 0 )
-		g = 0;
-	else if( g > 255 )
-		g = 255;
-	if( b < 0 )
-		b = 0;
-	else if( b > 255 )
-		b = 255;
-	return ( Color32_s( r, g, b, sColor.alpha ) );
-}
 
 
 /** libSyllable os::ScrollBar
@@ -121,7 +112,7 @@ static Color32_s Tint( const Color32_s & sColor, float vTint )
  * \param nResizeMask - Determines what way the ScrollBar will follow the rest of the window.  Default is CF_FOLLOW_LEFT|CF_FOLLOW_TOP.
  * \author	Kurt Skauen with modifications by Rick Caudill(rick@syllable.org)
  *****************************************************************************/
-ScrollBar::ScrollBar( const Rect & cFrame, const String& cName, Message * pcMsg, float vMin, float vMax, int nOrientation, uint32 nResizeMask ):Control( cFrame, cName, "", pcMsg, nResizeMask, WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE )
+ScrollBar::ScrollBar( const Rect & cFrame, const String& cName, Message * pcMsg, float vMin, float vMax, int nOrientation, uint32 nResizeMask ):Control( cFrame, cName, "", pcMsg, nResizeMask, WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE | WID_TRANSPARENT )
 {
 	m = new Private;
 	m->m_nOrientation = nOrientation;
@@ -272,7 +263,7 @@ View *ScrollBar::GetScrollTarget( void )
 //look at os::View
 Point ScrollBar::GetPreferredSize( bool bLargest ) const
 {
-	float w = 16.0f; //hard-coded width?
+	float w = graphics::ControlLook::Get()->GetScrollBarSize( const_cast<ScrollBar*>( this ) );
 	float l = ( bLargest ) ? COORD_MAX : 0;
 
 	if( m->m_nOrientation == HORIZONTAL )
@@ -415,6 +406,8 @@ void ScrollBar::MouseDown( const Point & cPosition, uint32 nButtons )
 			/*update the position and the hit state*/
 			m->m_cHitPos = cPosition - cKnobFrame.LeftTop();
 			m->m_nHitState = HIT_KNOB;
+			Invalidate();
+			Flush();
 			return;
 		}
 
@@ -535,6 +528,11 @@ void ScrollBar::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcD
 
 	//reset to hit none
 	//and then focus somewhere else
+	if( m->m_nHitState == HIT_KNOB )
+	{
+		Invalidate();
+		Flush();
+	}
 	m->m_nHitState = HIT_NONE;
 	MakeFocus( false );
 }
@@ -547,6 +545,26 @@ void ScrollBar::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Me
 	{
 		View::MouseMove( cNewPos, nCode, nButtons, pcData );
 		return;
+	}
+
+	//what the mouse is over now
+	int nHover = HOVER_NONE;
+	if( nCode != MOUSE_EXITED && GetBounds().DoIntersect( cNewPos ) )
+	{
+		nHover = HOVER_TRACK;
+		for( int i = 0; i < 4; ++i )
+		{
+			if( m->m_acArrowRects[i].DoIntersect( cNewPos ) )
+				nHover = i;
+		}
+		if( nHover == HOVER_TRACK && GetKnobFrame().DoIntersect( cNewPos ) )
+			nHover = HOVER_KNOB;
+	}
+	if( nHover != m->m_nHover )
+	{
+		m->m_nHover = nHover;
+		Invalidate();
+		Flush();
 	}
 
 	//check to see if we hit an arrow
@@ -671,145 +689,51 @@ void ScrollBar::Activated( bool bIsActive )
 //look at os::View
 void ScrollBar::Paint( const Rect & cUpdateRect )
 {
-	Rect cBounds = GetBounds();
-	Rect cKnobFrame = GetKnobFrame();
+	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
+}
 
-	if( IsEnabled() )
-	{
-		SetEraseColor( get_default_color( COL_SCROLLBAR_KNOB ) );
-	}
-	else
-	{
-		SetEraseColor( get_default_color( COL_NORMAL ) );
-	}
+void ScrollBar::Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics )
+{
+	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
+	const orientation eOrientation = m->m_nOrientation == HORIZONTAL ? HORIZONTAL : VERTICAL;
+	const bool bEnabled = IsEnabled();
+	const uint32 nBase = bEnabled ? 0 : graphics::ControlLook::STATE_DISABLED;
 
-	if( IsEnabled() && HasFocus() )
-	{
-		SetFgColor( get_default_color( COL_FOCUS ) );
-		DrawLine( Point( cKnobFrame.left, cKnobFrame.top ), Point( cKnobFrame.right, cKnobFrame.top ) );
-		DrawLine( Point( cKnobFrame.right, cKnobFrame.bottom ) );
-		DrawLine( Point( cKnobFrame.left, cKnobFrame.bottom ) );
-		DrawLine( Point( cKnobFrame.left, cKnobFrame.top ) );
-		cKnobFrame.Resize(1, 1, -1, -1);
-	}
+	// The trough, stronger while the mouse is over the bar
+	uint32 nTrack = nBase;
+	if( bEnabled && m->m_nHover != HOVER_NONE )
+		nTrack |= graphics::ControlLook::STATE_HOVER;
+	pcLook->DrawScrollBarTrack( cGraphics, this, GetBounds(), eOrientation, nTrack );
 
-	DrawFrame( cKnobFrame, FRAME_RAISED );
-
-	if( m->m_nOrientation == HORIZONTAL )
-	{
-		if( cKnobFrame.Width() > 30.0f )
-		{
-			const float vDist = 5.0f;
-			float vCenter = cKnobFrame.left + ( cKnobFrame.Width() + 1.0f ) * 0.5f;
-
-			SetFgColor( get_default_color( COL_SHINE ) );
-			DrawLine( Point( vCenter - vDist, cKnobFrame.top + 4.0f ), Point( vCenter - vDist, cKnobFrame.bottom - 4.0f ) );
-			DrawLine( Point( vCenter, cKnobFrame.top + 4.0f ), Point( vCenter, cKnobFrame.bottom - 4.0f ) );
-			DrawLine( Point( vCenter + vDist, cKnobFrame.top + 4.0f ), Point( vCenter + vDist, cKnobFrame.bottom - 4.0f ) );
-
-			SetFgColor( get_default_color( COL_SHADOW ) );
-			vCenter -= 1.0f;
-			DrawLine( Point( vCenter - vDist, cKnobFrame.top + 4.0f ), Point( vCenter - vDist, cKnobFrame.bottom - 4.0f ) );
-			DrawLine( Point( vCenter, cKnobFrame.top + 4.0f ), Point( vCenter, cKnobFrame.bottom - 4.0f ) );
-			DrawLine( Point( vCenter + vDist, cKnobFrame.top + 4.0f ), Point( vCenter + vDist, cKnobFrame.bottom - 4.0f ) );
-		}
-	}
-	else
-	{
-		if( cKnobFrame.Height() > 30.0f )
-		{
-			const float vDist = 5.0f;
-			float vCenter = cKnobFrame.top + ( cKnobFrame.Height() + 1.0f ) * 0.5f;
-
-			SetFgColor( get_default_color( COL_SHINE ) );
-			DrawLine( Point( cKnobFrame.left + 4.0f, vCenter - vDist ), Point( cKnobFrame.right - 4.0f, vCenter - vDist ) );
-			DrawLine( Point( cKnobFrame.left + 4.0f, vCenter ), Point( cKnobFrame.right - 4.0f, vCenter ) );
-			DrawLine( Point( cKnobFrame.left + 4.0f, vCenter + vDist ), Point( cKnobFrame.right - 4.0f, vCenter + vDist ) );
-
-			SetFgColor( get_default_color( COL_SHADOW ) );
-			vCenter -= 1.0f;
-			DrawLine( Point( cKnobFrame.left + 4.0f, vCenter - vDist ), Point( cKnobFrame.right - 4.0f, vCenter - vDist ) );
-			DrawLine( Point( cKnobFrame.left + 4.0f, vCenter ), Point( cKnobFrame.right - 4.0f, vCenter ) );
-			DrawLine( Point( cKnobFrame.left + 4.0f, vCenter + vDist ), Point( cKnobFrame.right - 4.0f, vCenter + vDist ) );
-		}
-	}
-
-	if( IsEnabled() )
-	{
-		SetFgColor( get_default_color( COL_SCROLLBAR_BG ) );
-	}
-	else
-	{
-		SetFgColor( get_default_color( COL_NORMAL ) );
-	}
-
-	cBounds.left += 1;
-	cBounds.top += 1;
-	cBounds.right -= 1;
-	cBounds.bottom -= 1;
-
-	Rect cFrame( m->m_cKnobArea );
-
-	if( m->m_nOrientation == HORIZONTAL )
-	{
-		cFrame.right = cKnobFrame.left - 1.0f;
-	}
-	else
-	{
-		cFrame.bottom = cKnobFrame.top - 1.0f;
-	}
-	FillRect( cFrame );
-
-	cFrame = m->m_cKnobArea;
-	if( m->m_nOrientation == HORIZONTAL )
-	{
-		cFrame.left = cKnobFrame.right + 1.0f;
-	}
-	else
-	{
-		cFrame.top = cKnobFrame.bottom + 1.0f;
-	}
-	FillRect( cFrame );
-	if( m->m_nOrientation == HORIZONTAL )
-	{
-		SetFgColor( Tint( get_default_color( COL_SHADOW ), 0.5f ) );
-		DrawLine( Point( m->m_cKnobArea.left, m->m_cKnobArea.top - 1.0f ), Point( m->m_cKnobArea.right, m->m_cKnobArea.top - 1.0f ) );
-		SetFgColor( Tint( get_default_color( COL_SHINE ), 0.6f ) );
-		DrawLine( Point( m->m_cKnobArea.left, m->m_cKnobArea.bottom + 1.0f ), Point( m->m_cKnobArea.right, m->m_cKnobArea.bottom + 1.0f ) );
-	}
-	else
-	{
-		SetFgColor( Tint( get_default_color( COL_SHADOW ), 0.5f ) );
-		DrawLine( Point( m->m_cKnobArea.left - 1.0f, m->m_cKnobArea.top ), Point( m->m_cKnobArea.left - 1.0f, m->m_cKnobArea.bottom ) );
-		SetFgColor( Tint( get_default_color( COL_SHINE ), 0.6f ) );
-		DrawLine( Point( m->m_cKnobArea.right + 1.0f, m->m_cKnobArea.top ), Point( m->m_cKnobArea.right + 1.0f, m->m_cKnobArea.bottom ) );
-	}
-
-
+	// The arrows
 	for( int i = 0; i < 4; ++i )
 	{
-		if( m->m_acArrowRects[i].IsValid()) //add && (i == 0 || i==3) to for only two button scrollbars
-		{
-			Rect cBmRect;
-			Bitmap *pcBitmap;
+		if( !m->m_acArrowRects[i].IsValid() )
+			continue;
+		graphics::ControlLook::ArrowDirection eDirection;
+		if( eOrientation == HORIZONTAL )
+			eDirection = ( i & 0x01 ) ? graphics::ControlLook::ARROW_RIGHT : graphics::ControlLook::ARROW_LEFT;
+		else
+			eDirection = ( i & 0x01 ) ? graphics::ControlLook::ARROW_DOWN : graphics::ControlLook::ARROW_UP;
+		uint32 nState = nBase;
+		if( bEnabled && m->m_nHover == i )
+			nState |= graphics::ControlLook::STATE_HOVER;
+		if( bEnabled && m->m_abArrowStates[i] )
+			nState |= graphics::ControlLook::STATE_ACTIVE;
+		pcLook->DrawScrollBarButton( cGraphics, this, m->m_acArrowRects[i], eDirection, nState );
+	}
 
-			if( m->m_nOrientation == HORIZONTAL )
-			{
-				pcBitmap = get_std_bitmap( ( ( i & 0x01 ) ? BMID_ARROW_RIGHT : BMID_ARROW_LEFT ), 0, &cBmRect );
-			}
-			else
-			{
-				pcBitmap = get_std_bitmap( ( ( i & 0x01 ) ? BMID_ARROW_DOWN : BMID_ARROW_UP ), 0, &cBmRect );
-			}
-			DrawFrame( m->m_acArrowRects[i], ( m->m_abArrowStates[i] ? FRAME_RECESSED : FRAME_RAISED ) | FRAME_THIN );
-
-			SetDrawingMode( DM_OVER );
-
-			DrawBitmap( pcBitmap, cBmRect, cBmRect.Bounds() + Point( ( m->m_acArrowRects[i].Width(  ) + 1.0f ) * 0.5 - ( cBmRect.Width(  ) + 1.0f ) * 0.5, ( m->m_acArrowRects[i].Height(  ) + 1.0f ) * 0.5 - ( cBmRect.Height(  ) + 1.0f ) * 0.5 ) + m->m_acArrowRects[i].LeftTop(  ) );
-
-			SetDrawingMode( DM_COPY );
-
-		}
+	// The knob, when there is something to scroll
+	if( m->m_vMax > m->m_vMin && m->m_vProportion < 1.0f )
+	{
+		uint32 nKnob = nBase;
+		if( bEnabled && ( m->m_nHover == HOVER_KNOB || m->m_nHover == HOVER_TRACK ) )
+			nKnob |= graphics::ControlLook::STATE_HOVER;
+		if( bEnabled && m->m_nHitState == HIT_KNOB )
+			nKnob |= graphics::ControlLook::STATE_ACTIVE;
+		if( bEnabled && HasFocus() )
+			nKnob |= graphics::ControlLook::STATE_FOCUSED;
+		pcLook->DrawScrollBarThumb( cGraphics, this, GetKnobFrame(), eOrientation, nKnob );
 	}
 }
 
@@ -823,7 +747,7 @@ float ScrollBar::_PosToVal( Point cPos ) const
 	//if horizontal
 	if( m->m_nOrientation == HORIZONTAL )
 	{
-		float vSize = ( m->m_cKnobArea.Width() + 1.0f ) * m->m_vProportion; //size becomes (width + 1) * proportion
+		float vSize = std::min( m->m_cKnobArea.Width() + 1.0f, std::max( KNOB_MIN_SIZE, ( m->m_cKnobArea.Width() + 1.0f ) * m->m_vProportion ) ); //the knob's length, as GetKnobFrame() works it out
 		float vLen = ( m->m_cKnobArea.Width() + 1.0f ) - vSize; //length becomes (width + 1) - size
 
 		if( vLen > 0.0f ) //so if length is greater than 0
@@ -839,7 +763,7 @@ float ScrollBar::_PosToVal( Point cPos ) const
 
 		//size is (height + 1) * proportion
 		//len is (height + 1) - size;
-		float vSize = ( m->m_cKnobArea.Height() + 1.0f ) * m->m_vProportion;
+		float vSize = std::min( m->m_cKnobArea.Height() + 1.0f, std::max( KNOB_MIN_SIZE, ( m->m_cKnobArea.Height() + 1.0f ) * m->m_vProportion ) );
 		float vLen = ( m->m_cKnobArea.Height() + 1.0f ) - vSize;
 
 		if( vLen > 0.0f ) //if length is greater than 0
@@ -857,82 +781,37 @@ float ScrollBar::_PosToVal( Point cPos ) const
 //see os::View
 void ScrollBar::FrameSized( const Point & cDelta )
 {
-	Rect cBounds = GetBounds(); //get the current bounds
-	Rect cArrowRect = cBounds; //make an arrow rect using bounds
+	// An arrow at each end, as long as the bar is thick, and the knob in
+	// between.  A bar too short for both and a usable knob has no arrows.
+	Rect cBounds = GetBounds();
+	const Rect cNone( 0.0f, 0.0f, -1.0f, -1.0f );
+	for( int i = 0; i < 4; ++i )
+		m->m_acArrowRects[i] = cNone;
+	m->m_cKnobArea = cBounds;
 
-	m->m_cKnobArea = cBounds; // the knob area is the same as the whole bounds
-
-	//if horizontal
 	if( m->m_nOrientation == HORIZONTAL )
 	{
-		//the right part of the rect will become the height +1 * 0.7??? -1.0f   have no clue why such a number  lol
-		cArrowRect.right = ceil( ( cArrowRect.Height() + 1.0f ) * 0.7 ) - 1.0f;  //ahhh, hard-coded numbers
-		float vWidth = cArrowRect.Width() + 1.0f; //the width will become the whole width + 1
-
-		m->m_acArrowRects[0] = cArrowRect; // the first arrow's rect will be the current arrow rect
-		m->m_acArrowRects[1] = cArrowRect + Point( vWidth, 0.0f );  //the second arrow's rect will be current rect plus the width
-		m->m_acArrowRects[2] = cArrowRect + Point( cBounds.Width() - vWidth * 2.0f + 1.0f, 0.0f ); //for the next two, do the same thing
-		m->m_acArrowRects[3] = cArrowRect + Point( cBounds.Width() - vWidth + 1.0f, 0.0f );
-
-		if( m->m_acArrowRects[0].right > m->m_acArrowRects[3].left )  //if the first arrow's right is greater than the last left
+		const float vArrow = cBounds.Height() + 1.0f;
+		if( cBounds.Width() + 1.0f >= vArrow * 2.0f + KNOB_MIN_SIZE )
 		{
-			//adjust values
-			m->m_acArrowRects[0].right = floor( ( cBounds.Width() + 1.0f ) * 0.5f - 1.0f );
-			m->m_acArrowRects[3].left = m->m_acArrowRects[0].right + 1.0f;
-			m->m_acArrowRects[1].left = m->m_acArrowRects[0].right + 1.0f;
-			m->m_acArrowRects[1].right = m->m_acArrowRects[1].left - 1.0f;
-			m->m_acArrowRects[2].right = m->m_acArrowRects[3].left - 1.0f;
-			m->m_acArrowRects[2].left = m->m_acArrowRects[2].right + 1.0f;
+			m->m_acArrowRects[0] = Rect( cBounds.left, cBounds.top, cBounds.left + vArrow - 1.0f, cBounds.bottom );
+			m->m_acArrowRects[3] = Rect( cBounds.right - vArrow + 1.0f, cBounds.top, cBounds.right, cBounds.bottom );
+			m->m_cKnobArea.left = m->m_acArrowRects[0].right + 1.0f;
+			m->m_cKnobArea.right = m->m_acArrowRects[3].left - 1.0f;
 		}
-		else if( m->m_acArrowRects[1].right + 16.0f > m->m_acArrowRects[2].left ) //if second arrow's right + 16 is greater than third's left
-		{
-			//adjust values
-			m->m_acArrowRects[1].right = m->m_acArrowRects[1].left - 1.0f;
-			m->m_acArrowRects[2].left = m->m_acArrowRects[2].right + 1.0f;
-		}
-		//adjust values
-		m->m_cKnobArea.left = m->m_acArrowRects[1].right + 1.0f;
-		m->m_cKnobArea.right = m->m_acArrowRects[2].left - 1.0f;
-		m->m_cKnobArea.top += 1.0f;
-		m->m_cKnobArea.bottom -= 1.0f;
 	}
-	else //must be vertical
+	else
 	{
-		//again, a hardcoded mess
-		cArrowRect.bottom = ceil( ( cArrowRect.Width() + 1.0f ) * 0.7 ) - 1.0f;
-
-		float vWidth = cArrowRect.Height() + 1.0f; //width becomes height + 1
-
-		//adjust arrow rects again
-		m->m_acArrowRects[0] = cArrowRect;
-		m->m_acArrowRects[1] = cArrowRect + Point( 0.0f, vWidth );
-		m->m_acArrowRects[2] = cArrowRect + Point( 0.0f, cBounds.Height() - vWidth * 2.0f + 1.0f );
-		m->m_acArrowRects[3] = cArrowRect + Point( 0.0f, cBounds.Height() - vWidth + 1.0f );
-
-		//if first arrow's bottom is greater than lasts' top
-		if( m->m_acArrowRects[0].bottom > m->m_acArrowRects[3].top )
+		const float vArrow = cBounds.Width() + 1.0f;
+		if( cBounds.Height() + 1.0f >= vArrow * 2.0f + KNOB_MIN_SIZE )
 		{
-			//adjust rects
-			m->m_acArrowRects[0].bottom = floor( ( cBounds.Width() + 1.0f ) * 0.5f - 1.0f );
-			m->m_acArrowRects[3].top = m->m_acArrowRects[0].bottom + 1.0f;
-			m->m_acArrowRects[1].top = m->m_acArrowRects[0].bottom + 1.0f;
-			m->m_acArrowRects[1].bottom = m->m_acArrowRects[1].top - 1.0f;
-			m->m_acArrowRects[2].bottom = m->m_acArrowRects[3].top - 1.0f;
-			m->m_acArrowRects[2].top = m->m_acArrowRects[2].bottom + 1.0f;
+			m->m_acArrowRects[0] = Rect( cBounds.left, cBounds.top, cBounds.right, cBounds.top + vArrow - 1.0f );
+			m->m_acArrowRects[3] = Rect( cBounds.left, cBounds.bottom - vArrow + 1.0f, cBounds.right, cBounds.bottom );
+			m->m_cKnobArea.top = m->m_acArrowRects[0].bottom + 1.0f;
+			m->m_cKnobArea.bottom = m->m_acArrowRects[3].top - 1.0f;
 		}
-		//else if seconds' bottom +16 is > third's top
-		else if( m->m_acArrowRects[1].bottom + 16.0f > m->m_acArrowRects[2].top )
-		{
-			//adjust rects
-			m->m_acArrowRects[1].bottom = m->m_acArrowRects[1].top - 1.0f;
-			m->m_acArrowRects[2].top = m->m_acArrowRects[2].bottom + 1.0f;
-		}
-		//adjust rects
-		m->m_cKnobArea.top = m->m_acArrowRects[1].bottom + 1.0f;
-		m->m_cKnobArea.bottom = m->m_acArrowRects[2].top - 1.0f;
-		m->m_cKnobArea.left += 1.0f;
-		m->m_cKnobArea.right -= 1.0f;
 	}
+	Invalidate();
 }
 
 /** Gets the frame of the Knob
@@ -965,7 +844,7 @@ Rect ScrollBar::GetKnobFrame( void ) const
 	if( m->m_nOrientation == HORIZONTAL )
 	{
 		float vViewLength = m->m_cKnobArea.Width() + 1.0f;
-		float vSize = std::max( float ( SB_MINSIZE ), vViewLength * m->m_vProportion );
+		float vSize = std::min( vViewLength, std::max( KNOB_MIN_SIZE, vViewLength * m->m_vProportion ) );
 		float vLen = vViewLength - vSize;
 		float vDelta = m->m_vMax - m->m_vMin;
 
@@ -978,7 +857,7 @@ Rect ScrollBar::GetKnobFrame( void ) const
 	else
 	{
 		float vViewLength = m->m_cKnobArea.Height() + 1.0f;
-		float vSize = std::max( float ( SB_MINSIZE ), vViewLength * m->m_vProportion );
+		float vSize = std::min( vViewLength, std::max( KNOB_MIN_SIZE, vViewLength * m->m_vProportion ) );
 		float vLen = vViewLength - vSize;
 		float vDelta = m->m_vMax - m->m_vMin;
 

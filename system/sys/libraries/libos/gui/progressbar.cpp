@@ -18,34 +18,51 @@
  *  MA 02111-1307, USA
  */
 
-#include <algorithm>
 #include <gui/progressbar.h>
+#include <gui/window.h>
 #include <gui/font.h>
+#include <util/looper.h>
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
+#include <graphics/textmetrics.h>
+
+#include <math.h>
+#include <stdio.h>
+#include <algorithm>
 
 using namespace os;
 
-/**internal*/
+// The busy band's timer: 30 steps a second, once along in 1.6 seconds
+static const int BUSY_TIMER = 1;
+static const bigtime_t BUSY_PERIOD = 33333;
+static const float BUSY_STEP = 1.0f / 48.0f;
+static const float TEXT_GAP = 4.0f;
+
 class ProgressBar::Private {
-	public:
-    float		m_vProgress;
-    orientation	m_eOrientation;
+public:
+	Private() : m_vValue( 0.0f ), m_bBusy( false ), m_bTimer( false ), m_vPhase( 0.0f ), m_bPercent( false ), m_vThickness( 6.0f ) {}
+	float	m_vValue;
+	orientation m_eOrientation;
+	bool	m_bBusy;
+	bool	m_bTimer;
+	float	m_vPhase;
+	String	m_cText;
+	bool	m_bPercent;
+	float	m_vThickness;
 };
 
+static float line_height()
+{
+	os::font_height sHeight;
+	graphics::GetFontHeight( &sHeight );
+	return ceil( sHeight.ascender + sHeight.descender + sHeight.line_gap );
+}
 
-/**
- * \par Description:
- *	The os::ProgressBar's Constructor.
- * \param cFrame - The size and position of the os::ProgressBar
- * \param cName - The name of the os::ProgressBar.
- * \param nOrientation - The position of the ScrollBar(use os::VERTICAL or os::HORIZONTAL)
- * \param nResizeMask - Determines what way the ScrollBar will follow the rest of the window.  Default is CF_FOLLOW_LEFT|CF_FOLLOW_TOP.
- * \param nFlags      - Default is WID_WILL_DRAW | WID_CLEAR_BACKGROUND 
- * \author	Kurt Skauen
- *****************************************************************************/
-ProgressBar::ProgressBar( const Rect & cFrame, const String & cName, orientation eOrientation, uint32 nResizeMask, uint32 nFlags ) : View( cFrame, cName, nResizeMask, nFlags )
+/* Transparent: it draws on its parent's background */
+ProgressBar::ProgressBar( const Rect & cFrame, const String & cTitle, orientation eOrientation, uint32 nResizeMask, uint32 nFlags )
+	: View( cFrame, cTitle, nResizeMask, ( nFlags | WID_TRANSPARENT | WID_FULL_UPDATE_ON_RESIZE ) & ~WID_CLEAR_BACKGROUND )
 {
 	m = new Private;
-	m->m_vProgress = 0.0f;
 	m->m_eOrientation = eOrientation;
 }
 
@@ -54,201 +71,187 @@ ProgressBar::~ProgressBar()
 	delete m;
 }
 
-/**
- * \par Description:
- *	SetProgress sets current progress.  This number should be between 0 and 1 inclusive
- * \param vValue - float to the current progress value.  Should be a value between 0 and 1 inclusive
- * \sa GetProgress()
- * \author	Kurt Skauen
- *****************************************************************************/
 void ProgressBar::SetProgress( float vValue )
 {
-	m->m_vProgress = vValue;
+	vValue = std::max( 0.0f, std::min( 1.0f, vValue ) );
+	if( vValue == m->m_vValue )
+		return;
+	m->m_vValue = vValue;
 	Invalidate();
 	Flush();
 }
 
-
-/**
- * \par Description:
- *	GetProgress gets current progress.  
- * \param vValue - float to the current progress value (should be a num between 0 and 1 inclusive)
- * \sa SetProgress()
- * \author	Kurt Skauen
- *****************************************************************************/
 float ProgressBar::GetProgress() const
 {
-	return ( m->m_vProgress );
+	return m->m_vValue;
 }
 
+void ProgressBar::_StartTimer()
+{
+	Looper* pcLooper = GetLooper();
+	if( m->m_bTimer || pcLooper == NULL )
+		return;
+	pcLooper->AddTimer( this, BUSY_TIMER, BUSY_PERIOD, false );
+	m->m_bTimer = true;
+}
 
-//see os::View
+void ProgressBar::_StopTimer()
+{
+	Looper* pcLooper = GetLooper();
+	if( m->m_bTimer && pcLooper != NULL )
+		pcLooper->RemoveTimer( this, BUSY_TIMER );
+	m->m_bTimer = false;
+}
+
+void ProgressBar::SetBusy( bool bBusy )
+{
+	if( bBusy == m->m_bBusy )
+		return;
+	m->m_bBusy = bBusy;
+	m->m_vPhase = 0.0f;
+	if( bBusy )
+		_StartTimer();
+	else
+		_StopTimer();
+	Invalidate();
+	Flush();
+}
+
+bool ProgressBar::IsBusy() const
+{
+	return m->m_bBusy;
+}
+
+float ProgressBar::GetBusyPhase() const
+{
+	return m->m_vPhase;
+}
+
+void ProgressBar::SetText( const String& cText )
+{
+	m->m_cText = cText;
+	Invalidate();
+	Flush();
+}
+
+const String& ProgressBar::GetText() const
+{
+	return m->m_cText;
+}
+
+void ProgressBar::SetShowPercent( bool bShow )
+{
+	m->m_bPercent = bShow;
+	Invalidate();
+	Flush();
+}
+
+bool ProgressBar::GetShowPercent() const
+{
+	return m->m_bPercent;
+}
+
+void ProgressBar::SetBarThickness( float vThickness )
+{
+	m->m_vThickness = std::max( 2.0f, vThickness );
+	Invalidate();
+	Flush();
+}
+
+float ProgressBar::GetBarThickness() const
+{
+	return m->m_vThickness;
+}
+
+void ProgressBar::TimerTick( int nID )
+{
+	if( nID != BUSY_TIMER )
+	{
+		View::TimerTick( nID );
+		return;
+	}
+	m->m_vPhase += BUSY_STEP;
+	if( m->m_vPhase >= 1.0f )
+		m->m_vPhase -= 1.0f;
+	Invalidate();
+	Flush();
+}
+
 void ProgressBar::AttachedToWindow()
 {
-	View *pcParent = GetParent();
-
-	if( pcParent != NULL )
-	{
-		SetBgColor( pcParent->GetBgColor() );
-	}
-	else
-	{
-		SetBgColor( get_default_color( COL_NORMAL ) );
-	}
+	View::AttachedToWindow();
+	if( m->m_bBusy )
+		_StartTimer();
 }
 
-//see os::View
-void ProgressBar::Paint( const Rect & cUpdateRect )
+void ProgressBar::DetachedFromWindow()
 {
-	//get normalized bounds
-	//bounds to floor
-	//draw frame with those bounds
-	Rect cBounds = GetNormalizedBounds();
-	cBounds.Floor();
-
-	//set the fgcolor to black
-	//then fill the whole rect with black
-	SetFgColor(0,0,0);
-	FillRect(cBounds);
-
-	//now lets set the appropriate color
-	if (HasFocus())
-		SetFgColor(get_default_color(COL_FOCUS));
-	else
-		SetFgColor(get_default_color(COL_ICON_SELECTED));
-
-
-	//lets create the bar length
-	//then make it look correct
-	float vBarLength = ( m->m_eOrientation == HORIZONTAL ) ? cBounds.Width() : cBounds.Height(  );
-	vBarLength = ceil( ( vBarLength - 3.0f ) * m->m_vProgress );  //bar length becomes the ceil of the (bar length - 3) * progress
-
-	Rect cBarFrame = cBounds;
-	cBarFrame.Resize( 1.0f, 1.0f, -1.0f, -1.0f );
-	Rect cRestFrame = cBarFrame;
-
-	if( vBarLength < 1.0f ) //so if bar length is not valid
-	{
-		FillRect( cRestFrame, GetBgColor() );
-	}
-	else
-	{
-
-		//lets calculate the correct bar length
-
-		if( m->m_eOrientation == HORIZONTAL )
-		{
-			cBarFrame.right = cBarFrame.left + vBarLength;
-			if( cBarFrame.right > cBounds.right - 2.0f )
-			{
-				cBarFrame.right = cBounds.right - 2.0f;
-			}
-			cRestFrame.left = cBarFrame.right + 1.0f;
-		}
-		else
-		{
-			cBarFrame.top = cBarFrame.bottom - vBarLength;
-			if( cBarFrame.right < cBounds.right + 2.0f )
-			{
-				cBarFrame.top = cBounds.top + 2.0f;
-			}
-			cRestFrame.bottom = cBarFrame.top - 1.0f;
-		}
-
-		//if bar length is valid
-		if( vBarLength >= 1.0f )
-		{
-			FillRect( cBarFrame, GetFgColor() );
-		}
-
-		//if the rest of the frame is valid
-		if( cRestFrame.IsValid() )
-		{
-			FillRect( cRestFrame, GetBgColor() );
-		}
-	}
+	_StopTimer();
+	View::DetachedFromWindow();
 }
 
-//see os::View
+static bool has_text_line( const String& cText, bool bPercent, orientation eOrientation )
+{
+	return eOrientation == HORIZONTAL && ( cText.size() > 0 || bPercent );
+}
+
 Point ProgressBar::GetPreferredSize( bool bLargest ) const
 {
-	/***********FIX ME*************/
-	font_height sHeight;
-
-	GetFontHeight( &sHeight );
-	float vHeight = sHeight.ascender + sHeight.descender + sHeight.line_gap;
-	Point cSize( vHeight * 3, vHeight + 4 );
-
-	if( bLargest )
+	if( m->m_eOrientation == HORIZONTAL )
 	{
-		cSize.x = 100000.0f;
+		float vHeight = m->m_vThickness;
+		if( has_text_line( m->m_cText, m->m_bPercent, m->m_eOrientation ) )
+			vHeight += line_height() + TEXT_GAP;
+		return Point( bLargest ? COORD_MAX : 120.0f, ceil( vHeight ) );
 	}
-	return ( cSize );
+	return Point( m->m_vThickness, bLargest ? COORD_MAX : 120.0f );
 }
 
-//see os::View
 void ProgressBar::FrameSized( const Point & cDelta )
 {
-	Rect cBounds( GetBounds() );
-	bool bNeedFlush = false;
+	Invalidate();
+	Flush();
+}
 
-	//test to make sure there is a damaged area
-	if( ( m->m_eOrientation == HORIZONTAL && cDelta.x != 0.0f ) || ( m->m_eOrientation == VERTICAL && cDelta.y != 0.0f ) )
+void ProgressBar::Paint( const Rect & cUpdateRect )
+{
+	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
+}
+
+void ProgressBar::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
+{
+	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
+	const Rect cBounds = GetBounds();
+	Rect cBar = cBounds;
+
+	if( has_text_line( m->m_cText, m->m_bPercent, m->m_eOrientation ) )
 	{
-		//if damaged, invalidate and set to flush
-		Rect cDamage = cBounds;
-
-		cDamage.Resize( 2.0f, 2.0f, -2.0f, -2.0f );
-		Invalidate( cDamage );
-		bNeedFlush = true;
+		const float vLine = line_height();
+		const Rect cLine( cBounds.left, cBounds.top, cBounds.right, cBounds.top + vLine - 1.0f );
+		if( m->m_cText.size() )
+			pcLook->DrawLabel( cGraphics, this, cLine, m->m_cText, 0, graphics::TEXTLAYOUT_ALIGN_LEFT, graphics::TEXTLAYOUT_ALIGN_MIDDLE );
+		if( m->m_bPercent && !m->m_bBusy )
+		{
+			char azPercent[16];
+			snprintf( azPercent, sizeof( azPercent ), "%d%%", int( m->m_vValue * 100.0f + 0.5f ) );
+			pcLook->DrawLabel( cGraphics, this, cLine, azPercent, 0, graphics::TEXTLAYOUT_ALIGN_RIGHT, graphics::TEXTLAYOUT_ALIGN_MIDDLE );
+		}
+		cBar.top = cLine.bottom + 1.0f + TEXT_GAP;
 	}
 
-	//damaged.x????
-	if( cDelta.x != 0.0f )
+	// The bar: centred across the view, m_vThickness thick
+	if( m->m_eOrientation == HORIZONTAL )
 	{
-		//invalidate, and set to flush
-		Rect cDamage = cBounds;
-
-		cDamage.left = cDamage.right - std::max( 4.0f, cDelta.x + 3.0f );
-		Invalidate( cDamage );
-		bNeedFlush = true;
+		const float vTop = floor( cBar.top + ( cBar.Height() + 1.0f - m->m_vThickness ) / 2.0f );
+		cBar = Rect( cBar.left, vTop, cBar.right, vTop + m->m_vThickness - 1.0f );
 	}
-
-	//damaged.y????
-	if( cDelta.y != 0.0f )
+	else
 	{
-		//invalidate, and set to flush
-		Rect cDamage = cBounds;
-
-		cDamage.top = cDamage.bottom - std::max( 3.0f, cDelta.y + 2.0f );
-		Invalidate( cDamage );
-		bNeedFlush = true;
+		const float vLeft = floor( cBar.left + ( cBar.Width() + 1.0f - m->m_vThickness ) / 2.0f );
+		cBar = Rect( vLeft, cBar.top, vLeft + m->m_vThickness - 1.0f, cBar.bottom );
 	}
-
-	//if need flush, then flush
-	if( bNeedFlush )
-	{
-		Flush();
-	}
+	if( m->m_bBusy )
+		pcLook->DrawProgressBarBusy( cGraphics, this, cBar, m->m_vPhase, m->m_eOrientation, 0 );
+	else
+		pcLook->DrawProgressBar( cGraphics, this, cBar, m->m_vValue, m->m_eOrientation, 0 );
 }
-
-void ProgressBar::__PB_reserved1__()
-{
-}
-
-void ProgressBar::__PB_reserved2__()
-{
-}
-
-void ProgressBar::__PB_reserved3__()
-{
-}
-
-void ProgressBar::__PB_reserved4__()
-{
-}
-
-void ProgressBar::__PB_reserved5__()
-{
-}
-

@@ -18,1252 +18,768 @@
  *  MA 02111-1307, USA
  */
 
-#include <stdio.h>
-#include <assert.h>
-
 #include <gui/dropdownmenu.h>
-#include <gui/textview.h>
-#include <gui/bitmap.h>
 #include <gui/window.h>
 #include <gui/desktop.h>
+#include <gui/textfield.h>
+#include <gui/itemlist.h>
+#include <gui/itemmodel.h>
 #include <util/message.h>
 #include <util/shortcutkey.h>
+#include <util/fuzzystring.h>
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
+#include <graphics/textmetrics.h>
+
+#include <math.h>
+#include <algorithm>
 
 using namespace os;
 
-static uint8 g_anArrow[] = {
-	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff,
-	0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff,
-	0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff,
-	0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff,
-	0xff, 0xff, 0xff, 0xff, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff
-};
+// The arrow's part of the field, and the popup's limits
+static const float ARROW_WIDTH = 22.0f;
+static const int MAX_VISIBLE_ROWS = 10;
+// Lists longer than this get a search field in the popup
+static const int SEARCH_THRESHOLD = 7;
+static const float POPUP_PAD = 4.0f;
 
+static const HandlerId FIRST_DROPDOWN_HANDLER = 0x50000000;
 
-#define ARROW_WIDTH  10
-#define ARROW_HEIGHT 5
+namespace os
+{
 
-#define MAX_DD_HEIGHT 12
-#define EV_SB_INVOKED 31337
-
-static Bitmap *g_pcArrows = NULL;
-
+/* The popup: a search field (for long lists) over an ItemList of the items
+   that match it.  It runs in its own window, sharing the dropdown's looper
+   lock, so it calls the dropdown directly. */
 class DropdownMenu::DropdownView : public View
 {
 public:
-	DropdownView( DropdownMenu* pcParent );
+	DropdownView( DropdownMenu* pcParent, const Rect& cFrame, bool bSearch );
+	~DropdownView();
 
-	virtual void	Paint( const Rect& cUpdateRect );
-	virtual void	MouseDown( const Point& cPosition, uint32 nButtons );
-	virtual void	MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
-	virtual void	MouseMove( const Point& cPosition, int nCode, uint32 nButtons, Message* pcData );
-	virtual void	KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
-	virtual void	AllAttached();
-	virtual void	Activated( bool bIsActive );
-	virtual void	WheelMoved( const Point& cDelta );
-	virtual void	FontChanged( Font* pcNewFont );
+	virtual void Paint( const Rect& cUpdateRect );
+	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
+	virtual void WindowActivated( bool bIsActive );
+	virtual void KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
 
-    virtual void	HandleMessage( Message* pcMessage );
+	void Filter( const String& cPattern );
+	void Choose( bool bFinal );
+	void Cancel();
+	ItemList* GetList() const { return m_pcList; }
+	SearchField* GetSearch() const { return m_pcSearch; }
 
-private:
-	void _Layout();
-	
-	friend class DropdownMenu;
 	DropdownMenu* m_pcParent;
-	Point	      m_cContentSize;
-	font_height   m_sFontHeight;
-	float	      m_vGlyphHeight;
-	int	      m_nOldSelection;
-	int	      m_nCurSelection;
-    int		m_nScrollPos;
-    ScrollBar *m_pcScrollBar;
-    Point m_cOldPosition;
-    
-    bool m_bIsAttached;
+	SearchField* m_pcSearch;
+	ItemList* m_pcList;
+	VectorItemModel m_cModel;
+	std::vector<int> m_cMap;		// a row of the list -> the item's index
+	bool m_bClosing;
 };
 
-class DropdownMenu::DropdownTextView : public os::TextView
+}
+
+class DropdownMenu::Private
 {
 public:
-	DropdownTextView(DropdownMenu * pcParent, const Rect &cFrame, const char *pzTitle, const char *pzBuffer, uint32 nResizeMask=CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32 nFlags=WID_WILL_DRAW|WID_FULL_UPDATE_ON_RESIZE);
-	~DropdownTextView() { };
-	void KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
-private:
-	DropdownMenu *m_pcParent;
+	Private() : m_pcMenuWindow( NULL ), m_pcPopup( NULL ), m_pcField( NULL ), m_pcSelectionMsg( NULL ), m_pcEditMsg( NULL ),
+		m_nSelection( -1 ), m_bMenuOpen( false ), m_bSendIntermediateMsg( false ), m_bIsEnabled( true ), m_bReadOnly( false ),
+		m_bHover( false ), m_bPressed( false ), m_nMinChars( 0 ), m_nMaxChars( 0 ), m_eSearch( SEARCH_AUTO ),
+		m_nNextId( FIRST_DROPDOWN_HANDLER ) {}
+
+	Window*			m_pcMenuWindow;
+	DropdownView*	m_pcPopup;
+	TextField*		m_pcField;		// the editable field; hidden when read-only
+	std::vector<String> m_cStringList;
+	Message*		m_pcSelectionMsg;
+	Message*		m_pcEditMsg;
+	int				m_nSelection;
+	bool			m_bMenuOpen;
+	bool			m_bSendIntermediateMsg;
+	bool			m_bIsEnabled;
+	bool			m_bReadOnly;
+	bool			m_bHover;
+	bool			m_bPressed;
+	String			m_cText;		// a read-only dropdown's text
+	int				m_nMinChars;
+	int				m_nMaxChars;
+	SearchMode		m_eSearch;
+	HandlerId		m_nNextId;
+	CallbackList<int, bool> m_cSelectionHandlers;
 };
 
+// ---------------------------------------------------------------------------
+// The popup
+// ---------------------------------------------------------------------------
 
-DropdownMenu::DropdownTextView::DropdownTextView( DropdownMenu * pcParent, const Rect & cFrame,
-	const char *pzTitle, const char *pzBuffer, uint32 nResizeMask, uint32 nFlags )
-:os::TextView( cFrame, pzTitle, pzBuffer, nResizeMask, nFlags )
+DropdownMenu::DropdownView::DropdownView( DropdownMenu* pcParent, const Rect& cFrame, bool bSearch )
+	: View( cFrame, "drop_down_view", CF_FOLLOW_ALL, WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE )
 {
 	m_pcParent = pcParent;
+	m_bClosing = false;
+	m_pcSearch = NULL;
+
+	Rect cBounds = GetBounds();
+	cBounds.Resize( POPUP_PAD, POPUP_PAD, -POPUP_PAD, -POPUP_PAD );
+	Rect cListFrame = cBounds;
+	if( bSearch )
+	{
+		m_pcSearch = new SearchField( Rect(), "search", NULL, CF_FOLLOW_LEFT | CF_FOLLOW_RIGHT | CF_FOLLOW_TOP );
+		const float vHeight = m_pcSearch->GetPreferredSize( false ).y;
+		m_pcSearch->SetFrame( Rect( cBounds.left, cBounds.top, cBounds.right, cBounds.top + vHeight - 1.0f ) );
+		m_pcSearch->SetPlaceholder( "Search" );
+		AddChild( m_pcSearch );
+		cListFrame.top += vHeight + POPUP_PAD;
+	}
+	m_pcList = new ItemList( cListFrame, "list", NULL, CF_FOLLOW_ALL );
+	AddChild( m_pcList );
+	m_pcList->SetModel( &m_cModel );
+
+	if( m_pcSearch != NULL )
+	{
+		m_pcSearch->SetKeyTarget( m_pcList );
+		m_pcSearch->on_changed( [this]( const String& cText ) { Filter( cText ); } );
+		m_pcSearch->on_cancel( [this]() { Cancel(); } );
+		m_pcSearch->on_commit( [this]( const String& ) { Choose( true ); } );
+	}
+	// Moving through the list (keys, or dragging) is an intermediate
+	// selection; a click or Enter chooses
+	m_pcList->on_selection_changed( [this]() { Choose( false ); } );
+	m_pcList->on_invoke( [this]( ItemIndex ) { Choose( true ); } );
+	m_pcList->on_mouse_up( [this]( const MouseEvent& sEvent )
+	{
+		if( sEvent.nButton == 1 && m_pcList->IndexAt( sEvent.cPosition ) >= 0 )
+			Choose( true );
+	} );
+	m_pcList->on_key_down( [this]( const KeyEvent& sEvent )
+	{
+		if( sEvent.pzString[0] == VK_ESCAPE && sEvent.pzString[1] == '\0' )
+		{
+			sEvent.Accept();
+			Cancel();
+		}
+	} );
+	Filter( "" );
 }
 
-void DropdownMenu::DropdownTextView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+DropdownMenu::DropdownView::~DropdownView()
 {
-	switch ( pzString[0] )
-	{
-	case VK_DOWN_ARROW:
-		m_pcParent->OpenMenu();
-		break;
-
-	default:
-		TextView::KeyDown( pzString, pzRawString, nQualifiers );
-		break;
-	}
-
+	m_pcList->SetModel( NULL );
 }
 
-
-/** DropdownMenu constructor
- * \param cFrame - The size and position of the edit box and it's associated button.
- * \param pzName - The identifier passed down to the Handler class (Never rendered)
- * \param nResizeMask - Flags deskribing which edge follows edges of the parent
- *			when the parent is resized (Se View::View())
- * \param nFlags - Various flags passed to the View::View() constructor. 
- * \sa os::View, os::Invoker
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
-
-DropdownMenu::DropdownMenu( const Rect & cFrame, const String& cName, uint32 nResizeMask, uint32 nFlags ):View( cFrame, cName, nResizeMask, nFlags )
+void DropdownMenu::DropdownView::Paint( const Rect& cUpdateRect )
 {
-	m_nSelection = -1;
-	m_bMenuOpen = false;
-	m_bSendIntermediateMsg = false;
+}
 
-	m_pcEditMsg = NULL;
-	m_pcSelectionMsg = NULL;
-	m_pcMenuWindow = NULL;
-	m_bIsEnabled = true;
+void DropdownMenu::DropdownView::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
+{
+	graphics::ControlLook::Get()->DrawMenuBackground( cGraphics, this, GetBounds(), 0 );
+}
 
-	m_pcEditBox = new DropdownTextView( this, Rect( 0, 0, 1, 1 ), "text_view", NULL );
-	AddChild( m_pcEditBox );
-
-	FrameSized( Point( 0, 0 ) );
-
-	m_pcEditBox->SetMessage( new Message( ID_STRING_CHANGED ) );
-
-	if( g_pcArrows == NULL )
+void DropdownMenu::DropdownView::Filter( const String& cPattern )
+{
+	const std::vector<String>& cItems = m_pcParent->m->m_cStringList;
+	std::vector<ItemData> cRows;
+	m_cMap.clear();
+	FuzzyString cFuzzy( cPattern );
+	if( cFuzzy.IsEmpty() )
 	{
-		g_pcArrows = new Bitmap( ARROW_WIDTH, ARROW_HEIGHT * 3, CS_CMAP8, Bitmap::SHARE_FRAMEBUFFER );
-
-		uint8 *pRaster = g_pcArrows->LockRaster();
-
-		for( int y = 0; y < ARROW_HEIGHT; ++y )
-		{
-			for( int x = 0; x < ARROW_WIDTH; ++x )
-			{
-				*pRaster++ = g_anArrow[y * ARROW_WIDTH + x];
-			}
-			pRaster += g_pcArrows->GetBytesPerRow() - ARROW_WIDTH;
-		}
-		for( int y = 0; y < ARROW_HEIGHT; ++y )
-		{
-			for( int x = 0; x < ARROW_WIDTH; ++x )
-			{
-				*pRaster++ = ( g_anArrow[y * ARROW_WIDTH + x] == 0xff ) ? 0xff : 63;
-			}
-			pRaster += g_pcArrows->GetBytesPerRow() - ARROW_WIDTH;
-		}
-		for( int y = 0; y < ARROW_HEIGHT; ++y )
-		{
-			for( int x = 0; x < ARROW_WIDTH; ++x )
-			{
-				*pRaster++ = ( g_anArrow[y * ARROW_WIDTH + x] == 0xff ) ? 0xff : 14;
-			}
-			pRaster += g_pcArrows->GetBytesPerRow() - ARROW_WIDTH;
-		}
+		for( size_t i = 0; i < cItems.size(); ++i )
+			m_cMap.push_back( int( i ) );
 	}
-	
-	/* Only the child TextView should be navigable by keyboard */
-	View::SetTabOrder( NO_TAB_ORDER );
+	else
+	{
+		// The best matches first
+		std::vector<FuzzyString::Result> cResults = cFuzzy.Search( cItems );
+		for( size_t i = 0; i < cResults.size(); ++i )
+			m_cMap.push_back( cResults[i].nIndex );
+	}
+	for( size_t i = 0; i < m_cMap.size(); ++i )
+	{
+		ItemData sItem;
+		sItem.cTitle = cItems[m_cMap[i]];
+		cRows.push_back( sItem );
+	}
+	m_cModel.Assign( cRows );
+
+	// Select the current item when it's there, else the best match
+	ItemIndex nRow = 0;
+	for( size_t i = 0; i < m_cMap.size(); ++i )
+		if( m_cMap[i] == m_pcParent->m->m_nSelection && cFuzzy.IsEmpty() )
+			nRow = ItemIndex( i );
+	if( !m_cMap.empty() )
+	{
+		m_bClosing = true;		// no intermediate message for this
+		m_pcList->Select( nRow );
+		m_bClosing = false;
+		m_pcList->ScrollToItem( nRow );
+	}
+}
+
+void DropdownMenu::DropdownView::Choose( bool bFinal )
+{
+	if( m_bClosing )
+		return;
+	const ItemIndex nRow = m_pcList->GetSelected();
+	if( nRow < 0 || nRow >= ItemIndex( m_cMap.size() ) )
+	{
+		if( bFinal )
+			Cancel();
+		return;
+	}
+	if( bFinal )
+		m_bClosing = true;
+	m_pcParent->_Chosen( m_cMap[nRow], bFinal );
+}
+
+void DropdownMenu::DropdownView::Cancel()
+{
+	if( m_bClosing && m_pcParent->m->m_pcPopup != this )
+		return;
+	m_bClosing = true;
+	m_pcParent->_CloseMenu();
+}
+
+void DropdownMenu::DropdownView::WindowActivated( bool bIsActive )
+{
+	// Clicking anywhere else closes it
+	if( !bIsActive && !m_bClosing )
+		Cancel();
+}
+
+void DropdownMenu::DropdownView::KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers )
+{
+	if( pzString[0] == VK_ESCAPE && pzString[1] == '\0' )
+		Cancel();
+	else
+		View::KeyDown( pzString, pzRawString, nQualifiers );
+}
+
+// ---------------------------------------------------------------------------
+// The dropdown
+// ---------------------------------------------------------------------------
+
+/** A dropdown: an editable field or a read-only choice, with a list.
+ * \param cFrame - The frame.
+ * \param cName - The name.
+ *****************************************************************************/
+DropdownMenu::DropdownMenu( const Rect & cFrame, const String & cName, uint32 nResizeMask, uint32 nFlags )
+	: View( cFrame, cName, nResizeMask, ( nFlags | WID_TRANSPARENT | WID_FULL_UPDATE_ON_RESIZE ) & ~WID_CLEAR_BACKGROUND )
+{
+	m = new Private;
+	m->m_pcField = new TextField( Rect(), "text_view", "", NULL, CF_FOLLOW_ALL );
+	m->m_pcField->SetFrameless( true );
+	AddChild( m->m_pcField );
+	m->m_pcField->on_changed( [this]( const String& ) { _EditChanged( false ); } );
+	m->m_pcField->on_commit( [this]( const String& ) { _EditChanged( true ); } );
+	FrameSized( Point( 0.0f, 0.0f ) );
 }
 
 DropdownMenu::~DropdownMenu()
 {
-	if( m_bMenuOpen && m_pcMenuWindow ) {
-		m_pcMenuWindow->PostMessage( M_QUIT );
-	}
-	delete m_pcEditMsg;
-	delete m_pcSelectionMsg;
+	_CloseMenu();
+	delete m->m_pcSelectionMsg;
+	delete m->m_pcEditMsg;
+	delete m;
 }
 
+void DropdownMenu::AllAttached()
+{
+	View::AllAttached();
+}
+
+void DropdownMenu::_EditChanged( bool bFinal )
+{
+	if( m->m_pcEditMsg == NULL )
+		return;
+	if( bFinal || m->m_bSendIntermediateMsg )
+	{
+		Message cMsg( *m->m_pcEditMsg );
+		cMsg.AddBool( "final", bFinal );
+		Invoke( &cMsg );
+	}
+}
+
+void DropdownMenu::_Chosen( int nItem, bool bFinal )
+{
+	if( nItem < 0 || nItem >= int( m->m_cStringList.size() ) )
+		return;
+	const bool bChanged = nItem != m->m_nSelection;
+	m->m_nSelection = nItem;
+	if( bFinal )
+		_SetText( m->m_cStringList[nItem] );
+	if( ( bChanged || bFinal ) && ( m->m_bSendIntermediateMsg || bFinal ) )
+	{
+		if( m->m_pcSelectionMsg != NULL )
+		{
+			Message cMsg( *m->m_pcSelectionMsg );
+			cMsg.AddBool( "final", bFinal );
+			cMsg.AddInt32( "selection", m->m_nSelection );
+			Invoke( &cMsg );
+		}
+		m->m_cSelectionHandlers( m->m_nSelection, bFinal );
+	}
+	if( bFinal )
+		_CloseMenu();
+}
+
+void DropdownMenu::_SetText( const String& cText )
+{
+	m->m_cText = cText;
+	m->m_pcField->SetText( cText );
+	Invalidate();
+	Flush();
+}
 
 void DropdownMenu::SetEnable( bool bEnable )
 {
-	if( bEnable == m_bIsEnabled )
-	{
-		return;
-	}
-	m_bIsEnabled = bEnable;
-	m_pcEditBox->SetEnable( bEnable );
+	m->m_bIsEnabled = bEnable;
+	m->m_pcField->SetEnable( bEnable );
+	if( !bEnable )
+		_CloseMenu();
 	Invalidate();
 	Flush();
 }
 
 bool DropdownMenu::IsEnabled() const
 {
-	return ( m_bIsEnabled );
+	return m->m_bIsEnabled;
 }
-
-/** Change the "read-only" status.
- * \par Description:
- *	When the DropdownMenu is set in read-only mode the user will not be able
- *	to edit the contents of the edit box. It will also make the menu open
- *	when the user click inside the edit box.
- * \param bFlag - Is true the menu will be read-only, if false it will be read/write.
- * \sa GetReadOnly()
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
-
 
 void DropdownMenu::SetReadOnly( bool bFlag )
 {
-	m_pcEditBox->SetReadOnly();
+	m->m_bReadOnly = bFlag;
+	if( bFlag )
+		m->m_pcField->Hide();
+	else
+		m->m_pcField->Show();
+	View::SetTabOrder( bFlag ? m->m_pcField->GetTabOrder() : NO_TAB_ORDER );
+	Invalidate();
+	Flush();
 }
-
-/** Returns the read-only status.
- * \return true if read only, false if read/write.
- * \sa SetReadOnly()
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
 
 bool DropdownMenu::GetReadOnly() const
 {
-	return ( m_pcEditBox->GetReadOnly() );
+	return m->m_bReadOnly;
 }
 
-/** Add a item to the end of the drop down list.
- * \param cString - The string to be appended
- * \sa InsertItem(), DeleteItem(), GetItemCount(), GetItem()
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
-
-void DropdownMenu::AppendItem( const String& cString )
+void DropdownMenu::SetSearchMode( SearchMode eMode )
 {
-	m_cStringList.push_back( cString );
+	m->m_eSearch = eMode;
 }
 
-/** Insert and item at a given position.
- * \Description:
- *	The new item is inserted before the nPosition'th item.
- * \param nPosition - Zero based index of the item to insert the string in front of
- * \param pzString  - The string to be insert
- * \sa AppendItem(), DeleteItem(), GetItemCount(), GetItem()
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
-
-void DropdownMenu::InsertItem( int nPosition, const String& cString )
+DropdownMenu::SearchMode DropdownMenu::GetSearchMode() const
 {
-	m_cStringList.insert( m_cStringList.begin() + nPosition, cString );
+	return m->m_eSearch;
 }
 
-/** Delete a item
- * \par Description:
- *	Delete the item at the given position
- * \param nPosition - The zero based index of the item to delete.
- * \return true if an item was deleted, false if the index was out of range.
- * \sa AppendItem(), InsertItem(), GetItemCount(), GetItem()
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
+void DropdownMenu::AppendItem( const String & cString )
+{
+	m->m_cStringList.push_back( cString );
+}
 
+void DropdownMenu::InsertItem( int nPosition, const String & cString )
+{
+	if( nPosition < 0 || nPosition > int( m->m_cStringList.size() ) )
+		nPosition = m->m_cStringList.size();
+	m->m_cStringList.insert( m->m_cStringList.begin() + nPosition, cString );
+	if( m->m_nSelection >= nPosition )
+		m->m_nSelection++;
+}
 
 bool DropdownMenu::DeleteItem( int nPosition )
 {
-	if( nPosition >= 0 && nPosition < int ( m_cStringList.size() ) )
-	{
-		m_cStringList.erase( m_cStringList.begin() + nPosition );
-		return ( true );
-	}
-	else
-	{
-		return ( false );
-	}
+	if( nPosition < 0 || nPosition >= int( m->m_cStringList.size() ) )
+		return false;
+	m->m_cStringList.erase( m->m_cStringList.begin() + nPosition );
+	if( m->m_nSelection == nPosition )
+		m->m_nSelection = -1;
+	else if( m->m_nSelection > nPosition )
+		m->m_nSelection--;
+	return true;
 }
-
-/** Get the item count
- * \return The number of items in the menu
- * \sa GetItem(), AppendItem(), InsertItem(), DeleteItem()
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
 
 int DropdownMenu::GetItemCount() const
 {
-	return ( m_cStringList.size() );
+	return m->m_cStringList.size();
 }
-
-/** Get one of the item strings.
- * \par Description:
- *	Returns one of the items encapsulated in a stl string.
- * \param nItem - Zero based index of the item to return.
- * \return const reference to an stl string containing the item string
- * \sa GetItemCount(), AppendItem(), InsertItem(), DeleteItem()
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
-
-const String & DropdownMenu::GetItem( int nItem ) const
-{
-	assert( nItem >= 0 );
-	assert( nItem < int ( m_cStringList.size() ) );
-
-	return ( m_cStringList[nItem] );
-}
-
-/** Delete all items
- * \par Description:
- *	Delete all the items in the menu
- * \param nPosition - The zero based index of the item to delete.
- * \return true if an item was deleted, false if the index was out of range.
- * \sa AppendItem(), InsertItem(), GetItemCount(), GetItem()
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
 
 void DropdownMenu::Clear()
 {
-	m_cStringList.clear();
+	m->m_cStringList.clear();
+	m->m_nSelection = -1;
 }
 
-/** Get the current selection
- * \return The index of the selected item, or -1 if no item is selected.
- * \sa SetSelection(), SetSelectionMessage()
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
+const String & DropdownMenu::GetItem( int nItem ) const
+{
+	static String cEmpty;
+	if( nItem < 0 || nItem >= int( m->m_cStringList.size() ) )
+		return cEmpty;
+	return m->m_cStringList[nItem];
+}
 
 int DropdownMenu::GetSelection() const
 {
-	return ( m_nSelection );
+	return m->m_nSelection;
 }
-
-/** Set current selection
- * \par Description:
- *	The given item will be highlighted when the menu is opened
- *	and the item will be copyed into the edit box.
- *	If the bNotify parameter is true and the selection differs from the currend
- *	the "SelectionMessage" (see SetSelectionMessage()) will be sendt to the
- *	target set by SetTarget().
- * \param nItem - The new selection
- * \param bNotify - If true a notification will be sendt if the new selection
- *		    differ from the current.
- * \sa GetSelection(), SetSelectionMessage(), GetSelectionMessage(), Invoker::SetTarget()
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
 
 void DropdownMenu::SetSelection( int nItem, bool bNotify )
 {
-	if( nItem >= 0 && nItem < int ( m_cStringList.size() ) )
+	if( nItem < 0 || nItem >= int( m->m_cStringList.size() ) )
+		return;
+	_SetText( m->m_cStringList[nItem] );
+	if( nItem == m->m_nSelection )
+		return;
+	m->m_nSelection = nItem;
+	if( bNotify )
 	{
-		m_pcEditBox->Set( m_cStringList[nItem].c_str() );
-
-		if( nItem != m_nSelection )
+		if( m->m_pcSelectionMsg != NULL )
 		{
-			m_nSelection = nItem;
-			if( bNotify && m_pcSelectionMsg != NULL )
-			{
-				Message cMsg( *m_pcSelectionMsg );
-
-				cMsg.AddBool( "final", true );
-				cMsg.AddInt32( "selection", m_nSelection );
-				Invoke( &cMsg );
-			}
+			Message cMsg( *m->m_pcSelectionMsg );
+			cMsg.AddBool( "final", true );
+			cMsg.AddInt32( "selection", m->m_nSelection );
+			Invoke( &cMsg );
 		}
+		m->m_cSelectionHandlers( m->m_nSelection, true );
 	}
 }
 
 const String & DropdownMenu::GetCurrentString() const
 {
-	return ( m_pcEditBox->GetBuffer()[0] );
+	if( !m->m_bReadOnly )
+		m->m_cText = m->m_pcField->GetText();
+	return m->m_cText;
 }
 
 void DropdownMenu::SetCurrentString( const String & cString )
 {
-	m_pcEditBox->Set( cString.c_str(), false );
+	_SetText( cString );
 }
 
-/** Set the message that will be sendt when the selection changes.
- * \par Description:
- *	When the selection is changed eighter by the user or by calling
- *	SetSelection() with bNotify = true, the DropdownMenu() will clone off
- *	the message set with SetSelectionMessage() and send it to it's target
- *	by calling Invoker::Invoke().
- *
- *	Before sending the message the two fields "final" and "selection" are added.
- *	"final" is a boolean that is true when the user select (click's on) an
- *	item from the menu, or if the event was triggered by SetSelection().
- *	"final" is false when the event was triggered by the user moving the
- *	mouse over the menu. "selection" is an int32 that contain the new selection.
- *
- *	In addition to those fields comes the fields added by Invoker::Invoke().
- *
- *	If pcMsg is NULL no event will be triggered by changing the selection.
- * \par Note:
- *	The DropdownMenu overtake the ownership of the message. You should not
- *	delete or reference the message after SetSelectionMessage() returns.
- * \param pcMsg - The message to be sendt when selection changes.
- * \sa GetSelectionMessage(), SetEditMessage(), Invoker::SetTarget()
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
+void DropdownMenu::SetMinPreferredSize( int nWidthChars )
+{
+	m->m_nMinChars = nWidthChars;
+}
+
+int DropdownMenu::GetMinPreferredSize() const
+{
+	return m->m_nMinChars;
+}
+
+void DropdownMenu::SetMaxPreferredSize( int nWidthChars )
+{
+	m->m_nMaxChars = nWidthChars;
+}
+
+int DropdownMenu::GetMaxPreferredSize() const
+{
+	return m->m_nMaxChars;
+}
 
 void DropdownMenu::SetSelectionMessage( Message * pcMsg )
 {
-	if( pcMsg != m_pcSelectionMsg )
+	if( pcMsg != m->m_pcSelectionMsg )
 	{
-		delete m_pcSelectionMsg;
-
-		m_pcSelectionMsg = pcMsg;
+		delete m->m_pcSelectionMsg;
+		m->m_pcSelectionMsg = pcMsg;
 	}
 }
 
-/** Get a pointer to the current "SelectionChanged" message.
- * \par Description:
- *	Return the pointer last set by SetSelectionMessage() or NULL if no message
- *	is assigned. If you change the message the changes will be reflected in
- *	the following "SelectionChanged" events.
- * \par Note:
- *	The message is still owned by the DropdownMenu. You should not delete it.
- * \return Pointer to the internel "SelectionChanged" message.
- * \sa SetSelectionMessage(), Invoker::SetTarget()
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
-
 Message *DropdownMenu::GetSelectionMessage() const
 {
-	return ( m_pcSelectionMsg );
+	return m->m_pcSelectionMsg;
 }
 
 void DropdownMenu::SetSendIntermediateMsg( bool bFlag )
 {
-	m_bSendIntermediateMsg = bFlag;
+	m->m_bSendIntermediateMsg = bFlag;
 }
 
 bool DropdownMenu::GetSendIntermediateMsg() const
 {
-	return ( m_bSendIntermediateMsg );
+	return m->m_bSendIntermediateMsg;
 }
-
-/** Set the message sendt when the user changes the content of the edit box.
- * \par Description:
- *	The message is sendt everytime the user changes the content of the edit
- *	box. Before the message is sendt a boolean member called "final" is added.
- *	This member is false when the user is typing into the edit box, and true
- *	for the last message sendt when the user hits <ENTER>.
- *
- *	The content of the edit box is not automatically copyed into the item-list.
- *	If you f.eks. want to add a new entry to the item list each time the user
- *	change the string and hits <ENTER>, you must listen to this message and
- *	read out the string with GetCurrentString() and add it to the list with
- *	AppendItem() or InsertItem() each time you receive a message with the
- *	"final" member equal "true".
- * \par Note:
- *	The DropdownMenu overtake the ownership of the message. You should not
- *	delete or reference the message after SetSelectionMessage() returns.
- * \param pcMsg - The message to be sendt when the edit box changes.
- * \sa GetEditMessage(), SetSelectionMessage(), Invoker::SetTarget(), Invoker::Invoke()
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
-
 
 void DropdownMenu::SetEditMessage( Message * pcMsg )
 {
-	if( pcMsg != m_pcEditMsg )
+	if( pcMsg != m->m_pcEditMsg )
 	{
-		delete m_pcEditMsg;
-
-		m_pcEditMsg = pcMsg;
+		delete m->m_pcEditMsg;
+		m->m_pcEditMsg = pcMsg;
 	}
 }
-
-/** Get a pointer to the current "SelectionChanged" message.
- * \par Description:
- *	Return the pointer last set by SetEditMessage() or NULL if no message
- *	is assigned. If you change the message the changes will be reflected in
- *	the following events sendt when the edit box is changed.
- * \par Note:
- *	The message is still owned by the DropdownMenu. You should not delete is
- * \return Pointer to the internel "string-changed" message.
- * \sa SetSelectionMessage(), Invoker::SetTarget()
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
 
 Message *DropdownMenu::GetEditMessage() const
 {
-	return ( m_pcEditMsg );
+	return m->m_pcEditMsg;
 }
 
-/** Handle events from sub components.
- * \par Description:
- *	DropdownMenu overloads Handler::HandleMessage() to be able to comunicate
- *	with it's sub components.
- * \sa Handler::HandleMessage()
- * \author	Kurt Skauen (kurt@atheos.cx)
-    *//////////////////////////////////////////////////////////////////////////////
+HandlerId DropdownMenu::on_selection_changed( SelectionHandler fnHandler )
+{
+	if( !fnHandler )
+		return 0;
+	return m->m_cSelectionHandlers.Add( fnHandler, m->m_nNextId++ );
+}
+
+bool DropdownMenu::remove_handler( HandlerId nId )
+{
+	if( m->m_cSelectionHandlers.Remove( nId ) )
+		return true;
+	return View::remove_handler( nId );
+}
+
+bool DropdownMenu::IsMenuOpen() const
+{
+	return m->m_bMenuOpen;
+}
 
 void DropdownMenu::HandleMessage( Message * pcMessage )
 {
-	switch ( pcMessage->GetCode() )
+	switch( pcMessage->GetCode() )
 	{
-	case ID_STRING_CHANGED:
-		{
-			if( m_pcEditMsg != NULL )
+		case ID_MENU_CLOSED:
+			if( m->m_pcMenuWindow != NULL )
 			{
-				bool bFinal = false;
-				int32 nEvents = 0;
-
-				pcMessage->FindInt32( "events", &nEvents );
-				if( ( nEvents & TextView::EI_WAS_EDITED ) && ( nEvents & ( TextView::EI_ENTER_PRESSED | TextView::EI_FOCUS_LOST ) ) )
-					bFinal = true;
-
-				if( bFinal || m_bSendIntermediateMsg )
-				{
-					Message cMsg( *m_pcEditMsg );
-
-					cMsg.AddBool( "final", bFinal );
-					Invoke( &cMsg );
-				}
+				m->m_pcMenuWindow->PostMessage( M_QUIT );
+				m->m_pcMenuWindow = NULL;
+				m->m_pcPopup = NULL;
 			}
-			break;
-		}
-	case ID_MENU_CLOSED:
-		if( m_pcMenuWindow != NULL )
-		{
-			m_pcMenuWindow->PostMessage( M_QUIT );
-//              m_pcMenuWindow->Quit();
-			m_pcMenuWindow = NULL;
-			m_bMenuOpen = false;
-			Invalidate( GetBounds() );
+			m->m_bMenuOpen = false;
+			if( !m->m_bReadOnly )
+				m->m_pcField->MakeFocus();
+			else
+				MakeFocus();
+			Invalidate();
 			Flush();
-		}
-		break;
-	case ID_SELECTION_CHANGED:
-		{
-			int32 nSelection;
-			bool bFinal = false;
-
-			pcMessage->FindInt32( "new_selection", &nSelection );
-			pcMessage->FindBool( "final", &bFinal );
-
-			if( bFinal || nSelection != m_nSelection )
-			{
-				m_nSelection = nSelection;
-
-				if( bFinal && m_nSelection >= 0 && m_nSelection < int ( m_cStringList.size() ) )
-				{
-					m_pcEditBox->Set( m_cStringList[m_nSelection].c_str() );
-				}
-
-				if( m_nSelection >= 0 && m_nSelection < int ( m_cStringList.size() ) )
-				{
-
-					if( m_pcSelectionMsg != NULL )
-					{
-						if( m_bSendIntermediateMsg || bFinal )
-						{
-							Message cMsg( *m_pcSelectionMsg );
-
-							cMsg.AddBool( "final", bFinal );
-							cMsg.AddInt32( "selection", m_nSelection );
-							Invoke( &cMsg );
-						}
-					}
-				}
-			}
 			break;
-		}
-	default:
-		View::HandleMessage( pcMessage );
-		break;
+		default:
+			View::HandleMessage( pcMessage );
+			break;
 	}
+}
+
+void DropdownMenu::_CloseMenu()
+{
+	if( m->m_pcMenuWindow == NULL || GetWindow() == NULL )
+		return;
+	// The popup is closed from its own handlers: let them return first
+	GetWindow()->PostMessage( ID_MENU_CLOSED, this );
+}
+
+/* The field's frame, and the arrow at its right */
+Rect DropdownMenu::_ArrowRect() const
+{
+	const Rect cBounds = GetBounds();
+	return Rect( cBounds.right - ARROW_WIDTH + 1.0f, cBounds.top, cBounds.right, cBounds.bottom );
+}
+
+void DropdownMenu::FrameSized( const Point & cDelta )
+{
+	Rect cContent = graphics::ControlLook::Get()->GetTextFieldContentRect( this, GetBounds(), 0 );
+	cContent.right = _ArrowRect().left - 1.0f;
+	m->m_pcField->SetFrame( cContent );
+	Invalidate();
+	Flush();
+}
+
+Point DropdownMenu::GetPreferredSize( bool bLargest ) const
+{
+	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
+	const Point cField = m->m_pcField->GetPreferredSize( false );
+	const Rect cBox( 0.0f, 0.0f, 100.0f, 100.0f );
+	const Rect cContent = pcLook->GetTextFieldContentRect( const_cast<DropdownMenu*>( this ), cBox, 0 );
+	const float vFrameX = ( cBox.Width() - cContent.Width() );
+	const float vFrameY = ( cBox.Height() - cContent.Height() );
+	float vWidest = 0.0f;
+	for( size_t i = 0; i < m->m_cStringList.size(); ++i )
+		vWidest = std::max( vWidest, graphics::MeasureText( m->m_cStringList[i], false ).x );
+	const float vEm = graphics::MeasureText( "M", false ).x;
+	if( m->m_nMinChars > 0 )
+		vWidest = std::max( vWidest, vEm * m->m_nMinChars );
+	if( m->m_nMaxChars > 0 )
+		vWidest = std::min( vWidest, vEm * m->m_nMaxChars );
+	const float vHeight = ceil( std::max( cField.y, graphics::MeasureText( "Ag", false ).y + vFrameY ) );
+	if( bLargest )
+		return Point( COORD_MAX, vHeight );
+	return Point( ceil( std::max( 80.0f, vWidest + vFrameX + ARROW_WIDTH + 8.0f ) ), vHeight );
+}
+
+uint32 DropdownMenu::GetLookState() const
+{
+	uint32 nState = 0;
+	if( !m->m_bIsEnabled )
+		return graphics::ControlLook::STATE_DISABLED;
+	if( m->m_bHover )
+		nState |= graphics::ControlLook::STATE_HOVER;
+	if( m->m_bMenuOpen )
+		nState |= graphics::ControlLook::STATE_ACTIVE;
+	if( HasFocus() || m->m_pcField->HasFocus() || m->m_bMenuOpen )
+		nState |= graphics::ControlLook::STATE_FOCUSED;
+	if( GetWindow() != NULL && !GetWindow()->IsActive() )
+		nState |= graphics::ControlLook::STATE_INACTIVE_WINDOW;
+	return nState;
+}
+
+void DropdownMenu::Paint( const Rect & cUpdateRect )
+{
+	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
+}
+
+void DropdownMenu::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
+{
+	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
+	const Rect cBounds = GetBounds();
+	const uint32 nState = GetLookState();
+
+	pcLook->DrawTextField( cGraphics, this, cBounds, nState );
+	if( m->m_bReadOnly )
+	{
+		Rect cText = pcLook->GetTextFieldContentRect( this, cBounds, 0 );
+		cText.right = _ArrowRect().left - 1.0f;
+		pcLook->DrawLabel( cGraphics, this, cText, m->m_cText, nState & graphics::ControlLook::STATE_DISABLED,
+						   graphics::TEXTLAYOUT_ALIGN_LEFT, graphics::TEXTLAYOUT_ALIGN_MIDDLE );
+	}
+	pcLook->DrawDropdownButton( cGraphics, this, _ArrowRect(), nState );
+}
+
+void DropdownMenu::MouseMove( const Point& cPosition, int nCode, uint32 nButtons, Message* pcData )
+{
+	const bool bOver = m->m_bIsEnabled && ( nCode == MOUSE_INSIDE || nCode == MOUSE_ENTERED );
+	if( bOver != m->m_bHover )
+	{
+		m->m_bHover = bOver;
+		Invalidate();
+		Flush();
+	}
+	View::MouseMove( cPosition, nCode, nButtons, pcData );
 }
 
 void DropdownMenu::MouseDown( const Point & cPosition, uint32 nButton )
 {
-	if( m_pcEditBox->IsEnabled() == false )
+	if( !m->m_bIsEnabled || nButton != 1 )
 	{
 		View::MouseDown( cPosition, nButton );
 		return;
 	}
-	if( m_pcMenuWindow == NULL && m_cStringList.size() > 0 )
+	// The arrow (or anywhere on a read-only one) opens the list
+	if( m->m_bReadOnly || _ArrowRect().DoIntersect( cPosition ) )
 	{
-		m_bMenuOpen = true;
-		Invalidate( GetBounds() );
-		Flush();
-		OpenMenu();
-	}
-}
-
-void DropdownMenu::WheelMoved( const Point& cDelta )
-{
-	if( !m_bMenuOpen ) {
-		m_bMenuOpen = true;
-		MakeFocus();
-		Invalidate( GetBounds() );
-		Flush();
-		OpenMenu();
-	} else {
-		Message* pcMsg = new Message( M_WHEEL_MOVED );
-		pcMsg->AddPointer( "_widget", m_pcMenuWindow->FindView( "drop_down_view" ) );
-		pcMsg->AddPoint( "delta_move", cDelta );
-		m_pcMenuWindow->PostMessage( pcMsg );
+		if( m->m_bMenuOpen )
+			_CloseMenu();
+		else
+			OpenMenu();
 	}
 }
 
 void DropdownMenu::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
 {
-	if( IsEnabled() == false )
+	if( !m->m_bIsEnabled )
 	{
 		View::KeyDown( pzString, pzRawString, nQualifiers );
 		return;
 	}
-	if( ( pzString[1] == '\0' && ( pzString[0] == VK_ENTER || pzString[0] == ' ' ) ) ||
+	const bool bOne = pzString[0] != '\0' && pzString[1] == '\0';
+	if( ( bOne && ( pzString[0] == VK_ENTER || pzString[0] == ' ' || pzString[0] == VK_DOWN_ARROW ) ) ||
 		( GetShortcut() == ShortcutKey( pzRawString, nQualifiers ) ) )
 	{
-		m_bMenuOpen = true;
-		MakeFocus();
-		Invalidate( GetBounds() );
-		Flush();
 		OpenMenu();
 	}
+	else if( bOne && pzString[0] == VK_UP_ARROW && m->m_nSelection > 0 )
+		SetSelection( m->m_nSelection - 1 );
 	else
-	{
 		View::KeyDown( pzString, pzRawString, nQualifiers );
+}
+
+void DropdownMenu::WheelMoved( const Point& cDelta )
+{
+	if( !m->m_bIsEnabled || m->m_bMenuOpen || m->m_cStringList.empty() )
+	{
+		View::WheelMoved( cDelta );
+		return;
 	}
-}
-
-void DropdownMenu::SetTabOrder( int nOrder )
-{
-	m_pcEditBox->SetTabOrder( nOrder );
-}
-
-int DropdownMenu::GetTabOrder() const
-{
-	return( View::GetTabOrder() );
+	// The wheel steps through the items without opening the list
+	int nNew = m->m_nSelection + ( cDelta.y > 0.0f ? 1 : -1 );
+	nNew = std::max( 0, std::min( int( m->m_cStringList.size() ) - 1, nNew ) );
+	if( nNew != m->m_nSelection )
+		SetSelection( nNew );
 }
 
 void DropdownMenu::Activated( bool bIsActive )
 {
-	if( bIsActive ) m_pcEditBox->MakeFocus( true );
 	Invalidate();
 	Flush();
 }
 
-void DropdownMenu::Paint( const Rect & cUpdateRect )
+void DropdownMenu::SetTabOrder( int nOrder )
 {
-	Rect cBounds = GetBounds();
-
-	SetEraseColor( get_default_color( COL_NORMAL ) );
-	
-	Rect cArrowRect = m_cArrowRect;
-
-	if( IsEnabled() && HasFocus() )
-	{
-		SetFgColor( get_default_color( COL_FOCUS ) );
-		DrawLine( Point( cArrowRect.left, cArrowRect.top ), Point( cArrowRect.right, cArrowRect.top ) );
-		DrawLine( Point( cArrowRect.right, cArrowRect.bottom ) );
-		DrawLine( Point( cArrowRect.left, cArrowRect.bottom ) );
-		DrawLine( Point( cArrowRect.left, cArrowRect.top ) );
-		cArrowRect.Resize( 1, 1, -1, -1 );
-	}
-
-	DrawFrame( cArrowRect, ( m_bMenuOpen ) ? FRAME_RECESSED : FRAME_RAISED );
-
-	float nCenterX = m_cArrowRect.left + ( m_cArrowRect.Width() + 1.0f ) / 2;
-	float nCenterY = m_cArrowRect.top + ( m_cArrowRect.Height() + 1.0f ) / 2;
-
-	Point cBmOffset( 0.0f, 0.0f );
-
-	if( m_pcEditBox->IsEnabled() == false )
-	{
-		nCenterX += 1.0f;
-		cBmOffset.y += ARROW_HEIGHT;
-	}
-
-	SetFgColor( get_default_color( COL_TEXT ) );
-	Rect cArrow( 0, 0, ARROW_WIDTH - 1, ARROW_HEIGHT - 1 );
-
-	SetDrawingMode( DM_OVER );
-	DrawBitmap( g_pcArrows, cArrow + cBmOffset, cArrow + Point( nCenterX - 4, nCenterY - 2 ) );
-	if( m_pcEditBox->IsEnabled() == false )
-	{
-		cBmOffset.y += ARROW_HEIGHT;
-		DrawBitmap( g_pcArrows, cArrow + cBmOffset, cArrow + Point( nCenterX - 5, nCenterY - 3 ) );
-	}
-	SetDrawingMode( DM_COPY );
-}
-
-void DropdownMenu::FrameSized( const Point & cDelta )
-{
-	Rect cEditFrame = GetBounds();
-	
-	float vArrowHeight = cEditFrame.Height() + 1.0f;
-
-	m_cArrowRect = Rect( cEditFrame.right - vArrowHeight * 0.9f, 0, cEditFrame.right, cEditFrame.bottom );
-
-	cEditFrame.right = m_cArrowRect.left - 1;
-	m_pcEditBox->SetFrame( cEditFrame );
-}
-
-
-void DropdownMenu::SetMinPreferredSize( int nWidthChars )
-{
-	if( nWidthChars == 0 )
-	{
-		m_pcEditBox->SetMinPreferredSize( 0, 0 );
-	}
+	if( m->m_bReadOnly )
+		View::SetTabOrder( nOrder );
 	else
-	{
-		m_pcEditBox->SetMinPreferredSize( nWidthChars, 1 );
-	}
+		m->m_pcField->SetTabOrder( nOrder );
 }
 
-int DropdownMenu::GetMinPreferredSize() const
+int DropdownMenu::GetTabOrder() const
 {
-	return ( m_pcEditBox->GetMinPreferredSize().x );
-}
-
-void DropdownMenu::SetMaxPreferredSize( int nWidthChars )
-{
-	if( nWidthChars == 0 )
-	{
-		m_pcEditBox->SetMaxPreferredSize( 0, 0 );
-	}
-	else
-	{
-		m_pcEditBox->SetMaxPreferredSize( nWidthChars, 1 );
-	}
-}
-
-int DropdownMenu::GetMaxPreferredSize() const
-{
-	return ( m_pcEditBox->GetMaxPreferredSize().x );
-}
-
-Point DropdownMenu::GetPreferredSize( bool bLargest ) const
-{
-	font_height sFontHeight;
-
-	GetFontHeight( &sFontHeight );
-
-	Point cSize( 30.0f, sFontHeight.ascender + sFontHeight.descender + 7.0f );
-
-	if( ( bLargest ) ? ( m_pcEditBox->GetMaxPreferredSize().x == 0 ) : ( m_pcEditBox->GetMinPreferredSize(  ).x == 0 ) )
-	{
-		for( uint i = 0; i < m_cStringList.size(); ++i )
-		{
-			float vWidth = GetStringWidth( m_cStringList[i] );
-
-			if( vWidth > cSize.x )
-			{
-				cSize.x = vWidth;
-			}
-		}
-		cSize.x += 16 + 9.0f + cSize.y * 0.9f;
-	}
-	else
-	{
-		cSize.x = 16 + 9.0f + cSize.y * 0.9f + m_pcEditBox->GetPreferredSize( bLargest ).x;
-	}
-	cSize.x += cSize.y;
-	return ( cSize + Point( 2, 2 ) );
-}
-
-void DropdownMenu::AllAttached()
-{
-	m_pcEditBox->SetTarget( this );
-	m_pcEditBox->SetFont( GetFont() );
+	return m->m_bReadOnly ? View::GetTabOrder() : m->m_pcField->GetTabOrder();
 }
 
 void DropdownMenu::FontChanged( Font* pcNewFont )
 {
-	m_pcEditBox->SetFont( pcNewFont );
-	if( m_bMenuOpen && m_pcMenuWindow ) {
-		/* TODO: pointer to the DropdownView should be stored, to avoid the overhead of FindView() */
-		View* pcView = m_pcMenuWindow->FindView( "drop_down_view" );
-		if( pcView ) {
-			pcView->SetFont( pcNewFont );
-		}	/* else: bug!? */
-	}
 }
 
 void DropdownMenu::OpenMenu()
 {
-	m_pcMenuWindow = new Window( Rect( 0, 0, 0, 0 ), "menu", "menu", WND_NO_BORDER | WND_SYSTEM );
+	if( m->m_bMenuOpen || m->m_cStringList.empty() || GetWindow() == NULL )
+		return;
 
-	Locker *pcMutex = GetLooper()->GetMutex(  );
+	const bool bSearch = m->m_eSearch == SEARCH_ALWAYS ||
+		( m->m_eSearch == SEARCH_AUTO && int( m->m_cStringList.size() ) > SEARCH_THRESHOLD );
 
+	// As wide as the dropdown, or the widest item; as tall as the items,
+	// up to MAX_VISIBLE_ROWS of them
+	const Rect cBounds = GetBounds();
+	float vWidest = 0.0f;
+	for( size_t i = 0; i < m->m_cStringList.size(); ++i )
+		vWidest = std::max( vWidest, graphics::MeasureText( m->m_cStringList[i], false ).x );
+	const float vWidth = ceil( std::max( cBounds.Width() + 1.0f, vWidest + 48.0f + POPUP_PAD * 2.0f ) );
+
+	m->m_pcMenuWindow = new Window( Rect( 0, 0, vWidth - 1.0f, 99.0f ), "dropdown", "dropdown", WND_NO_BORDER | WND_SYSTEM );
+	Locker* pcMutex = GetLooper()->GetMutex();
 	pcMutex->Lock();
-	m_pcMenuWindow->SetMutex( pcMutex );
+	m->m_pcMenuWindow->SetMutex( pcMutex );
 
-	DropdownView *pcMenuView = new DropdownView( this );
+	m->m_pcPopup = new DropdownView( this, Rect( 0, 0, vWidth - 1.0f, 99.0f ), bSearch );
+	m->m_pcMenuWindow->AddChild( m->m_pcPopup );
 
-	m_pcMenuWindow->AddChild( pcMenuView );
-	if( m_cStringList.size() > MAX_DD_HEIGHT )
-	{
-		pcMenuView->m_pcScrollBar = new ScrollBar( Rect(), "ScrollBar", new Message( EV_SB_INVOKED ), 0, m_cStringList.size(  ) - 1 );
-		pcMenuView->m_pcScrollBar->SetTarget( pcMenuView );
-		pcMenuView->m_pcScrollBar->SetValue( m_nSelection );
+	// The rows' height, from the list
+	ItemList* pcList = m->m_pcPopup->GetList();
+	float vRow = pcList->GetItemRect( 0 ).Height() + 1.0f;
+	if( vRow < 10.0f )
+		vRow = 24.0f;
+	const int nRows = std::min( MAX_VISIBLE_ROWS, int( m->m_cStringList.size() ) );
+	float vHeight = nRows * vRow + POPUP_PAD * 2.0f;
+	if( bSearch )
+		vHeight += m->m_pcPopup->GetSearch()->GetFrame().Height() + 1.0f + POPUP_PAD;
 
-		float vSBWidth = pcMenuView->m_pcScrollBar->GetPreferredSize( true ).x;
-		Rect cFrame = pcMenuView->GetFrame();
+	// Under the dropdown; above it if there is no room below
+	const IPoint cScreen = Desktop().GetResolution();
+	Point cPos = ConvertToScreen( Point( cBounds.left, cBounds.bottom + 2.0f ) );
+	if( cPos.y + vHeight > cScreen.y )
+		cPos.y = ConvertToScreen( Point( cBounds.left, cBounds.top ) ).y - vHeight - 2.0f;
+	if( cPos.x + vWidth > cScreen.x )
+		cPos.x = cScreen.x - vWidth;
+	m->m_pcMenuWindow->SetFrame( Rect( cPos.x, cPos.y, cPos.x + vWidth - 1.0f, cPos.y + vHeight - 1.0f ) );
+	m->m_pcPopup->SetFrame( Rect( 0, 0, vWidth - 1.0f, vHeight - 1.0f ) );
+	pcList->ScrollToItem( pcList->GetSelected() );
 
-		pcMenuView->m_pcScrollBar->SetFrame( Rect( cFrame.Width() - vSBWidth, 0, cFrame.Width(  ), cFrame.Height(  ) ) );
-		cFrame.right -= vSBWidth;
-		pcMenuView->SetFrame( cFrame );
-
-		m_pcMenuWindow->AddChild( pcMenuView->m_pcScrollBar );
-	}
-	m_pcMenuWindow->SetDefaultWheelView( pcMenuView );
-	pcMenuView->MakeFocus();
-	m_pcMenuWindow->Show();
-	m_pcMenuWindow->MakeFocus();
-}
-
-
-
-DropdownMenu::DropdownView::DropdownView( DropdownMenu * pcParent ):View( Rect( 0, 0, 0, 0 ), "drop_down_view", CF_FOLLOW_ALL )
-{
-	m_pcParent = pcParent;
-	m_nCurSelection = pcParent->m_nSelection;
-	m_nScrollPos = 0;
-	m_nOldSelection = m_nCurSelection;
-
-	m_pcScrollBar = NULL;
-	
-	m_bIsAttached = false;
-	
-	SetFont( pcParent->GetFont() );
-
-	if( m_nCurSelection > MAX_DD_HEIGHT )
-	{
-		m_nScrollPos = ( m_pcParent->m_cStringList.size() - MAX_DD_HEIGHT ) < ( uint )m_nCurSelection ? m_pcParent->m_cStringList.size(  ) - MAX_DD_HEIGHT : m_nCurSelection - 1;
-		m_nCurSelection -= m_nScrollPos;
-	}
-}
-
-void DropdownMenu::DropdownView::Paint( const Rect & cUpdateRect )
-{
-	SetEraseColor( get_default_color( COL_TEXT_BACKGROUND ) );
-	DrawFrame( GetBounds(), FRAME_RECESSED );
-
-	SetFgColor( get_default_color( COL_TEXT ) );
-	SetBgColor( get_default_color( COL_TEXT_BACKGROUND ) );
-
-	uint nSize = m_pcParent->m_cStringList.size() > MAX_DD_HEIGHT ? MAX_DD_HEIGHT : m_pcParent->m_cStringList.size(  );
-	float y = 4 + m_sFontHeight.ascender + m_sFontHeight.line_gap / 2;
-
-	for( uint i = 0; i < nSize; i++ )
-	{
-		MovePenTo( 4, y );
-		if( i == uint ( m_nCurSelection ) )
-		{
-			Rect cItemFrame = GetBounds();
-
-			cItemFrame.top = y - m_sFontHeight.ascender - m_sFontHeight.line_gap * 0.5f;
-			cItemFrame.bottom = cItemFrame.top + m_vGlyphHeight - 1;
-			cItemFrame.left += 2;
-			cItemFrame.right -= 2;
-			FillRect( cItemFrame, get_default_color( COL_ICON_SELECTED ) );
-
-			SetBgColor( get_default_color( COL_ICON_SELECTED ) );
-		}
-		DrawString( m_pcParent->m_cStringList[i + m_nScrollPos].c_str() );
-		SetFgColor( get_default_color( COL_TEXT ) );
-		SetBgColor( get_default_color( COL_TEXT_BACKGROUND ) );
-
-		y += m_vGlyphHeight;
-	}
-}
-
-void DropdownMenu::DropdownView::Activated( bool bIsActive )
-{
-	return;
-	if( bIsActive == false )
-	{
-		Message cMsg( DropdownMenu::ID_SELECTION_CHANGED );
-
-		cMsg.AddInt32( "new_selection", m_nOldSelection );
-		m_pcParent->GetWindow()->PostMessage( &cMsg, m_pcParent );
-		m_pcParent->GetWindow()->PostMessage( DropdownMenu::ID_MENU_CLOSED, m_pcParent );;
-	}
-}
-
-void DropdownMenu::DropdownView::MouseDown( const Point & cPosition, uint32 nButtons )
-{
-	if( GetBounds().DoIntersect( cPosition ) )
-	{
-		if( !( m_nCurSelection == ( MAX_DD_HEIGHT - 1 ) && ( uint )m_nScrollPos < ( m_pcParent->m_cStringList.size() - MAX_DD_HEIGHT ) ) && !( m_nCurSelection == 0 && m_nScrollPos > 0 ) )
-		{
-			Message cMsg( DropdownMenu::ID_SELECTION_CHANGED );
-
-			cMsg.AddInt32( "new_selection", m_nCurSelection + m_nScrollPos );
-			cMsg.AddBool( "final", true );
-			m_pcParent->GetWindow()->PostMessage( &cMsg, m_pcParent );
-		}
-	}
+	m->m_pcMenuWindow->SetDefaultWheelView( pcList );
+	if( bSearch )
+		m->m_pcPopup->GetSearch()->MakeFocus();
 	else
-	{
-		Message cMsg( DropdownMenu::ID_SELECTION_CHANGED );
-
-		cMsg.AddInt32( "new_selection", m_nOldSelection );
-		m_pcParent->GetWindow()->PostMessage( &cMsg, m_pcParent );
-		m_pcParent->GetWindow()->PostMessage( DropdownMenu::ID_MENU_CLOSED, m_pcParent );;
-	}
-}
-
-void DropdownMenu::DropdownView::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
-{
-	if( GetBounds().DoIntersect( cPosition ) )
-	{
-		if( m_nCurSelection == ( MAX_DD_HEIGHT - 1 ) && ( uint )m_nScrollPos < ( m_pcParent->m_cStringList.size() - MAX_DD_HEIGHT ) )
-		{
-			m_nScrollPos++;
-		}
-		else if( m_nCurSelection == 0 && m_nScrollPos > 0 )
-		{
-			m_nScrollPos--;
-		}
-		else
-		{
-			Message cMsg( DropdownMenu::ID_SELECTION_CHANGED );
-
-			cMsg.AddInt32( "new_selection", m_nCurSelection + m_nScrollPos );
-			cMsg.AddBool( "final", true );
-			m_pcParent->GetWindow()->PostMessage( &cMsg, m_pcParent );
-			m_pcParent->GetWindow()->PostMessage( DropdownMenu::ID_MENU_CLOSED, m_pcParent );
-		}
-		if( m_pcScrollBar != NULL )
-		{
-			m_pcScrollBar->SetValue( m_nScrollPos + m_nCurSelection );
-		}
-		Invalidate();
-		Flush();
-	}
-}
-
-void DropdownMenu::DropdownView::MouseMove( const Point & cPosition, int nCode, uint32 nButtons, Message * pcData )
-{
-	if( GetBounds().DoIntersect( cPosition ) == false )
-	{
-		return;
-	}
-
-	if( cPosition == m_cOldPosition )
-	{
-		return;
-	}
-	m_cOldPosition.x = cPosition.x;
-	m_cOldPosition.y = cPosition.y;
-
-	int nNewSel = int ( ( cPosition.y - 2 ) / m_vGlyphHeight );
-
-	if( nNewSel >= int ( m_pcParent->m_cStringList.size() ) )
-	{
-		nNewSel = m_pcParent->m_cStringList.size() - 1;
-	}
-
-	if( nNewSel != m_nCurSelection )
-	{
-		int nPrevSel = m_nCurSelection;
-
-		m_nCurSelection = nNewSel;
-		Rect cItemFrame = GetBounds();
-
-		cItemFrame.top = nPrevSel * m_vGlyphHeight + 4;
-		cItemFrame.bottom = cItemFrame.top + m_vGlyphHeight - 1;
-		Invalidate( cItemFrame );
-
-		cItemFrame.top = m_nCurSelection * m_vGlyphHeight + 4;
-		cItemFrame.bottom = cItemFrame.top + m_vGlyphHeight - 1;
-
-		Message cMsg( DropdownMenu::ID_SELECTION_CHANGED );
-
-		cMsg.AddInt32( "new_selection", nNewSel );
-		m_pcParent->GetWindow()->PostMessage( &cMsg, m_pcParent );
-
-		if( m_pcScrollBar != NULL )
-		{
-			m_pcScrollBar->SetValue( m_nScrollPos + m_nCurSelection );
-		}
-
-		Invalidate( cItemFrame );
-		Flush();
-	}
-}
-
-void DropdownMenu::DropdownView::WheelMoved( const Point& cDelta )
-{
-	char bfr[2];
-	bfr[1] = 0;
-	if( cDelta.y > 0 ) {
-		bfr[0] = VK_DOWN_ARROW;
-		KeyDown( bfr, bfr, 0 );
-	} else if( cDelta.y < 0 ) {
-		bfr[0] = VK_UP_ARROW;
-		KeyDown( bfr, bfr, 0 );
-	}
-}
-
-void DropdownMenu::DropdownView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
-{
-	switch ( pzString[0] )
-	{
-	case VK_DOWN_ARROW:
-		if( ( uint )( m_nCurSelection + m_nScrollPos ) < m_pcParent->m_cStringList.size() - 1 )
-		{
-			m_nCurSelection++;
-			if( m_nCurSelection == ( MAX_DD_HEIGHT - 1 ) && m_pcParent->m_cStringList.size() > MAX_DD_HEIGHT )
-			{
-				if( ( uint )( m_nScrollPos + MAX_DD_HEIGHT ) < m_pcParent->m_cStringList.size() )
-				{
-					m_nScrollPos++;
-					m_nCurSelection--;
-				}
-			}
-		} else if( m_nCurSelection == -1 && m_pcParent->m_cStringList.size() > 0 )  /* Nothing selected; select the first item */
-		{
-			m_nCurSelection = 0;
-			m_nScrollPos = 0;
-		}
-		break;
-	case VK_UP_ARROW:
-		if( ( m_nCurSelection + m_nScrollPos ) > 0 )
-		{
-			m_nCurSelection--;
-			if( m_nScrollPos > 0 && m_nCurSelection < 1 )
-			{
-				m_nCurSelection = 1;
-				m_nScrollPos--;
-			}
-		} else if( m_nCurSelection == -1 && m_pcParent->m_cStringList.size() > 0 ) /* Nothing selected; select the first item */
-		{
-			m_nCurSelection = 0;
-			m_nScrollPos = 0;
-		}
-		break;
-
-	case VK_ENTER:
-		{
-			Message cMsg( DropdownMenu::ID_SELECTION_CHANGED );
-
-			cMsg.AddInt32( "new_selection", m_nCurSelection + m_nScrollPos );
-			cMsg.AddBool( "final", true );
-			m_pcParent->GetWindow()->PostMessage( &cMsg, m_pcParent );
-			m_pcParent->GetWindow()->PostMessage( DropdownMenu::ID_MENU_CLOSED, m_pcParent );
-			break;
-		}
-
-	case VK_ESCAPE:
-		{
-			Message cMsg( DropdownMenu::ID_SELECTION_CHANGED );
-
-			cMsg.AddInt32( "new_selection", m_nOldSelection );
-			m_pcParent->GetWindow()->PostMessage( &cMsg, m_pcParent );
-			m_pcParent->GetWindow()->PostMessage( DropdownMenu::ID_MENU_CLOSED, m_pcParent );
-			break;
-		}
-
-	case VK_HOME:
-		m_nCurSelection = 0;
-		m_nScrollPos = 0;
-		break;
-
-	case VK_END:
-		if( m_pcParent->m_cStringList.size() > MAX_DD_HEIGHT )
-		{
-			m_nScrollPos = m_pcParent->m_cStringList.size() - MAX_DD_HEIGHT;
-			m_nCurSelection = MAX_DD_HEIGHT - 1;
-		}
-		else
-		{
-			m_nScrollPos = 0;
-			m_nCurSelection = m_pcParent->m_cStringList.size() - 1;
-		}
-		break;
-
-	case VK_PAGE_UP:
-		if( m_pcParent->m_cStringList.size() > MAX_DD_HEIGHT && m_nScrollPos > 0 )
-		{
-			m_nScrollPos -= MAX_DD_HEIGHT;
-			if( m_nScrollPos < 0 )
-			{
-				m_nScrollPos = 0;
-				m_nCurSelection = 0;
-			}
-		}
-		break;
-
-	case VK_PAGE_DOWN:
-		if( m_pcParent->m_cStringList.size() > MAX_DD_HEIGHT && ( uint )m_nScrollPos < ( m_pcParent->m_cStringList.size(  ) - MAX_DD_HEIGHT ) )
-		{
-			m_nScrollPos += MAX_DD_HEIGHT;
-			if( ( uint )m_nScrollPos > ( m_pcParent->m_cStringList.size() - MAX_DD_HEIGHT ) )
-			{
-				m_nScrollPos = m_pcParent->m_cStringList.size() - MAX_DD_HEIGHT;
-				m_nCurSelection = MAX_DD_HEIGHT - 1;
-			}
-		}
-		break;
-
-	default:
-		{
-			int nItem;
-			char nKey = pzString[0];
-
-			if( nKey > 64 && nKey < 91 )
-			{
-				nKey += 32;
-			}
-			for( uint i = 1; i < m_pcParent->m_cStringList.size(); i++ )
-			{
-				nItem = i + m_nScrollPos + m_nCurSelection;
-				if( ( uint )nItem >= m_pcParent->m_cStringList.size() )
-				{
-					nItem -= m_pcParent->m_cStringList.size();
-				}
-
-				char nChar = m_pcParent->m_cStringList[nItem][0];
-
-				if( nChar > 64 && nChar < 91 )
-				{
-					nChar += 32;
-				}
-
-				if( nKey == nChar )
-				{
-					if( m_pcParent->m_cStringList.size() > MAX_DD_HEIGHT )
-					{
-						m_nScrollPos = nItem;
-						m_nCurSelection = 0;
-					}
-					else
-					{
-						m_nCurSelection = nItem;
-					}
-					if( ( uint )m_nScrollPos > ( m_pcParent->m_cStringList.size() - MAX_DD_HEIGHT ) )
-					{
-						m_nScrollPos = m_pcParent->m_cStringList.size() - MAX_DD_HEIGHT;
-						m_nCurSelection = nItem - m_nScrollPos;
-					}
-					break;
-				}
-			}
-
-			View::KeyDown( pzString, pzRawString, nQualifiers );
-		}
-	}
-
-	if( m_pcScrollBar != NULL )
-	{
-		m_pcScrollBar->SetValue( m_nScrollPos + m_nCurSelection );
-	}
-
+		pcList->MakeFocus();
+	m->m_bMenuOpen = true;
+	m->m_pcMenuWindow->Show();
+	m->m_pcMenuWindow->MakeFocus();
+	pcMutex->Unlock();
 	Invalidate();
 	Flush();
 }
-
-void DropdownMenu::DropdownView::AllAttached()
-{
-	m_bIsAttached = true;
-	_Layout();
-}
-
-void DropdownMenu::DropdownView::_Layout()
-{
-	m_cContentSize.x = 0;	/* Recompute these when the font changes */
-	m_cContentSize.y = 0;
-	
-	Window *pcWindow = GetWindow();
-
-	GetFont()->GetHeight( &m_sFontHeight );
-	m_vGlyphHeight = m_sFontHeight.descender + m_sFontHeight.ascender + m_sFontHeight.line_gap;
-
-	for( uint i = 0; i < m_pcParent->m_cStringList.size(); ++i )
-	{
-		float vLength = GetStringWidth( m_pcParent->m_cStringList[i].c_str() );
-
-		if( vLength > m_cContentSize.x )
-		{
-			m_cContentSize.x = vLength;
-		}
-	}
-	m_cContentSize.x += 8;
-
-	Rect cMenuRect = m_pcParent->GetBounds();
-
-	if( m_cContentSize.x <= cMenuRect.Width() + 1.0f )
-	{
-		m_cContentSize.x = cMenuRect.Width() + 1.0f;
-	}
-	cMenuRect.right = cMenuRect.left + m_cContentSize.x - 1;
-	m_cContentSize.y = ( m_pcParent->m_cStringList.size() > MAX_DD_HEIGHT ? MAX_DD_HEIGHT * m_vGlyphHeight : m_pcParent->m_cStringList.size(  ) * m_vGlyphHeight ) + 8;
-
-	Desktop cDesktop = Desktop();
-	if( m_pcParent->ConvertToScreen( cMenuRect ).bottom + m_cContentSize.y - 1 > cDesktop.GetResolution().y )
-	{
-		/* Open menu above view */
-		cMenuRect.bottom = cMenuRect.top;
-		cMenuRect.top = cMenuRect.bottom - m_cContentSize.y + 1;
-	} else {
-		/* Open menu below view */
-		cMenuRect.top = cMenuRect.bottom;
-		cMenuRect.bottom = cMenuRect.top + m_cContentSize.y - 1;
-	}
-
-	pcWindow->SetFrame( m_pcParent->ConvertToScreen( cMenuRect ) );
-}
-
-void DropdownMenu::DropdownView::FontChanged( Font* pcNewFont )
-{
-	/* _Layout() is only valid after the view is attached. */
-	if( m_bIsAttached ) {	/* TODO: Use View::IsAttached() if/when it is implemented */
-		/* Call _Layout() to make the view recompute the sizes, etc. */
-		_Layout();
-
-		Invalidate();
-		Flush();
-	}
-}
-
-
-void DropdownMenu::DropdownView::HandleMessage( Message * pcMessage )
-{
-	switch ( pcMessage->GetCode() )
-	{
-	case EV_SB_INVOKED:
-		{
-			int32 nNewVal = m_pcScrollBar->GetValue().AsInt32(  );
-			int32 nOldVal = m_nScrollPos + m_nCurSelection;
-			int32 nDelta = nNewVal - nOldVal;
-
-			if( nDelta != 0 )
-			{	// nDelta will be 0 if the scrollbar value was set by the dropdownmenu
-				if( abs( nDelta ) == 1 )
-				{
-					m_nScrollPos += nDelta;
-				}
-				else
-				{
-					m_nScrollPos = nNewVal - ( MAX_DD_HEIGHT / 2 );
-					m_nCurSelection = nNewVal - m_nScrollPos;
-				}
-				Invalidate();
-				Flush();
-			}
-
-			if( m_nScrollPos < 0 )
-			{
-				m_nScrollPos = 0;
-				if( m_nCurSelection > 0 )
-				{
-					m_nCurSelection--;
-				}
-			}
-			else if( ( uint )m_nScrollPos > ( m_pcParent->m_cStringList.size() - MAX_DD_HEIGHT ) )
-			{
-				m_nScrollPos = m_pcParent->m_cStringList.size() - MAX_DD_HEIGHT;
-				m_nCurSelection = nNewVal - m_nScrollPos;
-			}
-			break;
-		}
-	}
-}
-

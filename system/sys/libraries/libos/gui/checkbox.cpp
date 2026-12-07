@@ -25,36 +25,33 @@
 #include <gui/font.h>
 #include <gui/window.h>
 
+#include "indicatorcontrol.h"
+
 #include <macros.h>
 
 using namespace os;
 
+static const HandlerId FIRST_CHECKBOX_HANDLER = 0x50000000;
+
 class CheckBox::Private {
 	public:
+	Private() : m_bHover( false ), m_bPressed( false ), m_bPartial( false ), m_nNextId( FIRST_CHECKBOX_HANDLER ) {}
+	bool m_bHover;
+	bool m_bPressed;
+	bool m_bPartial;
+	HandlerId m_nNextId;
+	CallbackList<bool> m_cToggleHandlers;
 };
 
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
-
-CheckBox::CheckBox( Rect cFrame, const String& cName, const String& cLabel, Message * pcMessage, uint32 nResizeMask, uint32 nFlags ):Control( cFrame, cName, cLabel, pcMessage, nResizeMask, nFlags )
+CheckBox::CheckBox( Rect cFrame, const String& cName, const String& cLabel, Message * pcMessage, uint32 nResizeMask, uint32 nFlags )
+	: Control( cFrame, cName, cLabel, pcMessage, nResizeMask, indicator::flags( nFlags ) )
 {
-//	m = new Private;
+	m = new Private;
 }
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
 
 CheckBox::~CheckBox()
 {
-//	delete m;
+	delete m;
 }
 
 void CheckBox::PostValueChange( const Variant & cNewValue )
@@ -71,6 +68,8 @@ void CheckBox::LabelChanged( const String & cNewLabel )
 
 void CheckBox::EnableStatusChanged( bool bIsEnabled )
 {
+	if( !bIsEnabled )
+		m->m_bHover = m->m_bPressed = false;
 	Invalidate();
 	Flush();
 }
@@ -90,19 +89,24 @@ void CheckBox::Activated( bool bIsActive )
 Point CheckBox::GetPreferredSize( bool bLargest ) const
 {
 	if( bLargest )
-	{
 		return Point( COORD_MAX, COORD_MAX );
-	} else {
-		Point cSize( 14, 14 );
-		Point cStringExt = GetTextExtent( GetLabel() );
-		if( cStringExt.y > 13 ) {
-			cSize.y = cStringExt.y;
-		}
+	return indicator::preferred_size( this );
+}
 
-		cSize.x += 3 + cStringExt.x;
-
-		return ( cSize );
+void CheckBox::_Toggle()
+{
+	// A mixed box turns on; otherwise it flips
+	const bool bOn = m->m_bPartial ? true : !GetValue().AsBool();
+	const bool bWasPartial = m->m_bPartial;
+	m->m_bPartial = false;
+	if( bOn != GetValue().AsBool() )
+		SetValue( bOn );
+	else if( bWasPartial )
+	{
+		Invalidate();
+		Flush();
 	}
+	m->m_cToggleHandlers( bOn );
 }
 
 void CheckBox::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
@@ -112,170 +116,126 @@ void CheckBox::KeyDown( const char *pzString, const char *pzRawString, uint32 nQ
 		View::KeyDown( pzString, pzRawString, nQualifiers );
 		return;
 	}
-	if( ( pzString[1] == '\0' && ( pzString[0] == VK_ENTER || pzString[0] == ' ' ) ) ||
-		( GetShortcut() == ShortcutKey( pzRawString, nQualifiers ) ) )
+	if( indicator::is_press_key( pzString ) || ( GetShortcut() == ShortcutKey( pzRawString, nQualifiers ) ) )
 	{
-		SetValue( !GetValue().AsBool() );
+		m->m_bPressed = true;
 		MakeFocus();
+		Invalidate();
+		Flush();
 	}
 	else
-	{
 		Control::KeyDown( pzString, pzRawString, nQualifiers );
-	}
 }
 
 void CheckBox::KeyUp( const char *pzString, const char *pzRawString, uint32 nQualifiers )
 {
-	View::KeyUp( pzString, pzRawString, nQualifiers );
+	if( IsEnabled() == false )
+	{
+		View::KeyUp( pzString, pzRawString, nQualifiers );
+		return;
+	}
+	if( indicator::is_press_key( pzString ) || ( GetShortcut() == ShortcutKey( pzRawString, nQualifiers ) ) )
+	{
+		if( m->m_bPressed )
+		{
+			m->m_bPressed = false;
+			_Toggle();
+		}
+	}
+	else
+		Control::KeyUp( pzString, pzRawString, nQualifiers );
 }
 
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
+void CheckBox::MouseMove( const Point& cPosition, int nCode, uint32 nButtons, Message* pcData )
+{
+	const bool bOver = IsEnabled() && ( nCode == MOUSE_INSIDE || nCode == MOUSE_ENTERED );
+	if( bOver != m->m_bHover )
+	{
+		m->m_bHover = bOver;
+		Invalidate();
+		Flush();
+	}
+	View::MouseMove( cPosition, nCode, nButtons, pcData );
+}
 
 void CheckBox::MouseDown( const Point & cPosition, uint32 nButtons )
 {
-
 	if( nButtons != 1 || IsEnabled() == false )
 	{
 		View::MouseDown( cPosition, nButtons );
 		return;
 	}
-
 	MakeFocus( true );
-	if( GetBounds().DoIntersect( cPosition ) )
-	{
-		SetValue( !GetValue().AsBool(  ) );
-	}
+	m->m_bPressed = GetBounds().DoIntersect( cPosition );
+	Invalidate();
+	Flush();
 }
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
 
 void CheckBox::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
 {
-	View::MouseUp( cPosition, nButtons, pcData );
+	if( nButtons != 1 || IsEnabled() == false )
+	{
+		View::MouseUp( cPosition, nButtons, pcData );
+		return;
+	}
+	const bool bClick = m->m_bPressed && GetBounds().DoIntersect( cPosition );
+	m->m_bPressed = false;
+	if( bClick )
+		_Toggle();
+	else
+	{
+		Invalidate();
+		Flush();
+	}
 }
 
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
+uint32 CheckBox::GetLookState() const
+{
+	uint32 nState = indicator::base_state( const_cast<CheckBox*>( this ), m->m_bHover, m->m_bPressed && m->m_bHover );
+	if( m->m_bPartial )
+		nState |= graphics::ControlLook::STATE_PARTIAL;
+	else if( GetValue().AsBool() )
+		nState |= graphics::ControlLook::STATE_CHECKED;
+	return nState;
+}
 
 void CheckBox::Paint( const Rect & cUpdateRect )
 {
-	Rect cBounds = GetBounds();
-	
-	std::string cLabel = GetLabel();
+	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
+}
 
-	SetFgColor( get_default_color( COL_NORMAL ) );
-	FillRect( cUpdateRect );
-	
-	if( cLabel.empty() == false )
-	{
-		Rect cLabelRect( cBounds );
+void CheckBox::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
+{
+	const uint32 nState = GetLookState();
+	const Rect cIndicator = indicator::indicator_rect( this );
+	graphics::ControlLook::Get()->DrawCheckBox( cGraphics, this, cIndicator, nState );
+	indicator::paint_label( cGraphics, this, cIndicator, nState );
+}
 
-		cLabelRect.left += 16;
+void CheckBox::SetPartial( bool bPartial )
+{
+	if( m->m_bPartial == bPartial )
+		return;
+	m->m_bPartial = bPartial;
+	Invalidate();
+	Flush();
+}
 
-		if( IsEnabled() )
-		{
-			SetFgColor( get_default_color( COL_TEXT ) );
-		}
-		else
-		{
-			SetFgColor( 255, 255, 255 );
-		}
+bool CheckBox::IsPartial() const
+{
+	return m->m_bPartial;
+}
 
-		SetBgColor( get_default_color( COL_NORMAL ) );
-		DrawText( cLabelRect, cLabel, DTF_ALIGN_MIDDLE | DTF_ALIGN_LEFT | DTF_UNDERLINES );
+HandlerId CheckBox::on_toggled( ToggleHandler fnHandler )
+{
+	if( !fnHandler )
+		return 0;
+	return m->m_cToggleHandlers.Add( fnHandler, m->m_nNextId++ );
+}
 
-		if( IsEnabled() == false )
-		{
-			SetFgColor( 100, 100, 100 );
-			SetDrawingMode( DM_OVER );
-			cLabelRect.MoveTo( -1, -1 );
-			DrawText( cLabelRect, cLabel, DTF_ALIGN_MIDDLE | DTF_ALIGN_LEFT | DTF_UNDERLINES );
-			SetDrawingMode( DM_COPY );
-		}
-	}
-
-	SetEraseColor( get_default_color( COL_NORMAL ) );
-
-	Rect cButFrame( 0, 0, 13, 13 );
-
-	float nDelta = ( cBounds.Height() - cButFrame.Height(  ) ) / 2;
-	
-	cButFrame.top += nDelta;
-	cButFrame.bottom += nDelta;
-
-	if( IsEnabled() && HasFocus() )
-	{
-		SetFgColor( get_default_color( COL_FOCUS ) );
-		DrawLine( Point( cButFrame.left, cButFrame.top ), Point( cButFrame.right, cButFrame.top ) );
-		DrawLine( Point( cButFrame.right, cButFrame.bottom ) );
-		DrawLine( Point( cButFrame.left, cButFrame.bottom ) );
-		DrawLine( Point( cButFrame.left, cButFrame.top ) );
-		cButFrame.Resize( 1, 1, -1, -1 );
-	}
-
-	DrawFrame( cButFrame, FRAME_RAISED | FRAME_TRANSPARENT );
-
-	if( GetValue().AsBool(  ) != false )
-	{
-		Point cPnt1;
-		Point cPnt2;
-
-		if( IsEnabled() )
-		{
-			SetFgColor( get_default_color( COL_TEXT ) );
-		}
-		else
-		{
-			SetFgColor( 255, 255, 255 );
-		}
-
-		// TODO: Replace this hard-coded image with something that can be changed!
-
-		cPnt1 = Point( cButFrame.left + 3, cButFrame.top + 3 );
-		cPnt2 = Point( cButFrame.right - 3, cButFrame.bottom - 3 );
-
-		DrawLine( cPnt1, cPnt2 );
-		DrawLine( cPnt1 + Point( 1, 0 ), cPnt2 + Point( 1, 0 ) );
-
-		cPnt1 = Point( cButFrame.left + 3, cButFrame.bottom - 3 );
-		cPnt2 = Point( cButFrame.right - 3, cButFrame.top + 3 );
-
-		DrawLine( cPnt1, cPnt2 );
-		DrawLine( cPnt1 + Point( 1, 0 ), cPnt2 + Point( 1, 0 ) );
-
-		if( IsEnabled() == false )
-		{
-			SetFgColor( 100, 100, 100 );
-			SetDrawingMode( DM_OVER );
-
-			cPnt1 = Point( cButFrame.left + 2, cButFrame.top + 2 );
-			cPnt2 = Point( cButFrame.right - 4, cButFrame.bottom - 4 );
-
-			DrawLine( cPnt1, cPnt2 );
-			DrawLine( cPnt1 + Point( 1, 0 ), cPnt2 + Point( 1, 0 ) );
-
-			cPnt1 = Point( cButFrame.left + 2, cButFrame.bottom - 4 );
-			cPnt2 = Point( cButFrame.right - 4, cButFrame.top + 2 );
-
-			DrawLine( cPnt1, cPnt2 );
-			DrawLine( cPnt1 + Point( 1, 0 ), cPnt2 + Point( 1, 0 ) );
-
-			SetDrawingMode( DM_COPY );
-		}
-
-	}
+bool CheckBox::remove_handler( HandlerId nId )
+{
+	if( m->m_cToggleHandlers.Remove( nId ) )
+		return true;
+	return View::remove_handler( nId );
 }

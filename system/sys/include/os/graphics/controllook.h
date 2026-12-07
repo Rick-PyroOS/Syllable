@@ -72,7 +72,11 @@ public:
 		STATE_INACTIVE_WINDOW	= 0x0100,	///< Its window doesn't have the focus
 		STATE_WARNING		= 0x0200,	///< A text field whose content may be wrong (validation): an amber ring
 		STATE_ERROR			= 0x0400,	///< A text field whose content is wrong (validation): a red ring; wins over STATE_WARNING
-		STATE_NO_FRAME		= 0x0800	///< A text field drawn without its frame and background (a borderless search box)
+		STATE_NO_FRAME		= 0x0800,	///< A text field drawn without its frame and background (a borderless search box)
+		STATE_FLAT			= 0x1000,	///< A button with no frame until the mouse is over it (toolbar and icon buttons)
+		STATE_ACCENT		= 0x2000,	///< A button filled with the accent colour (the main action of a dialog)
+		STATE_DESTRUCTIVE	= 0x4000,	///< A button whose action destroys something: drawn in the error colour
+		STATE_ON_ACCENT		= 0x8000	///< DrawLabel(): text drawn on an accent fill, in the selection's text colour
 	};
 
 	/** The way an arrow points. */
@@ -99,6 +103,17 @@ public:
 		FIELD_GLYPH_SEARCH,		///< A magnifier, at the start of a search field
 		FIELD_GLYPH_CLEAR		///< Clears the field, at its end
 	};
+
+	/** The icon an alert shows (DrawAlertIcon()). */
+	enum AlertIcon
+	{
+		ALERT_ICON_INFO,		///< Something to know
+		ALERT_ICON_WARNING,		///< Something may go wrong
+		ALERT_ICON_ERROR,		///< Something went wrong
+		ALERT_ICON_QUESTION,	///< A choice to make
+		ALERT_ICON_TIP			///< A hint (the Pyro flame)
+	};
+
 
 public:
 	virtual ~ControlLook();
@@ -326,6 +341,32 @@ public:
 	 *  STATE_SELECTED, STATE_HOVER, STATE_ACTIVE, STATE_FOCUSED.  The
 	 *  default is DrawListRow(). */
 	virtual void DrawGridTile( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+
+	// ---------------------------------------------------------------
+	// Controls (added after the lists, for the same reason)
+	// ---------------------------------------------------------------
+
+	/** A progress bar that doesn't know how far along it is: a band that
+	 *  moves along the trough.  vPhase runs from 0 to 1 and wraps; the
+	 *  control advances it on a timer.  The default draws
+	 *  DrawProgressBar() at vPhase. */
+	virtual void DrawProgressBarBusy( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vPhase, os::orientation eOrientation, uint32 nState );
+
+	/** The room around a menu item's text: left, top, right, bottom.
+	 *  The default is ( 8, 3, 8, 3 ). */
+	virtual os::Rect GetMenuItemPadding( os::View* pcView );
+
+	/** An alert's icon, fitted to cRect.  The default draws nothing. */
+	virtual void DrawAlertIcon( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, AlertIcon eIcon, uint32 nState );
+
+	/** The background of one day in a calendar: STATE_SELECTED for the
+	 *  chosen day, STATE_CHECKED for today, STATE_HOVER, and
+	 *  STATE_DISABLED for a day of the month before or after.  The
+	 *  default is DrawListRow(). */
+	virtual void DrawCalendarDay( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+
+	/** How thick a splitter's bar is.  The default is 6. */
+	virtual float GetSplitterThickness( os::View* pcView );
 
 protected:
 	ControlLook();

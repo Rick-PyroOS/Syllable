@@ -87,6 +87,10 @@ public:
 
 	void SetText( const String& cName, const String& cText );
 
+	virtual void Paint( const Rect& cUpdateRect );
+	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
+	virtual void FrameSized( const Point& cDelta );
+
 private:
 	virtual void __SB_reserved1__();
 	virtual void __SB_reserved2__();

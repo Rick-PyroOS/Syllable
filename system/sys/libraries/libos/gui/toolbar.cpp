@@ -3,6 +3,8 @@
 #include <gui/imagebutton.h>
 #include <gui/popupmenu.h>
 #include <gui/separator.h>
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
 
 using namespace os;
 
@@ -36,10 +38,11 @@ public:
  * \author Henrik Isaksson (henrik@isaksson.tk)
  *****************************************************************************/
 ToolBar::ToolBar( const Rect& cFrame, const String& cName, uint32 nResizeMask, uint32 nFlags )
-:LayoutView( cFrame, cName, NULL, nResizeMask, nFlags )
+:LayoutView( cFrame, cName, NULL, nResizeMask, ( nFlags | WID_TRANSPARENT | WID_FULL_UPDATE_ON_RESIZE ) & ~WID_CLEAR_BACKGROUND )
 {
 	m = new Private;
 	m->m_pcRoot = new HLayoutNode( "pcRoot" );
+	m->m_pcRoot->SetBorders( Rect( 6, 3, 6, 4 ) );
 	m->m_pcSpacer = new HLayoutSpacer( "__tb_spacer" );
 	m->m_pcRoot->AddChild( m->m_pcSpacer );
 	SetRoot( m->m_pcRoot );
@@ -62,6 +65,24 @@ ToolBar::~ToolBar()
 LayoutNode* ToolBar::AddButton( const String& cName, const String& cText, Image* pcIcon, Message* pcMsg )
 {
 	ImageButton* pcButton = new ImageButton( Rect(), cName, cText, pcMsg, pcIcon, ImageButton::IB_TEXT_BOTTOM, true, true, true );
+	pcButton->SetStyle( Button::STYLE_FLAT );
+	return AddChild( pcButton, TB_FIXED_WIDTH );
+}
+
+/** Add a button that calls fnClick
+ * \par 	Description:
+ *	Like the other AddButton(), with a function to call in place of a
+ *	message.  The button is flat until the mouse is over it.
+ * \param	cName A name that can be used to find this object.
+ * \param	cText The text to display in the button.
+ * \param	pcIcon Icon to show above the text (or null for no icon).
+ * \param	fnClick Called when the button is clicked.
+ *****************************************************************************/
+LayoutNode* ToolBar::AddButton( const String& cName, const String& cText, Image* pcIcon, std::function<void()> fnClick )
+{
+	ImageButton* pcButton = new ImageButton( Rect(), cName, cText, NULL, pcIcon, ImageButton::IB_TEXT_BOTTOM, true, true, true );
+	pcButton->SetStyle( Button::STYLE_FLAT );
+	pcButton->on_click( fnClick );
 	return AddChild( pcButton, TB_FIXED_WIDTH );
 }
 
@@ -89,8 +110,11 @@ LayoutNode* ToolBar::AddPopupMenu( const String& cName, const String& cText, Ima
  *****************************************************************************/
 LayoutNode* ToolBar::AddSeparator( const String& cName )
 {
-	Separator* pcSeparator = new Separator( Rect(), cName );
-	return AddChild( pcSeparator, TB_FIXED_MINIMUM );
+	Separator* pcSeparator = new Separator( Rect(), cName, VERTICAL );
+	LayoutNode* pcNode = AddChild( pcSeparator, TB_FIXED_MINIMUM );
+	// A short line with room beside it
+	pcNode->SetBorders( Rect( 4, 6, 4, 6 ) );
+	return pcNode;
 }
 
 /** Add View to ToolBar
@@ -143,6 +167,16 @@ LayoutNode* ToolBar::AddChild( View* pcView, ToolBarObjectMode eMode, float vWei
 	m->m_pcRoot->AddChild( m->m_pcSpacer );
 	SetRoot( m->m_pcRoot );
 	return pcLayoutNode;
+}
+
+void ToolBar::Paint( const Rect& cUpdateRect )
+{
+	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
+}
+
+void ToolBar::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
+{
+	graphics::ControlLook::Get()->DrawToolBar( cGraphics, this, GetBounds(), 0 );
 }
 
 void ToolBar::__TB_reserved1__() {}

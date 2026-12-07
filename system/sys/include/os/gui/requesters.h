@@ -31,6 +31,9 @@
 #include <gui/stringview.h>
 #include <gui/button.h>
 #include <util/message.h>
+#include <util/callbacklist.h>
+
+#include <functional>
 
 namespace os
 {
@@ -42,14 +45,22 @@ namespace os
 
 class Invoker;
 
+/** The view inside an Alert: its icon, heading, text and buttons.
+ * \ingroup gui
+ * \par Description:
+ *	Drawn by the control look.  The icon sits on the left, the heading
+ *	and the wrapped text beside it, and the buttons in a row along the
+ *	bottom right.  You rarely make one yourself: Alert does.
+ *****************************************************************************/
 class AlertView : public View
 {
 public:
     AlertView( const String& cText, va_list pButtons, Bitmap* pcBitmap = NULL );
-    //AlertView( const String, cText, va_list pButtons, BitmapImage pcImage=NULL);
     virtual ~AlertView();
     virtual Point GetPreferredSize( bool bLargest );
     virtual void	 Paint( const Rect& cUpdateRect );
+    virtual void	 Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
+    virtual void	 FrameSized( const Point& cDelta );
     virtual void	 AllAttached();
   
 private:
@@ -61,11 +72,25 @@ private:
     Private *m; 
 };
 
-/** 
+/** A short message with a few buttons, in a small modal window.
  * \ingroup gui
  * \par Description:
+ *	The Alert shows an icon, an optional heading, a message and a row of
+ *	buttons.  The last button is the default one: it has the accent colour
+ *	and Enter presses it.  Escape presses the first button.
  *
- * \sa
+ *	Go() waits for a button and returns its index; Go( Invoker* ) returns
+ *	at once and tells the invoker later.  Either way, on_button() handlers
+ *	run first, in the alert's own thread.
+ *
+ * \code
+ *	Alert* pcAlert = new Alert( "Delete file", "This can't be undone.",
+ *	                            Alert::ALERT_WARNING, 0, "Cancel", "Delete", NULL );
+ *	pcAlert->SetHeading( "Delete \"notes.txt\"?" );
+ *	pcAlert->SetButtonStyle( 1, Button::STYLE_DESTRUCTIVE );
+ *	pcAlert->on_button( []( int nButton ) { ... } );
+ *	pcAlert->Go( NULL );
+ * \endcode
  * \author	Kurt Skauen (kurt@atheos.cx), with modifications by Rick Caudill ( cau0730@cup.edu)
  *****************************************************************************/
 
@@ -76,25 +101,47 @@ public:
 	 *\par: Description:
 	 *    	These values are used to specify different icons in the Alert. */
 	enum alert_icon{
-			/** Warning Icon:  Use this when you want to flag an error Alert. */ 
+			/** Warning Icon:  Use this when something may go wrong. */ 
 		ALERT_WARNING = 0,
 			/** Info Icon:     Use this when you want to flag information to the user. */  
 		ALERT_INFO = 1,
 			/** Question Icon: Use this when you want to ask the user a question. */ 
 		ALERT_QUESTION = 2,
 			/** Tip Icon:      Use this when you want to give the user a tip for something. */ 
-		ALERT_TIP = 3
+		ALERT_TIP = 3,
+			/** Error Icon:    Use this when something went wrong. */
+		ALERT_ERROR = 4
 	}; 
+
+	typedef std::function<void( int )> ButtonHandler;
  
 public:
     Alert( const String& cTitle, const String& cText, int nFlags, ... );
     Alert( const String& cTitle, const String& cText, Bitmap* pcBitmap, int nFlags, ... ); 
     Alert( const String& cTitle, const String& cText, alert_icon nAlertNum, int nFlags, ...);
-    //Alert( const String& cTitle, const String& cText, BitmapImage* pcBitmap, int nFlags, ... ); 
     Alert( const String& cTitle,View*);
    ~Alert();
-  
-   
+
+	/** Bold text above the message.  Empty (the default) shows none. */
+	void	SetHeading( const String& cHeading );
+	const String& GetHeading() const;
+
+	/** The number of buttons, and button nIndex (NULL past the end). */
+	int		GetButtonCount() const;
+	Button*	GetButton( int nIndex ) const;
+	/** Button::STYLE_DESTRUCTIVE for a button that deletes, and so on. */
+	void	SetButtonStyle( int nIndex, Button::Style eStyle );
+	/** The button Enter presses, drawn with the accent.  The last one by default. */
+	void	SetDefaultButton( int nIndex );
+	using Window::SetDefaultButton;
+	/** The button Escape presses.  The first one by default; -1 for none. */
+	void	SetCancelButton( int nIndex );
+
+	/** Call fnHandler with the index of the button that closes the alert. */
+	HandlerId	on_button( ButtonHandler fnHandler );
+	/** Remove a handler added with on_button(). */
+	bool	remove_handler( HandlerId nId );
+
 	virtual void	HandleMessage( Message* pcMessage );
 	int  Go();
 	void Go( Invoker* pcInvoker );
@@ -104,8 +151,6 @@ private:
 
 	class Private;
 	Private *m;
-
-    void SetImage(uint32 nWidth, uint32 nHeight, uint8* pnBuffer);
 };
 
 

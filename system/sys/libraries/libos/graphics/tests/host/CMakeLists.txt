@@ -22,7 +22,7 @@ pkg_check_modules(PANGO REQUIRED IMPORTED_TARGET pangocairo)
 find_package(GTest REQUIRED)
 
 set(_root ${CMAKE_CURRENT_SOURCE_DIR}/../../../../..)
-add_library(textengine STATIC ${_root}/libraries/libos/graphics/textengine.cpp)
+add_library(textengine STATIC ${_root}/libraries/libos/graphics/textengine.cpp ${_root}/libraries/libos/graphics/textmarkdown.cpp ${_root}/libraries/libos/graphics/texthighlight.cpp)
 target_include_directories(textengine PUBLIC ${_root}/include/os)
 target_compile_definitions(textengine PUBLIC TEXTENGINE_HOST)
 target_compile_options(textengine PRIVATE -Wall)
@@ -32,7 +32,7 @@ if(TEXTENGINE_ASAN)
   target_link_options(textengine PUBLIC -fsanitize=address,undefined)
 endif()
 
-add_executable(TextEngineTests textengine_test.cpp)
+add_executable(TextEngineTests textengine_test.cpp textengine_rich_test.cpp textmarkdown_test.cpp texthighlight_test.cpp)
 target_link_libraries(TextEngineTests textengine GTest::gtest_main)
 
 add_executable(TextEngineBench textengine_bench.cpp)

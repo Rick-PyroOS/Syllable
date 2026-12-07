@@ -15,7 +15,8 @@ void DatesLayoutView::layout(){
 	calendarView = new os::CalendarView(os::Rect(),"",new os::Messenger(this));
 
 	splitter = new os::Splitter( os::Rect(), "splitter", dateView,calendarView,os::VERTICAL );
-	splitter->SetSplitRatio( 0.5 );
+	// The month heading at its own height; the calendar gets the rest
+	splitter->SetSplitRatio( 0.0 );
 
 	root->AddChild(splitter);
 	insertNode(root);

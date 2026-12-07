@@ -24,27 +24,77 @@
 #include <util/message.h>
 #include <util/shortcutkey.h>
 #include <gui/button.h>
+#include <gui/image.h>
 #include <gui/window.h>
 #include <gui/font.h>
 #include <graphics/controllook.h>
+#include <graphics/graphics.h>
 
 #include <macros.h>
+#include <math.h>
+#include <typeinfo>
 
 using namespace os;
 
+// Handler ids for on_click() and on_toggled(), above View's own
+static const HandlerId FIRST_BUTTON_HANDLER = 0x50000000;
+
+// The gap between an icon and the label
+static const float ICON_GAP = 6.0f;
+
 class Button::Private {
 	public:
+	Private()
+	{
+		m_bClicked = m_bMouseOver = false;
+		m_eInputMode = InputModeNormal;
+		m_eStyle = STYLE_NORMAL;
+		m_pcIcon = NULL;
+		m_pcGrayIcon = NULL;
+		m_eIconPosition = ICON_LEFT;
+		m_cIconSize = Point( 0.0f, 0.0f );
+		m_nNextId = FIRST_BUTTON_HANDLER;
+		m_bLabelShown = true;
+	}
+	~Private()
+	{
+		delete m_pcIcon;
+		delete m_pcGrayIcon;
+	}
+
+	HandlerId NextId()
+	{
+		HandlerId nId = m_nNextId++;
+		if( m_nNextId <= FIRST_BUTTON_HANDLER )
+			m_nNextId = FIRST_BUTTON_HANDLER;
+		return nId;
+	}
+
+	// The icon greyed for a disabled button; made the first time it's needed
+	Image* GetGrayIcon()
+	{
+		if( m_pcGrayIcon == NULL && m_pcIcon != NULL && typeid( *m_pcIcon ) == typeid( BitmapImage ) )
+		{
+			BitmapImage* pcGray = new BitmapImage( *static_cast<BitmapImage*>( m_pcIcon ) );
+			pcGray->GrayFilter();
+			m_pcGrayIcon = pcGray;
+		}
+		return m_pcGrayIcon != NULL ? m_pcGrayIcon : m_pcIcon;
+	}
+
 	bool m_bClicked;
 	bool m_bMouseOver;
 	InputMode m_eInputMode;
+	Style m_eStyle;
+	Image* m_pcIcon;
+	Image* m_pcGrayIcon;
+	IconPosition m_eIconPosition;
+	Point m_cIconSize;
+	HandlerId m_nNextId;
+	bool m_bLabelShown;
+	CallbackList<> m_cClickHandlers;
+	CallbackList<bool> m_cToggleHandlers;
 };
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
 
 /* A Button is a transparent view: the appserver draws its parent first and
    the button over it, so the rounded corners and antialiased edges of the
@@ -60,48 +110,69 @@ Button::Button( Rect cFrame, const String& cName, const String& cLabel, Message 
  : Control( cFrame, cName, cLabel, pcMessage, nResizeMask, button_flags( nFlags ) )
 {
 	m = new Private;
-	m->m_bClicked = m->m_bMouseOver = false;
-	m->m_eInputMode = InputModeNormal;
 }
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
 
 Button::~Button()
 {
 	delete m;
 }
 
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
+// The size the icon is drawn at
+static Point icon_size( Image* pcIcon, const Point& cWanted )
+{
+	if( pcIcon == NULL )
+		return Point( 0.0f, 0.0f );
+	if( cWanted.x > 0.0f && cWanted.y > 0.0f )
+		return cWanted;
+	return pcIcon->GetSize();
+}
 
 Point Button::GetPreferredSize( bool bLargest ) const
 {
 	if( bLargest )
-	{
 		return Point( COORD_MAX, COORD_MAX );
-	} else {
-		font_height sHeight;
-		GetFontHeight( &sHeight );
-		Point cStringExt = GetTextExtent( GetLabel() );
-		Rect cPadding = graphics::ControlLook::Get()->GetButtonPadding( const_cast<Button*>( this ) );
-		return Point( cStringExt.x + cPadding.left + cPadding.right,
-					  cStringExt.y + cPadding.top + cPadding.bottom + 2 + sHeight.line_gap );
+
+	font_height sHeight;
+	GetFontHeight( &sHeight );
+	Rect cPadding = graphics::ControlLook::Get()->GetButtonPadding( const_cast<Button*>( this ) );
+	const String cLabel = m->m_bLabelShown ? GetLabel() : String();
+	const Point cIcon = icon_size( m->m_pcIcon, m->m_cIconSize );
+	const bool bHasLabel = cLabel.size() > 0;
+	const float vTextHeight = sHeight.ascender + sHeight.descender + 2 + sHeight.line_gap;
+	Point cText( 0.0f, 0.0f );
+	if( bHasLabel )
+	{
+		cText = GetTextExtent( cLabel );
+		cText.y = std::max( cText.y, vTextHeight );
 	}
+
+	if( m->m_pcIcon != NULL && !bHasLabel )
+	{
+		// An icon button: as much room round the icon each way
+		const float vPad = cPadding.top + 2.0f;
+		return Point( ceil( cIcon.x + vPad * 2.0f ), ceil( cIcon.y + vPad * 2.0f ) );
+	}
+
+	Point cContent = cText;
+	if( m->m_pcIcon != NULL )
+	{
+		if( m->m_eIconPosition == ICON_TOP || m->m_eIconPosition == ICON_BOTTOM )
+			cContent = Point( std::max( cIcon.x, cText.x ), cIcon.y + ICON_GAP / 2.0f + cText.y );
+		else
+			cContent = Point( cIcon.x + ICON_GAP + cText.x, std::max( cIcon.y, cText.y ) );
+	}
+	else
+		cContent.y = vTextHeight;
+	return Point( ceil( cContent.x + cPadding.left + cPadding.right ),
+				  ceil( cContent.y + cPadding.top + cPadding.bottom ) );
 }
 
 void Button::PostValueChange( const Variant & cNewValue )
 {
 	Invalidate();
 	Flush();
+	if( m->m_eInputMode != InputModeNormal )
+		m->m_cToggleHandlers( cNewValue.AsBool() );
 }
 
 void Button::LabelChanged( const String & cNewLabel )
@@ -112,6 +183,8 @@ void Button::LabelChanged( const String & cNewLabel )
 
 void Button::EnableStatusChanged( bool bIsEnabled )
 {
+	if( !bIsEnabled )
+		m->m_bMouseOver = false;
 	Invalidate();
 	Flush();
 }
@@ -122,12 +195,15 @@ bool Button::Invoked( Message * pcMessage )
 	return ( true );
 }
 
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
+void Button::Clicked()
+{
+	m->m_cClickHandlers();
+}
+
+static bool is_press_key( const char* pzString )
+{
+	return pzString[0] != '\0' && pzString[1] == '\0' && ( pzString[0] == VK_ENTER || pzString[0] == ' ' );
+}
 
 void Button::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
 {
@@ -136,11 +212,15 @@ void Button::KeyDown( const char *pzString, const char *pzRawString, uint32 nQua
 		View::KeyDown( pzString, pzRawString, nQualifiers );
 		return;
 	}
-	if( ( pzString[1] == '\0' && ( pzString[0] == VK_ENTER || pzString[0] == ' ' ) ) ||
-		( GetShortcut() == ShortcutKey( pzRawString, nQualifiers ) ) )
+	if( is_press_key( pzString ) || ( GetShortcut() == ShortcutKey( pzRawString, nQualifiers ) ) )
 	{
 		if( m->m_eInputMode == InputModeToggle ) {
-			SetValue( GetValue().AsBool() ? 0 : 1, false );
+			SetValue( GetValue().AsBool() ? 0 : 1 );
+			Clicked();
+		} else if( m->m_eInputMode == InputModeRadio ) {
+			if( !GetValue().AsBool() )
+				SetValue( 1 );
+			Clicked();
 		} else {
 			SetValue( 1, false );
 		}
@@ -160,26 +240,19 @@ void Button::KeyUp( const char *pzString, const char *pzRawString, uint32 nQuali
 		View::KeyUp( pzString, pzRawString, nQualifiers );
 		return;
 	}
-	if( ( pzString[1] == '\0' && ( pzString[0] == VK_ENTER || pzString[0] == ' ' ) ) ||
-		( GetShortcut() == ShortcutKey( pzRawString, nQualifiers ) ) )
+	if( is_press_key( pzString ) || ( GetShortcut() == ShortcutKey( pzRawString, nQualifiers ) ) )
 	{
 		if( m->m_eInputMode == InputModeNormal && GetValue().AsBool(  ) == true )
 		{
 			SetValue( false );
+			Clicked();
 		}
 	}
 	else
 	{
-		Control::KeyDown( pzString, pzRawString, nQualifiers );
+		Control::KeyUp( pzString, pzRawString, nQualifiers );
 	}
 }
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
 
 void Button::MouseDown( const Point & cPosition, uint32 nButton )
 {
@@ -192,23 +265,15 @@ void Button::MouseDown( const Point & cPosition, uint32 nButton )
 	MakeFocus( true );
 
 	m->m_bClicked = GetBounds().DoIntersect( cPosition );
-	if( m->m_eInputMode == InputModeToggle ) {
-		if( m->m_bClicked ) {
-			SetValue( GetValue().AsBool() ? 0 : 1 );
-		}
-	} else if( m->m_eInputMode == InputModeRadio ) {
-		SetValue( m->m_bClicked );
-	} else {
+	if( m->m_eInputMode == InputModeNormal )
 		SetValue( m->m_bClicked, false );
+	else
+	{
+		// Toggle and radio buttons show pressed now and change on release
+		Invalidate();
+		Flush();
 	}
 }
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
 
 void Button::MouseUp( const Point & cPosition, uint32 nButton, Message * pcData )
 {
@@ -217,61 +282,49 @@ void Button::MouseUp( const Point & cPosition, uint32 nButton, Message * pcData 
 		View::MouseUp( cPosition, nButton, pcData );
 		return;
 	}
+	const bool bWasClicked = m->m_bClicked;
+	const bool bInside = GetBounds().DoIntersect( cPosition );
+	m->m_bClicked = false;
 	if( m->m_eInputMode == InputModeNormal ) {
 		if( GetValue().AsBool(  ) != false )
 		{
 			SetValue( false );
+			if( bWasClicked && bInside )
+				Clicked();
 		}
+	} else if( bWasClicked && bInside ) {
+		if( m->m_eInputMode == InputModeToggle )
+			SetValue( GetValue().AsBool() ? 0 : 1 );
+		else if( !GetValue().AsBool() )
+			SetValue( 1 );
+		Clicked();
+	} else {
+		Invalidate();
+		Flush();
 	}
-	m->m_bClicked = false;
 }
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
 
 void Button::MouseMove( const Point & cPosition, int nCode, uint32 nButtons, Message * pcData )
 {
 	if( IsEnabled())
 	{
+		/* Repaint only when the hover state changes: a move inside the
+		   button would otherwise redraw it (and, as it is transparent, its
+		   parent behind it) on every pointer event */
+		bool bOver = ( nCode == MOUSE_INSIDE || nCode == MOUSE_ENTERED );
 
 		if( m->m_bClicked && m->m_eInputMode == InputModeNormal )
 		{
 			uint32 nButtons;
-
 			GetMouse( NULL, &nButtons );
-
-			if( nButtons == 0 )
-			{
-				return;
-			}
-
-			if( nCode == MOUSE_OUTSIDE )
-			{
-				SetValue( false, false );
-			}
-			else
-			{
-				SetValue( true, false );
-			}
+			if( nButtons != 0 )
+				SetValue( bOver, false );
 		}
-	
-		else
+		if( bOver != m->m_bMouseOver )
 		{
-			/* Repaint only when the hover state changes: a move inside
-			   the button would otherwise redraw it (and, as it is
-			   transparent, its parent behind it) on every pointer event */
-			bool bOver = ( nCode == MOUSE_INSIDE || nCode == MOUSE_ENTERED );
-
-			if( bOver != m->m_bMouseOver )
-			{
-				m->m_bMouseOver = bOver;
-				Invalidate();
-				Flush();
-			}
+			m->m_bMouseOver = bOver;
+			Invalidate();
+			Flush();
 		}
 	}
 	View::MouseMove( cPosition, nCode, nButtons, pcData );
@@ -288,17 +341,8 @@ void Button::Paint( const Rect & cUpdateRect )
 	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
 }
 
-/** Draw the button with the current graphics::ControlLook.
- * \par Description:
- *	Works out the button's state (disabled, hovered, pressed, toggled on,
- *	focused, default button) and has the look draw the button, the label
- *	and the focus ring over what the parent view drew.
- * \sa graphics::ControlLook::DrawButton()
- *****************************************************************************/
-void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
+uint32 Button::GetLookState() const
 {
-	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
-	const Rect cBounds = GetBounds();
 	uint32 nState = graphics::ControlLook::STATE_NORMAL;
 
 	if( !IsEnabled() )
@@ -312,7 +356,8 @@ void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 	}
 
 	// The value is true while a normal button is held down, and while a
-	// toggle or radio button is on
+	// toggle or radio button is on; a toggle or radio button held down
+	// shows pressed too
 	if( GetValue().AsBool() )
 	{
 		if( m->m_eInputMode == InputModeNormal )
@@ -320,20 +365,134 @@ void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 		else
 			nState |= graphics::ControlLook::STATE_CHECKED;
 	}
+	if( m->m_bClicked && m->m_bMouseOver && IsEnabled() )
+		nState |= graphics::ControlLook::STATE_ACTIVE;
+
+	switch( m->m_eStyle )
+	{
+		case STYLE_FLAT:		nState |= graphics::ControlLook::STATE_FLAT; break;
+		case STYLE_ACCENT:		nState |= graphics::ControlLook::STATE_ACCENT; break;
+		case STYLE_DESTRUCTIVE:	nState |= graphics::ControlLook::STATE_DESTRUCTIVE; break;
+		default: break;
+	}
 
 	Window* pcWindow = GetWindow();
 	if( pcWindow != NULL && pcWindow->GetDefaultButton() == this )
 		nState |= graphics::ControlLook::STATE_DEFAULT;
+	return nState;
+}
+
+// Draw pcIcon scaled to cDst
+static void draw_icon( graphics::Graphics& cGraphics, View* pcView, Image* pcIcon, const Rect& cDst )
+{
+	BitmapImage* pcBitmapImage = dynamic_cast<BitmapImage*>( pcIcon );
+	if( pcBitmapImage != NULL )
+	{
+		Bitmap* pcBitmap = pcBitmapImage->LockBitmap();
+		if( pcBitmap != NULL )
+		{
+			const Point cSize = pcBitmapImage->GetSize();
+			cGraphics.DrawBitmap( pcBitmap, Rect( 0.0f, 0.0f, cSize.x - 1.0f, cSize.y - 1.0f ), cDst );
+		}
+		pcBitmapImage->UnlockBitmap();
+		return;
+	}
+	// Another kind of image draws itself into the view
+	const Point cSize = pcIcon->GetSize();
+	pcIcon->Draw( Rect( 0.0f, 0.0f, cSize.x - 1.0f, cSize.y - 1.0f ), cDst, pcView );
+}
+
+/** Draw the button with the current graphics::ControlLook.
+ * \par Description:
+ *	Works out the button's state (disabled, hovered, pressed, toggled on,
+ *	focused, default button, style) and has the look draw the button, then
+ *	lays out the icon and the label in the padding and draws them, and the
+ *	focus ring last.
+ * \sa graphics::ControlLook::DrawButton()
+ *****************************************************************************/
+void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
+{
+	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
+	const Rect cBounds = GetBounds();
+	const uint32 nState = GetLookState();
 
 	// No DrawBackground(): the button is transparent (see the constructor),
 	// so the parent's own drawing shows round the corners
 	pcLook->DrawButton( cGraphics, this, cBounds, nState );
 
 	Rect cPadding = pcLook->GetButtonPadding( this );
-	Rect cLabel = cBounds;
-	cLabel.Resize( cPadding.left, cPadding.top, -cPadding.right, -cPadding.bottom );
-	pcLook->DrawLabel( cGraphics, this, cLabel, GetLabel(), nState,
-					   graphics::TEXTLAYOUT_ALIGN_CENTER, graphics::TEXTLAYOUT_ALIGN_MIDDLE );
+	Rect cContent = cBounds;
+	cContent.Resize( cPadding.left, cPadding.top, -cPadding.right, -cPadding.bottom );
+
+	// Text on an accent or destructive fill is drawn in the fill's text colour
+	uint32 nLabelState = nState;
+	if( nState & ( graphics::ControlLook::STATE_ACCENT | graphics::ControlLook::STATE_DESTRUCTIVE ) )
+		nLabelState |= graphics::ControlLook::STATE_ON_ACCENT;
+
+	const String cLabel = m->m_bLabelShown ? GetLabel() : String();
+	if( m->m_pcIcon == NULL )
+	{
+		pcLook->DrawLabel( cGraphics, this, cContent, cLabel, nLabelState,
+						   graphics::TEXTLAYOUT_ALIGN_CENTER, graphics::TEXTLAYOUT_ALIGN_MIDDLE );
+	}
+	else
+	{
+		const Point cIcon = icon_size( m->m_pcIcon, m->m_cIconSize );
+		const bool bHasLabel = cLabel.size() > 0;
+		const Point cText = bHasLabel ? GetTextExtent( cLabel ) : Point( 0.0f, 0.0f );
+		const float vCx = cBounds.left + ( cBounds.Width() + 1.0f ) / 2.0f;
+		const float vCy = cBounds.top + ( cBounds.Height() + 1.0f ) / 2.0f;
+		Rect cIconRect, cTextRect;
+		if( !bHasLabel )
+			cIconRect = Rect( floor( vCx - cIcon.x / 2.0f ), floor( vCy - cIcon.y / 2.0f ), 0.0f, 0.0f );
+		else if( m->m_eIconPosition == ICON_TOP || m->m_eIconPosition == ICON_BOTTOM )
+		{
+			const float vTotal = cIcon.y + ICON_GAP / 2.0f + cText.y;
+			const float vTop = floor( vCy - vTotal / 2.0f );
+			if( m->m_eIconPosition == ICON_TOP )
+			{
+				cIconRect = Rect( floor( vCx - cIcon.x / 2.0f ), vTop, 0.0f, 0.0f );
+				cTextRect = Rect( cContent.left, vTop + cIcon.y + ICON_GAP / 2.0f, cContent.right, vTop + vTotal );
+			}
+			else
+			{
+				cTextRect = Rect( cContent.left, vTop, cContent.right, vTop + cText.y );
+				cIconRect = Rect( floor( vCx - cIcon.x / 2.0f ), vTop + cText.y + ICON_GAP / 2.0f, 0.0f, 0.0f );
+			}
+		}
+		else
+		{
+			// Side by side, centred together; the label gets what's left
+			// when the button is narrower than both
+			float vTotal = cIcon.x + ICON_GAP + cText.x;
+			float vLeft = std::max( cContent.left, floor( vCx - vTotal / 2.0f ) );
+			if( m->m_eIconPosition == ICON_LEFT )
+			{
+				cIconRect = Rect( vLeft, floor( vCy - cIcon.y / 2.0f ), 0.0f, 0.0f );
+				cTextRect = Rect( vLeft + cIcon.x + ICON_GAP, cContent.top, cContent.right, cContent.bottom );
+			}
+			else
+			{
+				const float vTextRight = std::min( cContent.right - cIcon.x - ICON_GAP, vLeft + cText.x );
+				cTextRect = Rect( vLeft, cContent.top, vTextRight, cContent.bottom );
+				cIconRect = Rect( vTextRight + ICON_GAP, floor( vCy - cIcon.y / 2.0f ), 0.0f, 0.0f );
+			}
+		}
+		cIconRect.right = cIconRect.left + cIcon.x - 1.0f;
+		cIconRect.bottom = cIconRect.top + cIcon.y - 1.0f;
+		// A pressed flat button nudges its icon, as a press would
+		if( ( nState & graphics::ControlLook::STATE_ACTIVE ) && ( nState & graphics::ControlLook::STATE_FLAT ) )
+			cIconRect = cIconRect + Point( 0.0f, 1.0f );
+		draw_icon( cGraphics, this, IsEnabled() ? m->m_pcIcon : m->GetGrayIcon(), cIconRect );
+
+		if( bHasLabel )
+		{
+			const bool bStacked = m->m_eIconPosition == ICON_TOP || m->m_eIconPosition == ICON_BOTTOM;
+			pcLook->DrawLabel( cGraphics, this, cTextRect, cLabel, nLabelState,
+							   bStacked ? graphics::TEXTLAYOUT_ALIGN_CENTER : graphics::TEXTLAYOUT_ALIGN_LEFT,
+							   graphics::TEXTLAYOUT_ALIGN_MIDDLE );
+		}
+	}
 
 	if( nState & graphics::ControlLook::STATE_FOCUSED )
 		pcLook->DrawFocusRing( cGraphics, this, cBounds, nState );
@@ -342,6 +501,7 @@ void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 void Button::SetInputMode( InputMode eInputMode )
 {
 	m->m_eInputMode = eInputMode;
+	Invalidate();
 	Flush();
 }
 
@@ -350,3 +510,97 @@ Button::InputMode Button::GetInputMode() const
 	return m->m_eInputMode;
 }
 
+void Button::SetStyle( Style eStyle )
+{
+	if( m->m_eStyle == eStyle )
+		return;
+	m->m_eStyle = eStyle;
+	Invalidate();
+	Flush();
+}
+
+Button::Style Button::GetStyle() const
+{
+	return m->m_eStyle;
+}
+
+void Button::SetIcon( Image* pcIcon )
+{
+	if( pcIcon == m->m_pcIcon )
+		return;
+	delete m->m_pcIcon;
+	delete m->m_pcGrayIcon;
+	m->m_pcIcon = pcIcon;
+	m->m_pcGrayIcon = NULL;
+	Invalidate();
+	Flush();
+}
+
+Image* Button::GetIcon() const
+{
+	return m->m_pcIcon;
+}
+
+Image* Button::ReleaseIcon()
+{
+	Image* pcIcon = m->m_pcIcon;
+	delete m->m_pcGrayIcon;
+	m->m_pcIcon = NULL;
+	m->m_pcGrayIcon = NULL;
+	Invalidate();
+	Flush();
+	return pcIcon;
+}
+
+void Button::SetIconPosition( IconPosition ePosition )
+{
+	m->m_eIconPosition = ePosition;
+	Invalidate();
+	Flush();
+}
+
+Button::IconPosition Button::GetIconPosition() const
+{
+	return m->m_eIconPosition;
+}
+
+void Button::SetIconSize( const Point& cSize )
+{
+	m->m_cIconSize = cSize;
+	Invalidate();
+	Flush();
+}
+
+Point Button::GetIconSize() const
+{
+	return m->m_cIconSize;
+}
+
+void Button::SetLabelShown( bool bShown )
+{
+	m->m_bLabelShown = bShown;
+	Invalidate();
+	Flush();
+}
+
+bool Button::IsLabelShown() const
+{
+	return m->m_bLabelShown;
+}
+
+HandlerId Button::on_click( ClickHandler fnHandler )
+{
+	return m->m_cClickHandlers.Add( fnHandler, fnHandler ? m->NextId() : 0 );
+}
+
+HandlerId Button::on_toggled( ToggleHandler fnHandler )
+{
+	return m->m_cToggleHandlers.Add( fnHandler, fnHandler ? m->NextId() : 0 );
+}
+
+bool Button::remove_handler( HandlerId nId )
+{
+	if( m->m_cClickHandlers.Remove( nId ) || m->m_cToggleHandlers.Remove( nId ) )
+		return true;
+	return View::remove_handler( nId );
+}

@@ -31,12 +31,11 @@ namespace graphics
  *	Uses the colours from os::get_default_color() (graphics::Colour's
  *	COL_* values), so it follows the colour preferences.
  * \par
- *	Button, Separator, the text field parts (frame, caret, selection
- *	colours, search and clear glyphs) and the list parts (rows, section
- *	headers, key caps) are drawn; the other controls' methods are stubs that draw
- *	nothing yet, and get filled in as each control moves to
- *	Paint( const Rect&, Graphics& ).  The metrics already return sizes
- *	close to what the controls use today.
+ *	Every control is drawn: buttons (plain, flat, accent and destructive),
+ *	check boxes, radio buttons, scroll bars, sliders, progress bars,
+ *	dropdowns, menus, frames, splitters, calendars, alert icons, the text
+ *	field parts and the list parts.  The accent is the selection colour
+ *	(Pyro's ember in its themes).
  * \sa ControlLook
  *****************************************************************************/
 class DefaultControlLook : public ControlLook
@@ -122,6 +121,22 @@ public:
 	virtual void DrawKeyCap( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const os::String& cKeys, uint32 nState );
 	virtual void DrawGridTile( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
 
+	virtual void DrawProgressBarBusy( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vPhase, os::orientation eOrientation, uint32 nState );
+	virtual os::Rect GetMenuItemPadding( os::View* pcView );
+	virtual void DrawAlertIcon( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, AlertIcon eIcon, uint32 nState );
+	virtual void DrawCalendarDay( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual float GetSplitterThickness( os::View* pcView );
+
+	/** The accent fill (COL_SELECTION) and the text drawn on it
+	 *  (COL_SELECTION_TEXT), faded towards the window's colour when
+	 *  nState has STATE_DISABLED. */
+	void GetAccentColours( uint32 nState, Colour& cAccent, Colour& cOnAccent );
+	/** The theme's "error" colour, else a red that reads on light and dark. */
+	void GetErrorColour( Colour& cColour );
+	/** A quiet line colour: towards COL_SHINE on a dark theme and COL_SHADOW
+	 *  on a light one, vMix of the way from COL_NORMAL. */
+	void GetLineColour( Colour& cColour, double vMix );
+
 protected:
 	/** The theme's control colour pzName (warning, error, caret,
 	 *  selection_inactive, selection_inactive_text) for the current mode,
@@ -130,6 +145,13 @@ protected:
 	 *  cached until ColorConfigChanged().
 	 * \return false, leaving cColour alone, if the theme doesn't set it. */
 	bool GetThemeControlColour( const char* pzName, Colour& cColour );
+
+	/** The box of a check box (bRound false) or radio button, without its mark. */
+	void DrawIndicatorBox( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState, bool bRound );
+	/** A progress bar's empty trough. */
+	void DrawProgressTrough( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	/** The done part cDone of a progress bar, clipped to cTrough. */
+	void FillProgress( Graphics& cGraphics, const os::Rect& cTrough, const os::Rect& cDone, uint32 nState );
 
 private:
 	class Private;

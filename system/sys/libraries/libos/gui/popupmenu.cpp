@@ -20,6 +20,11 @@
 
 #include <gui/popupmenu.h>
 #include <gui/font.h>
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
+#include <graphics/textmetrics.h>
+#include <math.h>
+#include <algorithm>
 #include <typeinfo>
 using namespace os;
 
@@ -209,7 +214,7 @@ private:
  * \param nFlags		-	Deteremines what flags will be sent to the popupmenu. Default is WID_WILL_DRAW | WID_CLEAR_BACKGROUND | WID_FULL_UPDATE_ON_RESIZE
  * \author	Rick Caudill (syllable_desktop@hotpop.com)
  *****************************************************************************/
-PopupMenu::PopupMenu(const Rect& cFrame, const String& cName, const String& cLabel, Menu* pcMenu, Image* pcIcon,uint32 nResizeMask,uint32 nFlags):View(cFrame,cName.c_str(),nResizeMask,nFlags)
+PopupMenu::PopupMenu(const Rect& cFrame, const String& cName, const String& cLabel, Menu* pcMenu, Image* pcIcon,uint32 nResizeMask,uint32 nFlags):View(cFrame,cName.c_str(),nResizeMask,( nFlags | WID_TRANSPARENT ) & ~WID_CLEAR_BACKGROUND)
 {	
 	m = new Private;
 	m->SetIcon(pcIcon);
@@ -305,94 +310,71 @@ void PopupMenu::SetDrawArrow(bool bArrow)
 } /*end DrawArrow() */
 
 /* GetPreferredSize() */
+// Room inside the button, and for the arrow
+static const float POPUP_PAD = 8.0f;
+static const float POPUP_ARROW = 12.0f;
+static const float POPUP_GAP = 6.0f;
+
 Point PopupMenu::GetPreferredSize( bool bLargest) const
 {
-	font_height sHeight;
-	float vWidth=0.0f;
-	float vHeight=0.0f;
-	Point cReturn;
-	float vStrWidth = GetStringWidth(m->GetLabel().c_str() );
-	GetFontHeight( &sHeight );
-	vHeight = sHeight.ascender + sHeight.descender;
-	if (m->GetIcon())
+	os::font_height sHeight;
+	graphics::GetFontHeight( &sHeight );
+	const Rect cPad = graphics::ControlLook::Get()->GetButtonPadding( const_cast<PopupMenu*>( this ) );
+	float vHeight = sHeight.ascender + sHeight.descender + sHeight.line_gap;
+	float vWidth = POPUP_PAD * 2.0f;
+	if( m->GetIcon() )
 	{
-		vWidth = m->GetIcon()->GetSize().x+3;
-		if (vHeight < m->GetIcon()->GetSize().y)
-			vHeight = m->GetIcon()->GetSize().y;
-			
+		vWidth += m->GetIcon()->GetSize().x + POPUP_GAP;
+		vHeight = std::max( vHeight, m->GetIcon()->GetSize().y );
 	}
-	
-	if (m->GetArrow())
-	{
-		Image* pcImage = m->GetArrow();
-		vWidth += pcImage->GetSize().x;
-	}
-	
-	vWidth+= vStrWidth;
-	cReturn.x = vWidth;
-	cReturn.y = vHeight;
-	return cReturn;
-} /* end GetPreferredSize() */
+	if( m->GetLabel().size() > 0 )
+		vWidth += graphics::MeasureText( m->GetLabel() ).x;
+	if( m->IsArrow() )
+		vWidth += POPUP_GAP + POPUP_ARROW;
+	return Point( ceil( vWidth ), ceil( vHeight + cPad.top + cPad.bottom ) );
+}
 
 /* Paint() */
 void PopupMenu::Paint(const Rect& cRect)
 {
-	Rect cBounds = GetBounds();
-	float x;
-	font_height sHeight;
-	float vStrWidth = GetStringWidth( GetLabel().c_str() );
-	Point cImgPos;
-	Image* pcIcon=NULL;
-	Image* pcArrow=NULL;
-	GetFontHeight( &sHeight );
-	
-	if(m->GetIcon())
-		pcIcon = IsEnabled()? m->GetIcon() : m->GetGreyIcon();
+	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
+}
 
-	
-	if (m->IsArrow())
-	{
-		if (m->GetFocus())
-			pcArrow = m->GetHoverArrow();
-		else if (!IsEnabled())
-	    	pcArrow = m->GetGreyArrow();
-		else
-			pcArrow = m->GetArrow();
-	}	 
-	SetEraseColor( get_default_color( COL_NORMAL ) );
-	SetBgColor( get_default_color( COL_NORMAL ) );
-	SetFgColor( get_default_color( COL_NORMAL ) );
-	EraseRect(cBounds);
-	FillRect( cBounds, get_default_color( COL_NORMAL ) );
-	SetDrawingMode(DM_COPY);
-	
-	if (!IsEnabled())
-		SetFgColor(100,100,100);
-	else if (!m->GetFocus())
-		SetFgColor(0,0,0,0);
-	else
-		SetFgColor(get_default_color(COL_SEL_MENU_BACKGROUND));
-	
-	if (GetIcon())
-		x = GetIcon()->GetSize().x+3;
-	else
-		x = 0.0f;
-	
-	DrawString( Point( x, ( cBounds.Height() + 1.0f ) / 2 - ( sHeight.ascender + sHeight.descender ) / 2 + sHeight.ascender ), GetLabel().c_str() );
+/** A flat button (a frame on hover) with the icon, the label and a down arrow */
+void PopupMenu::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
+{
+	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
+	const Rect cBounds = GetBounds();
+	uint32 nState = graphics::ControlLook::STATE_FLAT;
+	if( !IsEnabled() )
+		nState |= graphics::ControlLook::STATE_DISABLED;
+	else if( m->GetFocus() )
+		nState |= graphics::ControlLook::STATE_HOVER;
+	pcLook->DrawButton( cGraphics, this, cBounds, nState );
 
-	if (GetIcon())
+	float x = cBounds.left + POPUP_PAD;
+	Image* pcIcon = m->GetIcon() ? ( IsEnabled() ? m->GetIcon() : m->GetGreyIcon() ) : NULL;
+	BitmapImage* pcBitmapImage = dynamic_cast<BitmapImage*>( pcIcon );
+	if( pcBitmapImage != NULL )
 	{
-		SetDrawingMode(DM_BLEND);
-		cImgPos = Point(0,cBounds.Height()/2 - pcIcon->GetSize().y/2 + cBounds.top );
-        pcIcon->Draw( cImgPos,this);
-    }
-    if (m->IsArrow())
-    {
-    	SetDrawingMode(DM_BLEND);
-    	cImgPos = Point(x+vStrWidth,cBounds.Height()/2 - pcArrow->GetSize().y/2 + cBounds.top );
-       	pcArrow->Draw( cImgPos,this);
-    }
-} /*end Paint() */
+		const Point cSize = pcBitmapImage->GetSize();
+		const float y = floor( cBounds.top + ( cBounds.Height() + 1.0f - cSize.y ) / 2.0f );
+		Bitmap* pcBitmap = pcBitmapImage->LockBitmap();
+		if( pcBitmap != NULL )
+			cGraphics.DrawBitmap( pcBitmap, Rect( 0.0f, 0.0f, cSize.x - 1.0f, cSize.y - 1.0f ), Rect( x, y, x + cSize.x - 1.0f, y + cSize.y - 1.0f ) );
+		pcBitmapImage->UnlockBitmap();
+		x += cSize.x + POPUP_GAP;
+	}
+	float vRight = cBounds.right - POPUP_PAD;
+	if( m->IsArrow() )
+	{
+		pcLook->DrawArrow( cGraphics, this, Rect( vRight - POPUP_ARROW + 1.0f, cBounds.top, vRight, cBounds.bottom ),
+						   graphics::ControlLook::ARROW_DOWN, nState & graphics::ControlLook::STATE_DISABLED );
+		vRight -= POPUP_ARROW + POPUP_GAP;
+	}
+	pcLook->DrawLabel( cGraphics, this, Rect( x, cBounds.top, vRight, cBounds.bottom ), GetLabel(),
+					   nState & graphics::ControlLook::STATE_DISABLED, graphics::TEXTLAYOUT_ALIGN_LEFT, graphics::TEXTLAYOUT_ALIGN_MIDDLE );
+}
 
 /* MouseDown()*/
 void PopupMenu::MouseDown(const Point& cPos, uint32 nButtons)
@@ -471,13 +453,10 @@ void PopupMenu::_RefreshDisplay()
 /** \internal */
 void PopupMenu::_OpenMenu(Point cPos)
 {
+	// Open under the button, lined up with its left edge
 	Menu* pcMenu = m->GetMenu();
 	if(pcMenu)
-	{
-		Point cPoint = ConvertToScreen(cPos);
-		cPoint.y-=20;
-		pcMenu->Open(cPoint);
-	}
+		pcMenu->Open( ConvertToScreen( Point( GetBounds().left, GetBounds().bottom + 2.0f ) ) );
 }
 
 /*reserved*/

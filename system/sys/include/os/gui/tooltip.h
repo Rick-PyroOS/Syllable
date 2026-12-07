@@ -14,6 +14,7 @@ class ToolTipView : public os::View
 		ToolTipView(const os::Rect& cRect,const os::String& cName, const os::String& cText);
 		
 		void Paint(const os::Rect& cRect);
+		void Paint(const os::Rect& cRect, graphics::Graphics& cGraphics);
 		
 		void SetToolTipBgColor(const Color32_s& sBgColor);
 		void SetToolTipFgColor(const Color32_s& sFgColor);		
@@ -24,6 +25,8 @@ private:
 	os::String m_cText;
 	os::Color32_s m_sToolTipBgColor;
 	os::Color32_s m_sToolTipFgColor;
+	bool m_bCustomBg;	// SetToolTipBgColor() was called: fill with it, not the look's card
+	bool m_bCustomFg;	// SetToolTipFgColor() was called
 };
 
 class ToolTip : public os::Window

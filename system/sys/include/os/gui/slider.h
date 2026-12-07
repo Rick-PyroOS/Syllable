@@ -25,6 +25,9 @@
 
 #include <atheos/types.h>
 #include <gui/control.h>
+#include <util/callbacklist.h>
+
+#include <functional>
 
 namespace os
 {
@@ -34,95 +37,88 @@ namespace os
 
 enum	{ SL_MINSIZE = 8 };
 
-/** 
+/** A slider: picks a value between a minimum and a maximum.
  * \ingroup gui
  * \par Description:
- *
- * \sa
- * \author	Kurt Skauen (kurt@atheos.cx)
+ *	Drawn by the graphics::ControlLook: a thin rounded track, filled
+ *	with the accent colour up to a round knob.  Optional ticks go above
+ *	and below (or left and right of) the track, labels for the two ends
+ *	under it, and a value string (SetProgStrFormat(), a printf format
+ *	for the value) above it.
+ * \par
+ *	Drag the knob, or click the track to move it there and keep
+ *	dragging.  The arrow keys move a small step, Page Up and Page Down a
+ *	big step, Home and End go to the ends.  The message carries "value"
+ *	and "final" (false while dragging, true at the end); on_changed()
+ *	gets the same.
  *****************************************************************************/
-
 class Slider : public Control
 {
 public:
     enum { TICKS_ABOVE = 0x0001, TICKS_BELOW = 0x0002, TICKS_DISABLED = 0x003,TICKS_LEFT = 0x0001, TICKS_RIGHT = 0x0002 };
     enum knob_mode { KNOB_SQUARE, KNOB_TRIANGLE, KNOB_DIAMOND };
-    
+
+	typedef std::function<void( float vValue, bool bFinal )> ChangeHandler;
+
     Slider( const Rect& cFrame, const String& cName, Message* pcMsg, uint32 nTickFlags = TICKS_BELOW,
 	    int nTickCount = 10, knob_mode eKnobMode = KNOB_SQUARE, orientation eOrientation = HORIZONTAL, uint32 nResizeMask = 0 );
     ~Slider();
 
-      // From Slider:
-
-    virtual void RenderLabels( View* pcRenderView );
-    virtual void RenderSlider( View* pcRenderView );
-    virtual void RenderKnob( View* pcRenderView );
-    virtual void RenderTicks( View* pcRenderView );
-    
     virtual float PosToVal( const Point& cPos ) const;
     virtual Point ValToPos( float vVal ) const;
+	/** The knob's rectangle, centred on ( 0, 0 ): add ValToPos(). */
     virtual Rect  GetKnobFrame() const;
+	/** The track's rectangle: the line the knob's centre moves along. */
     virtual Rect  GetSliderFrame() const;
 
+	/** Kept for older code; the accent colour fills the track now. */
     virtual void	SetSliderColors( const Color32_s& sColor1, const Color32_s& sColor2 );
     virtual void	GetSliderColors( Color32_s* psColor1, Color32_s* psColor2 ) const;
     virtual void	SetSliderSize( float vSize );
     virtual float	GetSliderSize() const;
 
-    
     virtual void	SetProgStrFormat( const String& cFormat );
     virtual String GetProgStrFormat() const;
     virtual String GetProgressString() const;
 
     void		SetStepCount( int nCount );
     int			GetStepCount() const;
-    
     void		SetTickCount( int nCount );
     int			GetTickCount() const;
-
     void		SetTickFlags( uint32 nFlags );
     uint32		GetTickFlags() const;
-    
     void		SetLimitLabels( const String& cMinLabel, const String& cMaxLabel );
     void		GetLimitLabels( String* pcMinLabel, String* pcMaxLabel );
-    
     virtual void	SetSteps( float vSmall, float vBig );
     virtual void	GetSteps( float* pvSmall, float* pvBig ) const;
-
     virtual void	SetMinMax( float vMin, float vMax );
-    
-    // From Control:
+	void		GetMinMax( float* pvMin, float* pvMax ) const;
+
+	/** Called as the value changes: bFinal is false while dragging and
+	 *  true when the user lets go (or for a key press). */
+	HandlerId on_changed( ChangeHandler fnHandler );
+	bool remove_handler( HandlerId nId );
+
     virtual void PostValueChange( const Variant& cNewValue );
     virtual void EnableStatusChanged( bool bIsEnabled );
-    
 	virtual bool Invoked( Message* pcMessage );
-//    void		SetCurValue( float nValue );
-//    virtual void	SetCurValue( float nValue, bool bInvoke );
-//    virtual float	GetCurValue() const;
 
-    //	From View:
-    virtual void  AttachedToWindow();
     virtual void  MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
     virtual void  MouseDown( const Point& cPosition, uint32 nButtons );
     virtual void  MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
     virtual void  KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
     virtual void  FrameSized( const Point& cDelta );
     virtual void  Paint( const Rect& cUpdateRect );
+    virtual void  Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
     virtual Point GetPreferredSize( bool bLargest ) const;
    	virtual void Activated( bool bIsActive );
 
-private:
-    virtual void	__SL_reserved1__();
-    virtual void	__SL_reserved2__();
-    virtual void	__SL_reserved3__();
-    virtual void	__SL_reserved4__();
-    virtual void	__SL_reserved5__();
+	/** The state the control look draws the knob with; for tests. */
+	uint32 GetLookState() const;
 
 private:
     Slider& operator=( const Slider& );
     Slider( const Slider& );
-
-    void _RefreshDisplay();
 
 	class Private;
 	Private *m;
@@ -131,4 +127,3 @@ private:
 }
 
 #endif	// __F_GUI_SLIDER_H__
-

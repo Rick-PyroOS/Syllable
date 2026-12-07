@@ -36,6 +36,7 @@ public:
     
     //methods inherited from os::View		
 	virtual void 	Paint(const Rect&);
+	virtual void 	Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 	virtual void	MouseDown(const Point&, uint32);
 	virtual void    MouseUp(const Point& cPosition, uint32 nButtons, Message * pcData );
 	virtual void 	MouseMove( const Point & cPosition, int nCode, uint32 nButtons, Message * pcData );

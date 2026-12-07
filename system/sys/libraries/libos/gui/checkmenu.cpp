@@ -21,6 +21,9 @@
 #include <string.h>
 #include <gui/checkmenu.h>
 #include <util/message.h>
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
+#include <math.h>
 
 using namespace os;
 
@@ -208,63 +211,21 @@ CheckMenu::~CheckMenu()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void CheckMenu::Draw()
+/** Draw the item, then a check box in the gutter when it is checked: a
+ *  small accent box with a tick, as CheckBox draws it */
+void CheckMenu::DrawItem( graphics::Graphics& cGraphics )
 {
-	Menu *pcMenu = GetSuperMenu();
-
-	if( pcMenu == NULL )
-	{
+	MenuItem::DrawItem( cGraphics );
+	if( !m_IsChecked || GetSuperMenu() == NULL )
 		return;
-	}
-
-	const String& cLabel = GetLabel();
-
-	Rect cFrame = GetFrame();
-
-	font_height sHeight;
-
-	pcMenu->GetFontHeight( &sHeight );
-
-	if( m_Highlighted )
-	{
-		pcMenu->SetFgColor( get_default_color( COL_SEL_MENU_BACKGROUND ) );
-	}
-	else
-	{
-		pcMenu->SetFgColor( get_default_color( COL_MENU_BACKGROUND ) );
-	}
-
-	pcMenu->FillRect( GetFrame() );
-
-	if( m_Highlighted )
-	{
-		pcMenu->SetFgColor( get_default_color( COL_SEL_MENU_TEXT ) );
-		pcMenu->SetBgColor( get_default_color( COL_SEL_MENU_BACKGROUND ) );
-	}
-	else
-	{
-		pcMenu->SetFgColor( get_default_color( COL_MENU_TEXT ) );
-		pcMenu->SetBgColor( get_default_color( COL_MENU_BACKGROUND ) );
-	}
-
-	float vCharHeight = sHeight.ascender + sHeight.descender + sHeight.line_gap;
-	float y = cFrame.top + ( cFrame.Height() + 1.0f ) / 2 - vCharHeight / 2 + sHeight.ascender + sHeight.line_gap * 0.5f;
-
-	pcMenu->DrawString( Point( cFrame.left + 16, y ), cLabel );
-
-	// If the menu is checked, draw the checkmark glyph on the right of the label
-	if( m_IsChecked )
-	{
-		Rect cSourceRect = s_pcCheckBitmap->GetBounds();
-		Rect cTargetRect;
-		Rect cFrame = GetFrame();
-
-		cTargetRect = cSourceRect.Bounds() + Point( cFrame.left + 2.0f, cFrame.top + ( cFrame.Height(  ) / 2 ) - 5.0f );
-
-		pcMenu->SetDrawingMode( DM_OVER );
-		pcMenu->DrawBitmap( s_pcCheckBitmap, cSourceRect, cTargetRect );
-		pcMenu->SetDrawingMode( DM_COPY );
-	}
+	const Rect cGutter = GetGutterFrame();
+	const float s = 14.0f;
+	const float x = floor( cGutter.left + ( cGutter.Width() + 1.0f - s ) / 2.0f );
+	const float y = floor( cGutter.top + ( cGutter.Height() + 1.0f - s ) / 2.0f );
+	uint32 nState = graphics::ControlLook::STATE_CHECKED;
+	if( !IsEnabled() )
+		nState |= graphics::ControlLook::STATE_DISABLED;
+	graphics::ControlLook::Get()->DrawCheckBox( cGraphics, GetSuperMenu(), Rect( x, y, x + s - 1.0f, y + s - 1.0f ), nState );
 }
 
 //----------------------------------------------------------------------------

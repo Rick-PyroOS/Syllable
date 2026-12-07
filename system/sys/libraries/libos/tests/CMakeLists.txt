@@ -42,8 +42,11 @@ set_target_properties(libos_tests PROPERTIES NO_SYSTEM_FROM_IMPORTED ON)
 #   /system/development/tests/LibosGuiTests
 syllable_program(libos_gui_tests OUTPUT_NAME LibosGuiTests
   SOURCES gui_test_main.cpp view_callbacks_test.cpp itemlist_test.cpp
-          textarea_test.cpp
+          textarea_test.cpp richtextcontrol_test.cpp codeeditor_test.cpp
+          controls_test.cpp
           ../graphics/tests/host/textengine_test.cpp
+          ../graphics/tests/host/textengine_rich_test.cpp
+          ../graphics/tests/host/textmarkdown_test.cpp
   OPTIONS -O2 -Wall
   LIBS libos syllable::cairo syllable::gtest ${_install})
 

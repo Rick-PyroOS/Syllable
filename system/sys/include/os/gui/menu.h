@@ -65,7 +65,16 @@ public:
     const String&  		GetLabel() const;
     void				SetLabel( const os::String& cTitle );
     
+    /** Ask for the item to be redrawn (it is drawn by DrawItem() when
+     *  the menu paints). */
     virtual void  		Draw();
+    /** Draw the item with the graphics::ControlLook: the highlight, the
+     *  icon, the label, the shortcut as a key cap and the sub-menu arrow.
+     *  Subclasses draw more by overriding it (CheckMenu draws its tick in
+     *  the gutter, GetGutterFrame()). */
+    virtual void		DrawItem( graphics::Graphics& cGraphics );
+    /** The left column of a vertical menu's item: its icon, or a check. */
+    Rect				GetGutterFrame() const;
 
     Point	  			GetContentLocation() const;
     
@@ -123,6 +132,7 @@ public:
 
     virtual Point GetContentSize();
     virtual void  Draw();
+    virtual void  DrawItem( graphics::Graphics& cGraphics );
     virtual void  DrawContent();
     virtual void  SetHighlighted( bool bHighlight );
 	virtual bool  IsSelectable() const {return false;}
@@ -171,6 +181,7 @@ public:
     virtual void		KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
     virtual void		FrameSized( const Point& cDelta );
 	virtual void		Paint( const Rect& cUpdateRect );
+	virtual void		Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 
 //	From Menu:
     String 				GetLabel() const;

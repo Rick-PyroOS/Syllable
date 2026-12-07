@@ -32,7 +32,7 @@ class Separator::Private
  * \author Henrik Isaksson (henrik@isaksson.tk)
  *****************************************************************************/
 Separator::Separator( Rect cFrame, const String& cName, orientation eOrientation, uint32 nResizeMask, uint32 nFlags )
-:View( cFrame, cName, nResizeMask, nFlags )
+:View( cFrame, cName, nResizeMask, ( nFlags | WID_TRANSPARENT | WID_FULL_UPDATE_ON_RESIZE ) & ~WID_CLEAR_BACKGROUND )
 {
 	m = new Private;
 	m->m_eOrientation = eOrientation;
@@ -53,11 +53,8 @@ Separator::~Separator()
  *****************************************************************************/
 void Separator::Paint( const Rect & cUpdateRect )
 {
-	// Only the background here: the line is drawn in
+	// The separator is transparent: the line is drawn over the parent in
 	// Paint( const Rect&, graphics::Graphics& ) by the control look
-	SetDrawingMode( DM_COPY );
-	SetEraseColor( get_default_color( COL_NORMAL ) );
-	EraseRect( cUpdateRect );
 }
 
 /** Draws the separator line with the current graphics::ControlLook.

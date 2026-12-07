@@ -14,7 +14,9 @@
 
 #include "../defines.h"
 
+#include "bars/view.h"
 #include "button/view.h"
+#include "code/view.h"
 #include "controls/view.h"
 #include "dates/view.h"
 #include "fields/view.h"
@@ -25,6 +27,7 @@
 #include "label/view.h"
 #include "lists/view.h"
 #include "menus/view.h"
+#include "richtext/view.h"
 #include "textview/view.h"
 #include "tree/view.h"
 #include "views/view.h"
@@ -53,6 +56,7 @@ private:
 	os::StatusBar* m_pcStatusBar;
 	os::TabView* m_pcTabView;
 	ButtonLayoutView* buttonView;
+	BarsLayoutView* barsView;
 
 	ControlsLayoutView* controlsLayoutView;
 	DatesLayoutView* datesLayoutView;
@@ -67,6 +71,8 @@ private:
 	GridLayoutView* gridView;
 	TreeLayoutView* treeView;
 	FolderLayoutView* folderView;
+	RichTextLayoutView* richTextView;
+	CodeLayoutView* codeView;
 	os::LayoutView* m_pcLayoutView;
 	os::VLayoutNode* m_pcRootNode;
 };

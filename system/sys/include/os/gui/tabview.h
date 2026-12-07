@@ -26,9 +26,12 @@
 #include <gui/view.h>
 #include <gui/font.h>
 #include <util/invoker.h>
+#include <util/callbacklist.h>
+#include <gui/layoutview.h>
 
 #include <vector>
 #include <string>
+#include <functional>
 
 namespace os
 {
@@ -37,6 +40,47 @@ namespace os
 #endif
 
 class TabView;
+class TabViewTab;
+class StringView;
+
+/** One tab's header in a TabView's strip.
+ * \ingroup gui
+ * \par Description:
+ *	A LayoutView, so a header can hold more than its label: an icon before
+ *	it, a close button after it, and so on.  GetContentNode() is the
+ *	header's root node; the label (GetLabelView()) is its only child to
+ *	start with.  Call TabView::InvalidateTabLayout() after changing it.
+ *
+ *	The header draws its tab with the control look (rounded, with the
+ *	current tab raised) and selects its tab when clicked.  Clicks on child
+ *	views that don't use them reach the header too.
+ *****************************************************************************/
+class TabHeader : public LayoutView
+{
+public:
+	TabHeader( TabViewTab* pcTab );
+	virtual ~TabHeader();
+
+	TabViewTab*	GetTab() const;
+	StringView*	GetLabelView() const;
+	HLayoutNode* GetContentNode() const;
+	/** The ControlLook state the header draws with. */
+	uint32		GetLookState() const;
+
+	virtual Point	GetPreferredSize( bool bLargest ) const;
+	virtual void	MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
+	virtual void	MouseDown( const Point& cPosition, uint32 nButtons );
+	virtual void	MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
+	virtual void	Paint( const Rect& cUpdateRect );
+	virtual void	Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
+
+private:
+	TabHeader& operator=( const TabHeader& );
+	TabHeader( const TabHeader& );
+
+	class Private;
+	Private* m;
+};
 
 class TabViewTab {
 public:
@@ -49,9 +93,14 @@ public:
 	const String& GetLabel() const;
 	virtual void SetOwner( TabView* pcTabView );
 	TabView* GetOwner() const;
+
+	/** The header in the tab strip.  The tab owns it. */
+	TabHeader* GetHeader() const;
 	
+	/** The header's preferred size. */
 	virtual Point GetSize() const;
 	
+	/** Not called any more: the header (GetHeader()) draws the tab. */
 	virtual void Paint( View* pcView, const Rect& cBounds, int nIndex );
 
 private:
@@ -69,17 +118,24 @@ private:
 	Private* m;
 };
 
-/** 
+
+/** Pages of views, with a strip of tabs to flip between them.
  * \ingroup gui
  * \par Description:
+ *	The tabs sit in a rounded strip along the top; the current one is a
+ *	raised, rounded card.  Each tab's header is a TabHeader, a LayoutView
+ *	you can add an icon or a close button to.  The strip itself is a
+ *	LayoutView too (GetTabStrip()).  When the tabs don't fit, the mouse
+ *	wheel or a drag scrolls the strip.
  *
- * \sa
- * \author	Kurt Skauen (kurt@atheos.cx)
+ *	The selection is reported through the Invoker message ("selection")
+ *	and on_selection_changed().
  *****************************************************************************/
-
 class TabView : public View, public Invoker
 {
 public:
+	typedef std::function<void( int )> SelectionHandler;
+
     TabView( const Rect& cFrame, const String& cTitle,
 	     uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
 	     uint32 nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
@@ -92,6 +148,7 @@ public:
     int			InsertTab( uint nIndex, TabViewTab* pcTab, View* pcView = NULL );
     View*		DeleteTab( uint nIndex );
     View*		GetTabView( uint nIndex ) const;
+    TabViewTab*	GetTab( uint nIndex ) const;
     int			GetTabCount() const;
 
     int			SetTabTitle( uint nIndex, const String& cTitle );
@@ -100,14 +157,28 @@ public:
     uint		GetSelection() const;
     void		SetSelection( uint nIndex, bool bNotify = true );
 
+	/** The LayoutView the headers sit in. */
+	LayoutView*	GetTabStrip() const;
+	/** Lay the headers out again, after changing what one holds. */
+	void		InvalidateTabLayout();
+
+	/** Call fnHandler with the new selection when the user picks a tab, or
+	 *  SetSelection() is called with bNotify. */
+	HandlerId	on_selection_changed( SelectionHandler fnHandler );
+	/** Remove a handler added with on_selection_changed() or one of View's on_*(). */
+	bool		remove_handler( HandlerId nId );
+
     virtual void	FrameSized( const Point& cDelta );
     virtual void	MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
     virtual void	MouseDown( const Point& cPosition, uint32 nButtons );
     virtual void	MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
     virtual void	KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+    virtual void	WheelMoved( const Point& cDelta );
+    virtual void	Activated( bool bIsActive );
 
     virtual Point	GetPreferredSize( bool bLargest ) const;
     virtual void	Paint( const Rect& cUpdateRect );
+    virtual void	Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
     virtual void	AllAttached();
 
 
@@ -122,21 +193,9 @@ private:
     TabView& operator=( const TabView& );
     TabView( const TabView& );
 
-	class TopView : public View
-	{
-		public:
-		TopView( const Rect& cFrame, TabView* pcParent ) :
-			View( cFrame, "top_view", CF_FOLLOW_NONE, WID_WILL_DRAW ) {
-			m_pcParent = pcParent;
-		}
-		
-		virtual void Paint( const Rect& cUpdateRect );
-		private:
-		TabView* m_pcParent;
-	};
+	friend class TabHeader;
+	friend class TabViewTab;
 
-	friend class TabView::TopView;
-    
     class Private;
     
     Private *m;

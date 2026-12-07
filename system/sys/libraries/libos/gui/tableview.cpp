@@ -19,10 +19,19 @@
  */
 
 #include <assert.h>
+#include <algorithm>
 #include <gui/window.h>
 #include <gui/tableview.h>
 #include <gui/font.h>
 #include <util/message.h>
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
+#include <graphics/gfont.h>
+#include <graphics/textlayout.h>
+#include <graphics/textmetrics.h>
+#include <graphics/penstyle.h>
+
+#include <math.h>
 
 using namespace os;
 
@@ -241,13 +250,14 @@ void TableCell::Layout( void )
 
 TableView::TableView( const Rect& cFrame, const String& cName, const String& cTitle,
 		      int nNumCols, int nNumRows, uint32 nResizeMask )
-    : View( cFrame, cName, nResizeMask, WID_WILL_DRAW )
+    : View( cFrame, cName, nResizeMask, WID_WILL_DRAW | WID_TRANSPARENT | WID_FULL_UPDATE_ON_RESIZE )
 {
     if ( !cTitle.empty() && !( cTitle == "" ) )
     {
+	// A titled table sits in a rounded frame, as a FrameView does
 	m_cTitle = cTitle;
-	m_nLeftBorder = m_nRightBorder = m_nBottomBorder = 4;
-	m_nTopBorder	=	14;	// Will be updated when added to window;
+	m_nLeftBorder = m_nRightBorder = m_nBottomBorder = 8;
+	m_nTopBorder	=	22;	// Will be updated when added to window;
     }
     else
     {
@@ -305,9 +315,12 @@ void TableView::AttachedToWindow( void )
     if ( m_cTitle.empty() ) {
 	    m_nTopBorder = m_nBottomBorder;
 	} else {
+	    // The title's line, and a little space under it
+	    graphics::GFont cFont;
+	    cFont.SetWeight( graphics::FONT_WEIGHT_SEMIBOLD );
 	    font_height sHeight;
-	    GetFontHeight( &sHeight );
-	    m_nTopBorder = sHeight.ascender + sHeight.descender + 2.0f;
+	    graphics::GetFontHeight( cFont, &sHeight );
+	    m_nTopBorder = ceil( sHeight.ascender + sHeight.descender + sHeight.line_gap ) + 6.0f;
     }
 }
 
@@ -641,72 +654,35 @@ Point TableView::GetPreferredSize( bool bLargest ) const
 
 void TableView::Paint( const Rect& cUpdateRect )
 {
-	Window*	pcWindow = GetWindow();
+	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
+}
 
-	if ( NULL != pcWindow )
-	{
-		Rect	cBounds	=	GetBounds();
+void TableView::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
+{
+	// A titled table: a rounded frame with the title in a gap in its top
+	// edge.  An untitled one is only its cells
+	if( m_cTitle.empty() )
+		return;
 
-		SetFgColor( get_default_color( COL_NORMAL ) );
-		FillRect( GetBounds() );
+	graphics::GFont cFont;
+	cFont.SetWeight( graphics::FONT_WEIGHT_SEMIBOLD );
+	font_height sHeight;
+	graphics::GetFontHeight( cFont, &sHeight );
+	const float vLine = ceil( sHeight.ascender + sHeight.descender + sHeight.line_gap );
+	const float vWidth = ceil( graphics::MeasureText( m_cTitle, cFont, false ).x );
+	const float x = 12.0f;
 
-	    SetFgColor( 0, 0, 0, 0 );
+	Rect cBounds = GetBounds();
+	cBounds.Floor();
+	graphics::ControlLook::Get()->DrawGroupFrame( cGraphics, this, cBounds, Rect( x - 4.0f, 0.0f, x + vWidth + 3.0f, vLine - 1.0f ), 0 );
 
-	    Font*	pcFont	=	GetFont();
-
-	    if ( NULL != pcFont )
-	    {
-			float	x = 20.0f;
-			float	vStrWidth = 0.0f;
-
-			if (  !m_cTitle.empty() ) {
-				font_height sHeight;
-
-				pcFont->GetHeight( &sHeight );
-				float vStrHeight = sHeight.ascender + sHeight.descender;
-				
-				vStrWidth = pcFont->GetStringWidth( m_cTitle );
-				
-				cBounds.top = vStrHeight / 2.0f;
-				DrawString( Point( x, sHeight.ascender ), m_cTitle );
-			}
-
-			// Left
-			DrawLine( Point( cBounds.left, cBounds.bottom ), Point( cBounds.left, cBounds.top ) );
-
-			// Top
-			if ( m_cTitle.empty() )
-			{
-				DrawLine( Point( cBounds.left, cBounds.top ), Point( cBounds.right, cBounds.top ) );
-			}
-			else
-			{
-				DrawLine( Point( cBounds.left, cBounds.top ), Point( x - 3, cBounds.top ) );
-				DrawLine( Point( x + vStrWidth + 3.0f, cBounds.top ), Point( cBounds.right, cBounds.top ) );
-			}
-			// Right
-			DrawLine( Point( cBounds.right - 1, cBounds.top ), Point( cBounds.right - 1, cBounds.bottom ) );
-			// Bottom
-			DrawLine( Point( cBounds.left + 2, cBounds.bottom - 1 ), Point( cBounds.right - 1, cBounds.bottom - 1 ) );
-
-
-			SetFgColor( 255, 255, 255 );
-			// Left
-			DrawLine( Point( cBounds.left + 1, cBounds.bottom ), Point( cBounds.left + 1, cBounds.top + 1 ) );
-			// Top
-			if ( m_cTitle.empty() )
-			{
-				DrawLine( Point( 1, cBounds.top + 1 ), Point( cBounds.right, cBounds.top + 1 ) );
-			}
-			else
-			{
-				DrawLine( Point( 1, cBounds.top + 1 ), Point( x - 3, cBounds.top + 1 ) );
-				DrawLine( Point( x + vStrWidth + 3.0f, cBounds.top + 1 ), Point( cBounds.right, cBounds.top + 1 ) );
-			}
-			// Right
-			DrawLine( Point( cBounds.right, cBounds.top + 1 ), Point( cBounds.right, cBounds.bottom ) );
-			// Bottom
-			DrawLine( Point( cBounds.left + 1, cBounds.bottom ), Point( cBounds.right, cBounds.bottom ) );
-		}
-	}
+	graphics::TextLayout cLayout;
+	cLayout.SetText( m_cTitle );
+	cLayout.SetFont( cFont );
+	cLayout.SetSingleParagraphMode( true );
+	cLayout.SetEllipsize( graphics::TEXTLAYOUT_ELLIPSIZE_END );
+	cLayout.SetVertAlignment( graphics::TEXTLAYOUT_ALIGN_MIDDLE );
+	graphics::PenStyle cPen( graphics::Colour( graphics::Colour::COL_TEXT ) );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawTextLayout( Rect( x, 0.0f, std::min( x + vWidth, cBounds.right - x ), vLine - 1.0f ), cLayout );
 }

@@ -1,5 +1,8 @@
 #include <string.h>
 #include <gui/radiomenu.h>
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
+#include <math.h>
 
 using namespace os;
 
@@ -151,60 +154,20 @@ RadioMenuItem::RadioMenuItem(const os::String& cLabel,os::Message* msg) : MenuIt
 
 }
 
-void RadioMenuItem::Draw()
+/** Draw the item, then a radio button in the gutter (on or off) */
+void RadioMenuItem::DrawItem( graphics::Graphics& cGraphics )
 {
-	Menu *pcMenu = GetSuperMenu();
-
-	if( pcMenu == NULL )
-	{
+	MenuItem::DrawItem( cGraphics );
+	if( GetSuperMenu() == NULL )
 		return;
-	}
-
-	const String& cLabel = GetLabel();
-
-	Rect cFrame = GetFrame();
-
-	font_height sHeight;
-
-	pcMenu->GetFontHeight( &sHeight );
-
-	if( m_Highlighted )
-	{
-		pcMenu->SetFgColor( get_default_color( COL_SEL_MENU_BACKGROUND ) );
-	}
-	else
-	{
-		pcMenu->SetFgColor( get_default_color( COL_MENU_BACKGROUND ) );
-	}
-
-	pcMenu->FillRect( GetFrame() );
-
-	if( m_Highlighted )
-	{
-		pcMenu->SetFgColor( get_default_color( COL_SEL_MENU_TEXT ) );
-		pcMenu->SetBgColor( get_default_color( COL_SEL_MENU_BACKGROUND ) );
-	}
-	else
-	{
-		pcMenu->SetFgColor( get_default_color( COL_MENU_TEXT ) );
-		pcMenu->SetBgColor( get_default_color( COL_MENU_BACKGROUND ) );
-	}
-
-	float vCharHeight = sHeight.ascender + sHeight.descender + sHeight.line_gap;
-	float y = cFrame.top + ( cFrame.Height() + 1.0f ) / 2 - vCharHeight / 2 + sHeight.ascender + sHeight.line_gap * 0.5f;
-
-	pcMenu->DrawString( Point( cFrame.left + 12, y ), cLabel );
-
-	pcMenu->SetDrawingMode( DM_OVER );
-	if(m_bRadio)
-	{
-		pcMenu->DrawBitmap( s_pcBitmap, Rect( 2, 0, 13.0f, 13.0f ), Rect( 0, cFrame.top, 11.0f, cFrame.top+13.0f ) );
-	}
-	else
-	{
-		pcMenu->DrawBitmap( s_pcBitmap, Rect( 2, 16.0f, 13.0f, 29.0f ), Rect( 0, cFrame.top, 11.0f, cFrame.top+13.0f ) );
-	}	
-	pcMenu->SetDrawingMode( DM_COPY );
+	const Rect cGutter = GetGutterFrame();
+	const float s = 14.0f;
+	const float x = floor( cGutter.left + ( cGutter.Width() + 1.0f - s ) / 2.0f );
+	const float y = floor( cGutter.top + ( cGutter.Height() + 1.0f - s ) / 2.0f );
+	uint32 nState = m_bRadio ? graphics::ControlLook::STATE_CHECKED : 0;
+	if( !IsEnabled() )
+		nState |= graphics::ControlLook::STATE_DISABLED;
+	graphics::ControlLook::Get()->DrawRadioButton( cGraphics, GetSuperMenu(), Rect( x, y, x + s - 1.0f, y + s - 1.0f ), nState );
 }
 
 Point RadioMenuItem::GetContentSize() const
@@ -231,6 +194,7 @@ bool RadioMenuItem::GetRadio()
 void RadioMenuItem::SetRadio(bool b)
 {
 	m_bRadio = b;
+	Draw();
 }
 
 void RadioMenuItem::SetHighlighted( bool bHighlighted )

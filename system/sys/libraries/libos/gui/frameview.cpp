@@ -19,36 +19,48 @@
  */
 
 #include <algorithm>
+#include <math.h>
 #include <gui/frameview.h>
 #include <gui/font.h>
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
+#include <graphics/gfont.h>
+#include <graphics/textmetrics.h>
 
 using namespace os;
 
+// Where the label sits, and the space between the frame and its contents
+static const float LABEL_LEFT = 12.0f;		// The label's left edge
+static const float LABEL_GAP = 4.0f;		// Space on each side of the label, in the gap
+static const float CONTENT_INSET = 8.0f;	// Frame to contents, left, right and bottom
+static const float CONTENT_TOP = 6.0f;		// Label (or top edge) to contents
+
+static uint32 frame_flags( uint32 nFlags )
+{
+	// Drawn over the parent, like the other controls
+	return ( ( nFlags | WID_TRANSPARENT | WID_FULL_UPDATE_ON_RESIZE ) & ~WID_CLEAR_BACKGROUND );
+}
 
 /** FrameView constructor
  * \par Description:
- * \par Note:
- * \par Warning:
- * \return
- * \sa
+ *	A rounded panel around its layout, with the label in a gap in its top
+ *	edge.  The label is a string, or any view (SetLabel( View* )).
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
-
-
-FrameView::FrameView( const Rect & cFrame, const String & cName, const String & cLabel, uint32 nResizeMask, uint32 nFlags ):LayoutView( cFrame, cName, NULL, nResizeMask, nFlags ), m_cLabelString( cLabel )
+FrameView::FrameView( const Rect & cFrame, const String & cName, const String & cLabel, uint32 nResizeMask, uint32 nFlags ):LayoutView( cFrame, cName, NULL, nResizeMask, frame_flags( nFlags ) ), m_cLabelString( cLabel )
 {
 	m_pcLabelView = NULL;
+	m_cLabelSize = Point( 0.0f, 0.0f );
 	_CalcStringLabelSize();
 }
 
 void FrameView::SetLabel( const String & cLabel )
 {
 	m_cLabelString = cLabel;
-	_CalcStringLabelSize();
-	Rect cDamage = GetBounds();
-
-	cDamage.bottom = m_cLabelSize.y;
-	Invalidate( cDamage );
+	if( m_pcLabelView == NULL )
+		_CalcStringLabelSize();
+	FrameSized( Point( 0.0f, 0.0f ) );
+	Invalidate();
 	Flush();
 }
 
@@ -69,10 +81,15 @@ View *FrameView::SetLabel( View * pcLabel, bool bResizeToPreferred )
 		{
 			pcLabel->ResizeTo( pcLabel->GetPreferredSize( false ) );
 		}
-		pcLabel->MoveTo( 10.0f, 0.0f );
+		pcLabel->MoveTo( LABEL_LEFT, 0.0f );
 		pcLabel->Show( true );
 		m_cLabelSize = pcLabel->GetFrame().Size(  );
 	}
+	else
+		_CalcStringLabelSize();
+	FrameSized( Point( 0.0f, 0.0f ) );
+	Invalidate();
+	Flush();
 	return ( pcOldLabel );
 }
 
@@ -88,49 +105,24 @@ View *FrameView::GetLabelView() const
 
 void FrameView::AttachedToWindow()
 {
-	View *pcParent = GetParent();
-
-	if( pcParent != NULL )
-	{
-		SetEraseColor( pcParent->GetEraseColor() );
-	}
+	LayoutView::AttachedToWindow();
 }
 
 void FrameView::FrameSized( const Point & cDelta )
 {
 	Rect cBounds( GetNormalizedBounds() );
-	bool bNeedFlush = false;
 
 	LayoutNode *pcRoot = GetRoot();
-
 	if( pcRoot != NULL )
 	{
 		Rect cClientFrame = cBounds;
-
-		cClientFrame.Resize( 3.0f, m_cLabelSize.y + 1.0f, -3.0f, -3.0f );
+		const float vTop = ( m_cLabelSize.y > 0.0f ? m_cLabelSize.y : CONTENT_INSET ) + CONTENT_TOP;
+		cClientFrame.Resize( CONTENT_INSET, vTop, -CONTENT_INSET, -CONTENT_INSET );
 		pcRoot->SetFrame( cClientFrame );
 	}
-
-	if( cDelta.x != 0.0f )
-	{
-		Rect cDamage = cBounds;
-
-		cDamage.left = cDamage.right - std::max( 2.0f, cDelta.x + 1.0f );
-		Invalidate( cDamage );
-		bNeedFlush = true;
-	}
-	if( cDelta.y != 0.0f )
-	{
-		Rect cDamage = cBounds;
-
-		cDamage.top = cDamage.bottom - std::max( 2.0f, cDelta.y + 1.0f );
-		Invalidate( cDamage );
-		bNeedFlush = true;
-	}
-	if( bNeedFlush )
-	{
-		Flush();
-	}
+	// The rounded corners move with the edges, so draw it all again
+	Invalidate();
+	Flush();
 }
 
 void FrameView::FontChanged( Font * pcNewFont )
@@ -139,111 +131,75 @@ void FrameView::FontChanged( Font * pcNewFont )
 	{
 		return;
 	}
-	float vOldHeight = m_cLabelSize.y;
-
 	_CalcStringLabelSize();
-
-	Rect cDamage = GetBounds().Bounds(  );
-
-	cDamage.bottom = cDamage.top + std::max( vOldHeight, m_cLabelSize.y ) + 1.0f;
-
-	Invalidate( cDamage );
-	Flush();
+	FrameSized( Point( 0.0f, 0.0f ) );
 }
 
 void FrameView::_CalcStringLabelSize()
 {
 	if( m_cLabelString.size() == 0 )
 	{
+		m_cLabelSize = Point( 0.0f, 0.0f );
 		return;
 	}
-	GetFontHeight( &m_sFontHeight );
-
-	m_cLabelSize = GetTextExtent( m_cLabelString );
+	graphics::GFont cFont;
+	cFont.SetWeight( graphics::FONT_WEIGHT_SEMIBOLD );
+	graphics::GetFontHeight( cFont, &m_sFontHeight );
+	m_cLabelSize = graphics::MeasureText( m_cLabelString, cFont, false );
+	m_cLabelSize.x = ceil( m_cLabelSize.x );
+	m_cLabelSize.y = ceil( std::max( m_cLabelSize.y, m_sFontHeight.ascender + m_sFontHeight.descender + m_sFontHeight.line_gap ) );
 }
 
 void FrameView::Paint( const Rect & cUpdateRect )
 {
-	Rect cBounds = GetNormalizedBounds();
+	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
+}
 
+void FrameView::Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics )
+{
+	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
+	Rect cBounds = GetNormalizedBounds();
 	cBounds.Floor();
 
-	bool bHasStrLabel = m_pcLabelView == NULL && m_cLabelString.size() > 0;
-	bool bHasLabel = bHasStrLabel || m_pcLabelView != NULL;
+	const bool bHasStrLabel = m_pcLabelView == NULL && m_cLabelString.size() > 0;
+	const bool bHasLabel = bHasStrLabel || m_pcLabelView != NULL;
 
-	cBounds.top = m_cLabelSize.y * 0.5f - 1.0f;
-	float x1 = 5.0f;
-	float x2 = x1 + m_cLabelSize.x + 10.0f;
-
-	Rect cInnerBounds( ( bHasLabel ) ? GetNormalizedBounds() : cBounds );
-
-	cInnerBounds.Resize( 2.0f, ( bHasLabel ) ? 0.0f : 2.0f, -2.0f, -2.0f );
-	FillRect( cInnerBounds, GetBgColor() );
-
+	// The gap in the top edge, a little wider than the label
+	Rect cGap( 0.0f, 0.0f, -1.0f, -1.0f );
 	if( bHasLabel )
-	{
-		FillRect( Rect( 0.0f, 0.0f, 1.0f, cBounds.top - 1.0f ), GetBgColor() );
-		FillRect( Rect( cBounds.right - 1.0f, 0.0f, cBounds.right, cBounds.top - 1.0f ), GetBgColor() );
-	}
+		cGap = Rect( LABEL_LEFT - LABEL_GAP, 0.0f, LABEL_LEFT + m_cLabelSize.x + LABEL_GAP - 1.0f, m_cLabelSize.y - 1.0f );
 
-	SetFgColor( get_default_color( COL_TEXT ) );
-
+	pcLook->DrawGroupFrame( cGraphics, this, cBounds, cGap, 0 );
 
 	if( bHasStrLabel )
 	{
-		DrawText( Rect( x1 + 5.0f, 0, m_cLabelSize.x, m_cLabelSize.y ), m_cLabelString );
-//		DrawString( m_cLabelString.c_str(), Point( x1 + 5.0f, m_sFontHeight.ascender ) );
+		graphics::TextLayout cLayout;
+		cLayout.SetText( m_cLabelString );
+		graphics::GFont cFont;
+		cFont.SetWeight( graphics::FONT_WEIGHT_SEMIBOLD );
+		cLayout.SetFont( cFont );
+		cLayout.SetSingleParagraphMode( true );
+		cLayout.SetEllipsize( graphics::TEXTLAYOUT_ELLIPSIZE_END );
+		cLayout.SetVertAlignment( graphics::TEXTLAYOUT_ALIGN_MIDDLE );
+		Rect cLabel( LABEL_LEFT, 0.0f, std::min( LABEL_LEFT + m_cLabelSize.x, cBounds.right - LABEL_LEFT ), m_cLabelSize.y - 1.0f );
+		graphics::Colour cText( graphics::Colour::COL_TEXT );
+		graphics::PenStyle cPen( cText );
+		cGraphics.SetPen( cPen );
+		cGraphics.DrawTextLayout( cLabel, cLayout );
 	}
-
-	Color32_s sFgCol = get_default_color( COL_SHINE );
-	Color32_s sBgCol = get_default_color( COL_SHADOW );
-
-	SetFgColor( sBgCol );
-
-	// Left
-	DrawLine( Point( cBounds.left, cBounds.bottom ), Point( cBounds.left, cBounds.top ) );
-	// Top
-	if( bHasLabel )
-	{
-		DrawLine( Point( cBounds.left, cBounds.top ), Point( x1, cBounds.top ) );
-		DrawLine( Point( x2, cBounds.top ), Point( cBounds.right, cBounds.top ) );
-	}
-	else
-	{
-		DrawLine( Point( cBounds.left, cBounds.top ), Point( cBounds.right, cBounds.top ) );
-	}
-	// Right
-	DrawLine( Point( cBounds.right - 1.0f, cBounds.top ), Point( cBounds.right - 1.0f, cBounds.bottom ) );
-	// Bottom
-	DrawLine( Point( cBounds.left + 2.0f, cBounds.bottom - 1.0f ), Point( cBounds.right - 1.0f, cBounds.bottom - 1.0f ) );
-
-
-	SetFgColor( sFgCol );
-	// Left
-	DrawLine( Point( cBounds.left + 1.0f, cBounds.bottom ), Point( cBounds.left + 1.0f, cBounds.top + 1.0f ) );
-	// Top
-	if( bHasLabel )
-	{
-		DrawLine( Point( 1.0f, cBounds.top + 1.0f ), Point( x1, cBounds.top + 1.0f ) );
-		DrawLine( Point( x2, cBounds.top + 1.0f ), Point( cBounds.right, cBounds.top + 1.0f ) );
-	}
-	else
-	{
-		DrawLine( Point( 1.0f, cBounds.top + 1.0f ), Point( cBounds.right, cBounds.top + 1.0f ) );
-	}
-	// Right
-	DrawLine( Point( cBounds.right, cBounds.top + 1.0f ), Point( cBounds.right, cBounds.bottom ) );
-	// Bottom
-	DrawLine( Point( cBounds.left + 1.0f, cBounds.bottom ), Point( cBounds.right, cBounds.bottom ) );
-
 }
 
 Point FrameView::GetPreferredSize( bool bLargest ) const
 {
 	Point cSize = LayoutView::GetPreferredSize( bLargest );
+	if( bLargest )
+		return ( cSize );
 
-	cSize.x += 6.0f;
-	cSize.y += m_cLabelSize.y + 1.0f + 3.0f;
+	const float vTop = ( m_cLabelSize.y > 0.0f ? m_cLabelSize.y : CONTENT_INSET ) + CONTENT_TOP;
+	cSize.x += CONTENT_INSET * 2.0f;
+	cSize.y += vTop + CONTENT_INSET;
+	// Room for the whole label
+	cSize.x = std::max( cSize.x, LABEL_LEFT * 2.0f + m_cLabelSize.x );
 	return ( cSize );
 }
 

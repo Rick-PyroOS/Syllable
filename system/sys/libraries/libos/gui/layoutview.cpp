@@ -187,6 +187,35 @@ void LayoutView::FrameSized( const Point & cDelta )
 	}
 }
 
+/** Make a nested layout view transparent
+ * \par	Description:
+ *	A layout view inside another view (not the window's own) is drawn over
+ *	its parent, so the panels, cards and tab pages it sits in show through.
+ *	The window's main layout view keeps its flags and draws the window's
+ *	background.  Call SetFlags() after attaching to choose otherwise.
+ *****************************************************************************/
+void LayoutView::AttachedToWindow()
+{
+	View::AttachedToWindow();
+	View* pcParent = GetParent();
+	if( pcParent != NULL && pcParent->GetParent() != NULL && !( GetFlags() & WID_TRANSPARENT ) )
+		SetFlags( ( GetFlags() | WID_TRANSPARENT ) & ~WID_CLEAR_BACKGROUND );
+}
+
+void LayoutView::Paint( const Rect & cUpdateRect )
+{
+	// The window's background, unless the view is drawn over its parent.
+	// (Here rather than in Paint( const Rect&, graphics::Graphics& ), which
+	// runs second, so subclasses that draw in this one keep their drawing)
+	if( !( GetFlags() & WID_TRANSPARENT ) )
+		View::Paint( cUpdateRect );
+}
+
+void LayoutView::Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics )
+{
+	// Nothing: see Paint( const Rect& )
+}
+
 void LayoutView::AllAttached()
 {
 	if( m->m_pcRoot != NULL )

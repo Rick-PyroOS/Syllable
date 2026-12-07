@@ -91,6 +91,22 @@ TextLayout :: ~TextLayout()
 	delete m;
 }
 
+
+// cText if Pango can parse it as markup (with nAccel as the accelerator
+// marker), else cText with &, < and > escaped: a plain label such as
+// "Lists & Trees" would otherwise draw nothing
+static String usable_markup( const String& cText, gunichar nAccel )
+{
+	GError* psError = NULL;
+	if( pango_parse_markup( cText.c_str(), -1, nAccel, NULL, NULL, NULL, &psError ) )
+		return cText;
+	g_clear_error( &psError );
+	gchar* pzEscaped = g_markup_escape_text( cText.c_str(), -1 );
+	String cEscaped( pzEscaped );
+	g_free( pzEscaped );
+	return cEscaped;
+}
+
 void TextLayout :: SetText( const String& cText )
 {
 	PangoLocker cLock;
@@ -118,24 +134,24 @@ void TextLayout :: SetMarkup( const String& cText )
 {
 	PangoLocker cLock;
 
-	m->cText = cText;
+	m->cText = usable_markup( cText, 0 );
 	m->eTextType = TEXT_MARKUP;
 
-	pango_layout_set_markup( m->psLayout, cText.c_str(), -1 );
+	pango_layout_set_markup( m->psLayout, m->cText.c_str(), -1 );
 }
 
 void TextLayout :: SetMarkupWithAccel( const String& cText, String& zAccelMarker, String& zFirstAccelMarker )
 {
 	PangoLocker cLock;
 
-	m->cText = cText;
 	m->eTextType = TEXT_MARKUP_ACCEL;
 	m->cAccel = zAccelMarker;
 
 	gunichar* accel_marker = g_utf8_to_ucs4( zAccelMarker.c_str(), -1, NULL, NULL, NULL );
 	gunichar accel_char = 0;
+	m->cText = usable_markup( cText, accel_marker != NULL ? *accel_marker : 0 );
 
-	pango_layout_set_markup_with_accel( m->psLayout, cText.c_str(), -1,
+	pango_layout_set_markup_with_accel( m->psLayout, m->cText.c_str(), -1,
 		accel_marker != NULL ? *accel_marker : 0, &accel_char );
 
 	// Convert unicode to string (g_unichar_to_utf8() doesn't terminate it)

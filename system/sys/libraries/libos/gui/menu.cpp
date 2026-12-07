@@ -27,15 +27,19 @@
 #include <gui/menu.h>
 #include <gui/font.h>
 #include <gui/bitmap.h>
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
+#include <graphics/textmetrics.h>
+#include <math.h>
 #include <util/message.h>
 #include <atheos/kernel.h>
 #include <typeinfo>
 #include <iostream>
 
 #define MIN_ICON_MARGIN			16		// Always leave 16 pixels, even if there are no icons
-#define ICON_TO_TEXT_SPACE		4		// Space between icon and text
-#define TITLE_TO_SHORTCUT_SPACE	16		// Space between text and shortcut
-#define H_ROW_SPACE				2		// Space to the left/right of text in a menu bar
+#define ICON_TO_TEXT_SPACE		6		// Space between icon and text
+#define TITLE_TO_SHORTCUT_SPACE	24		// Space between text and shortcut
+#define H_ROW_SPACE				4		// Space to the left/right of text in a menu bar
 #define STICKY_THRESHOLD		5.0f	// If mouse button is released outside a STICKY_THRESHOLD
 										// pixels radius from where it was pressed, the menu enters
 										// "sticky mode".
@@ -87,7 +91,7 @@ public:
 	Private():m_cMutex( "menu_mutex" )
 	{
 			m_bIsTracking = false;
-			m_cItemBorders = Rect( 3, 2, 3, 2 );
+			m_cItemBorders = Rect( 3, 2, 3, 2 );	// a bar's; a column menu sets its own below
 			m_eLayout = os::ITEMS_IN_COLUMN;
 			m_pcWindow = NULL;
 			m_pcFirstItem = NULL;
@@ -331,39 +335,57 @@ Rect MenuItem::GetFrame() const
  * \return The size of the MenuItem as an os::Point
  * \author	Kurt Skauen(with modifications from the Syllable team)
  *****************************************************************************/
+// The size of a menu item's text, as Pango lays it out (the look draws it)
+static Point menu_text_size( const String& cText )
+{
+	if( cText.size() == 0 )
+		return Point( 0.0f, 0.0f );
+	return graphics::MeasureText( cText );
+}
+
+static float menu_line_height()
+{
+	os::font_height sHeight;
+	graphics::GetFontHeight( &sHeight );
+	return ceil( sHeight.ascender + sHeight.descender + sHeight.line_gap );
+}
+
 Point MenuItem::GetContentSize()
 {
 	Menu *pcMenu = GetSuperMenu();
-	Point cContentSize = pcMenu->GetTextExtent( GetLabel() );
-	Point cShortcutSize = pcMenu->GetTextExtent( m->m_cShortcut );
+	if( pcMenu == NULL )
+		return Point( 0.0f, 0.0f );
 
-	// Are we a "normal" menu, in a column of other menus?  If so, we need to allow for a gap on the left
-	if( pcMenu != NULL && m->m_pcSuperMenu->GetLayout() != ITEMS_IN_ROW )
+	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
+	const Rect cPad = pcLook->GetMenuItemPadding( pcMenu );
+	Point cContentSize = menu_text_size( GetLabel() );
+	cContentSize.y = std::max( cContentSize.y, menu_line_height() );
+	if( m->m_cShortcut.size() > 0 )
+		cContentSize.y = std::max( cContentSize.y, pcLook->GetKeyCapSize( pcMenu, m->m_cShortcut ).y );
+
+	if( m->m_pcSuperMenu->GetLayout() != ITEMS_IN_ROW )
 	{
-		if( m->GetImage( 0 ) ) {
-			float y = m->GetImage( 0 )->GetSize().y + 4;
-			if( y > cContentSize.y )
-				cContentSize.y = y;
-			cContentSize.x += ICON_TO_TEXT_SPACE;
-		}
-		cContentSize.x = pcMenu->_GetColumnWidth(0) + pcMenu->_GetColumnWidth(1) + pcMenu->_GetColumnWidth(2);
-		if( GetSubMenu() ) {
-			cContentSize.x += 32;	// Space for submenu arrow
-		}
-
-		return cContentSize;
-	}
-
-	// We are a menu which is in a row of menus, I.e. a menu bar.  We don't need a gap, and we can't have a sub-menu
-	if( pcMenu != NULL )
-	{
-		if( m->GetImage( 0 ) ) {
+		// A row of a vertical menu: the gutter, the label and the
+		// shortcut columns (as wide as the widest of the menu), and room
+		// for a sub-menu's arrow
+		if( m->GetImage( 0 ) )
 			cContentSize.y = std::max( cContentSize.y, m->GetImage( 0 )->GetSize().y );
-			cContentSize.x += m->GetImage( 0 )->GetSize().x+1;
-		}
-		cContentSize.x += H_ROW_SPACE*2;
+		cContentSize.x = cPad.left + pcMenu->_GetColumnWidth(0) + pcMenu->_GetColumnWidth(1) + pcMenu->_GetColumnWidth(2) + cPad.right;
+		if( GetSubMenu() )
+			cContentSize.x += 20.0f;
+		cContentSize.y += cPad.top + cPad.bottom;
+		return Point( ceil( cContentSize.x ), ceil( cContentSize.y ) );
 	}
-	return ( cContentSize );
+
+	// A menu bar's item: no gutter and no sub-menu arrow
+	if( m->GetImage( 0 ) )
+	{
+		cContentSize.y = std::max( cContentSize.y, m->GetImage( 0 )->GetSize().y );
+		cContentSize.x += m->GetImage( 0 )->GetSize().x + ICON_TO_TEXT_SPACE;
+	}
+	cContentSize.x += H_ROW_SPACE * 2 + cPad.left + cPad.right;
+	cContentSize.y += cPad.top + cPad.bottom;
+	return Point( ceil( cContentSize.x ), ceil( cContentSize.y ) );
 }
 
 /** Gets the size of a column
@@ -380,14 +402,14 @@ float MenuItem::GetColumnWidth( int nColumn ) const
 	
 	switch( nColumn ) {
 		case 0:
-			width = MIN_ICON_MARGIN;
+			width = MIN_ICON_MARGIN + ICON_TO_TEXT_SPACE;
 			if( m->GetImage( 0 ) ) {
-				width = std::max( m->GetImage( 0 )->GetSize().y + ICON_TO_TEXT_SPACE, width );
+				width = std::max( m->GetImage( 0 )->GetSize().x + ICON_TO_TEXT_SPACE, width );
 			}
 			break;
 		case 1:
 			{
-				Point cContentSize = pcMenu->GetTextExtent( GetLabel() );
+				Point cContentSize = menu_text_size( GetLabel() );
 				if( !(m->m_cShortcut == "") ) {
 					cContentSize.x += TITLE_TO_SHORTCUT_SPACE;
 				}
@@ -396,8 +418,7 @@ float MenuItem::GetColumnWidth( int nColumn ) const
 			break;
 		case 2:
 			{
-				Point cShortcutSize = pcMenu->GetTextExtent( m->m_cShortcut );
-				width = cShortcutSize.x;
+				width = m->m_cShortcut.size() > 0 ? graphics::ControlLook::Get()->GetKeyCapSize( pcMenu, m->m_cShortcut ).x : 0.0f;
 			}
 			break;
 	}
@@ -579,131 +600,121 @@ void MenuItem::SetShortcut( const String& cShortcut )
 void MenuItem::Draw()
 {
 	Menu *pcMenu = GetSuperMenu();
-
 	if( pcMenu == NULL )
+		return;
+	pcMenu->Invalidate( GetFrame() );
+	pcMenu->Flush();
+}
+
+Rect MenuItem::GetGutterFrame() const
+{
+	Menu *pcMenu = GetSuperMenu();
+	Rect cFrame = GetFrame();
+	if( pcMenu == NULL )
+		return cFrame;
+	const Rect cPad = graphics::ControlLook::Get()->GetMenuItemPadding( pcMenu );
+	const float vLeft = cFrame.left + cPad.left;
+	return Rect( vLeft, cFrame.top, vLeft + pcMenu->_GetColumnWidth( 0 ) - ICON_TO_TEXT_SPACE - 1.0f, cFrame.bottom );
+}
+
+// Draw an Image (a BitmapImage) scaled into cDst
+static void draw_menu_image( graphics::Graphics& cGraphics, View* pcView, Image* pcImage, const Rect& cDst )
+{
+	BitmapImage* pcBitmapImage = dynamic_cast<BitmapImage*>( pcImage );
+	if( pcBitmapImage == NULL )
 	{
+		pcImage->Draw( cDst.LeftTop(), pcView );
+		return;
+	}
+	Bitmap* pcBitmap = pcBitmapImage->LockBitmap();
+	if( pcBitmap != NULL )
+	{
+		const Point cSize = pcBitmapImage->GetSize();
+		cGraphics.DrawBitmap( pcBitmap, Rect( 0.0f, 0.0f, cSize.x - 1.0f, cSize.y - 1.0f ), cDst );
+	}
+	pcBitmapImage->UnlockBitmap();
+}
+
+/** Draws the os::MenuItem with the graphics::ControlLook.
+ * \par Description:
+ *	The highlight (DrawMenuItem()), the icon in the gutter, the label, the
+ *	shortcut as a key cap at the right, and an arrow for a sub-menu.  An
+ *	item of a menu bar is drawn without the gutter and gets a quieter
+ *	highlight while its menu is open.
+ **************************************************************************/
+void MenuItem::DrawItem( graphics::Graphics& cGraphics )
+{
+	Menu *pcMenu = GetSuperMenu();
+	if( pcMenu == NULL )
+		return;
+
+	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
+	const bool bRow = m->m_pcSuperMenu->GetLayout() == ITEMS_IN_ROW;
+	const Rect cFrame = GetFrame();
+	const Rect cPad = pcLook->GetMenuItemPadding( pcMenu );
+	const bool bEnabled = IsEnabled();
+	const bool bHighlighted = m->m_bIsHighlighted && bEnabled;
+
+	uint32 nState = 0;
+	if( !bEnabled )
+		nState |= graphics::ControlLook::STATE_DISABLED;
+	if( bHighlighted )
+		nState |= bRow ? graphics::ControlLook::STATE_CHECKED : graphics::ControlLook::STATE_SELECTED;
+	pcLook->DrawMenuItem( cGraphics, pcMenu, cFrame, nState );
+
+	// Text on the accent highlight is drawn in the selection's text colour
+	uint32 nTextState = nState & graphics::ControlLook::STATE_DISABLED;
+	if( bHighlighted && !bRow )
+		nTextState |= graphics::ControlLook::STATE_ON_ACCENT;
+
+	Image* pcImage = m->GetImage( bEnabled ? ( m->m_bIsHighlighted ? IMG_STATE_HIGHLIGHT : IMG_STATE_NORMAL ) : IMG_STATE_GRAY );
+	float x;
+	if( bRow )
+	{
+		x = cFrame.left + cPad.left + H_ROW_SPACE;
+		if( pcImage != NULL )
+		{
+			const Point cSize = pcImage->GetSize();
+			const float y = floor( cFrame.top + ( cFrame.Height() + 1.0f - cSize.y ) / 2.0f );
+			draw_menu_image( cGraphics, pcMenu, pcImage, Rect( x, y, x + cSize.x - 1.0f, y + cSize.y - 1.0f ) );
+			x += cSize.x + ICON_TO_TEXT_SPACE;
+		}
+		pcLook->DrawLabel( cGraphics, pcMenu, Rect( x, cFrame.top, cFrame.right - cPad.right, cFrame.bottom ), GetLabel(), nTextState,
+						   graphics::TEXTLAYOUT_ALIGN_LEFT, graphics::TEXTLAYOUT_ALIGN_MIDDLE );
 		return;
 	}
 
-	const os::String& cLabel = GetLabel();  //the label of the menuitem
-	os::Rect cFrame = GetFrame();  //the frame of the menuitem
-	os::Rect cMFrame = pcMenu->GetBounds(); //the frame of the menu
-	os::Image *pcImage = NULL;  //used if we have an image for this item
-	os::Image *pcArrowImage = NULL; //used for the arrow image
-	
-	os::font_height sHeight; //the height of the menu
-	pcMenu->GetFontHeight(&sHeight);
-	
-
-	//lets load the images
-	pcImage = m->GetImage( IsEnabled() ? ( m->m_bIsHighlighted ? IMG_STATE_HIGHLIGHT : IMG_STATE_NORMAL ) : IMG_STATE_GRAY );
-	pcArrowImage = pcMenu->_GetSubMenuArrow( IsEnabled() );
-	
-	/*highlighting part*/
-	if( IsEnabled() )
+	const Rect cGutter = GetGutterFrame();
+	if( pcImage != NULL )
 	{
-		if( m->m_bIsHighlighted )  //color goes to selected
-		{
-			pcMenu->SetFgColor( get_default_color( COL_SEL_MENU_BACKGROUND ) );
-		}
-		else //color goes to regular background
-		{
-			pcMenu->SetFgColor( get_default_color( COL_MENU_BACKGROUND ) );
-		}
-
-		pcMenu->FillRect( GetFrame() ); //fill the menu with color
-
-		//if highlighted, set colors for highlight
-		if( m->m_bIsHighlighted )
-		{
-			pcMenu->SetFgColor( get_default_color( COL_SEL_MENU_TEXT ) );
-			pcMenu->SetBgColor( get_default_color( COL_SEL_MENU_BACKGROUND ) );
-		}
-		else //else set regular colors
-		{
-			pcMenu->SetFgColor( get_default_color( COL_MENU_TEXT ) );
-			pcMenu->SetBgColor( get_default_color( COL_MENU_BACKGROUND ) );
-		}
+		const Point cSize = pcImage->GetSize();
+		const float y = floor( cFrame.top + ( cFrame.Height() + 1.0f - cSize.y ) / 2.0f );
+		draw_menu_image( cGraphics, pcMenu, pcImage, Rect( cGutter.left, y, cGutter.left + cSize.x - 1.0f, y + cSize.y - 1.0f ) );
 	}
-
-	else //set normal colors
+	x = cGutter.right + 1.0f + ICON_TO_TEXT_SPACE;
+	float vRight = cFrame.right - cPad.right;
+	if( GetSubMenu() != NULL )
 	{
-		pcMenu->SetFgColor( get_default_color( COL_MENU_BACKGROUND ) );
-		pcMenu->FillRect( GetFrame() );
-		pcMenu->SetFgColor( 255, 255, 255 );
-		pcMenu->SetBgColor( get_default_color( COL_MENU_BACKGROUND ) );
+		// The arrow, in the selection's text colour when highlighted
+		const Rect cArrow( vRight - 9.0f, cFrame.top, vRight, cFrame.bottom );
+		if( bHighlighted )
+			pcLook->DrawTreeExpander( cGraphics, pcMenu, cArrow, graphics::ControlLook::STATE_SELECTED | graphics::ControlLook::STATE_FOCUSED );
+		else
+			pcLook->DrawArrow( cGraphics, pcMenu, cArrow, graphics::ControlLook::ARROW_RIGHT, nState & graphics::ControlLook::STATE_DISABLED );
+		vRight -= 20.0f;
 	}
-	
-	float x;
-
-	if (m->m_pcSuperMenu->GetLayout() == ITEMS_IN_COLUMN) {
-		x = ( GetFrame().left + m->m_pcSuperMenu->_GetColumnWidth(0) );
-	} else {
-		if( GetImage() ) {
-			x = ( GetFrame().left + H_ROW_SPACE + ICON_TO_TEXT_SPACE + GetImage()->GetSize().x );
-		} else {
-			x = ( GetFrame().left + H_ROW_SPACE );
-		}
-	}
-
-	Rect cTextRect( x, cFrame.top, x + m->m_pcSuperMenu->_GetColumnWidth(1), cFrame.bottom );
-
-	
-	if( m->m_cShortcut != "" )  //if we have a shortcut 
+	if( m->m_cShortcut.size() > 0 )
 	{
-		Rect cShortcutRect( cTextRect.right, cFrame.top, cFrame.right, cFrame.bottom );
-	
-		if( IsEnabled() == false )
-		{
-			pcMenu->SetFgColor( 100, 100, 100 );
-			pcMenu->SetDrawingMode( DM_OVER );
-			cShortcutRect.MoveTo( -1, -1 );
-			pcMenu->SetDrawingMode( DM_COPY );
-			pcMenu->DrawText( cShortcutRect, m->m_cShortcut, DTF_ALIGN_LEFT | DTF_ALIGN_MIDDLE | DTF_UNDERLINES );
-		}	
-		
-		else //we don't have a shortcut
-		{
-			pcMenu->SetDrawingMode(DM_COPY);
-			pcMenu->DrawText( cShortcutRect, m->m_cShortcut, DTF_ALIGN_LEFT | DTF_ALIGN_MIDDLE | DTF_UNDERLINES );
-		}
+		const Point cCap = pcLook->GetKeyCapSize( pcMenu, m->m_cShortcut );
+		const float y = floor( cFrame.top + ( cFrame.Height() + 1.0f - cCap.y ) / 2.0f );
+		uint32 nCapState = nState & graphics::ControlLook::STATE_DISABLED;
+		if( bHighlighted )
+			nCapState |= graphics::ControlLook::STATE_SELECTED | graphics::ControlLook::STATE_FOCUSED;
+		pcLook->DrawKeyCap( cGraphics, pcMenu, Rect( vRight - cCap.x + 1.0f, y, vRight, y + cCap.y - 1.0f ), m->m_cShortcut, nCapState );
+		vRight -= cCap.x + 8.0f;
 	}
-
-
-	//time to draw the text
-	if (IsEnabled() == false)
-	{
-		pcMenu->SetFgColor( 100, 100, 100 );
-		pcMenu->SetDrawingMode( DM_OVER );
-		cTextRect.MoveTo( -1, -1 );
-		pcMenu->DrawText( cTextRect, cLabel, DTF_ALIGN_LEFT | DTF_ALIGN_MIDDLE | DTF_UNDERLINES );
-		pcMenu->SetDrawingMode( DM_COPY );
-	}
-
-	else
-	{
-		pcMenu->SetDrawingMode(DM_COPY);
-		pcMenu->DrawText( cTextRect, cLabel, DTF_ALIGN_LEFT | DTF_ALIGN_MIDDLE | DTF_UNDERLINES );
-	}
-
-	if (pcImage) //if we have an image
-	{
-		pcMenu->SetDrawingMode(DM_BLEND);
-		pcImage->Draw( Point( cFrame.left, cFrame.top + ( cFrame.Height() / 2 - pcImage->GetBounds().Height() / 2 ) + 1 ), pcMenu );
-		pcMenu->SetDrawingMode(DM_COPY);
-	}
-
-	// If we are the super-menu, draw the sub-menu triangle on the right of the label
-	if( GetSubMenu() != NULL && m->m_pcSuperMenu->GetLayout(  ) == ITEMS_IN_COLUMN )
-	{
-		float y;
-		
-		y = m->m_cFrame.top + ( m->m_cFrame.Height() / 2 ) - SUB_MENU_ARROW_W/2 ;
-		
-		pcMenu->SetDrawingMode( DM_BLEND );
-		pcArrowImage->Draw( Point( m->m_cFrame.right - SUB_MENU_ARROW_W, y ), pcMenu );
-		pcMenu->SetDrawingMode( DM_COPY );
-	}
+	pcLook->DrawLabel( cGraphics, pcMenu, Rect( x, cFrame.top, vRight, cFrame.bottom ), GetLabel(), nTextState,
+					   graphics::TEXTLAYOUT_ALIGN_LEFT, graphics::TEXTLAYOUT_ALIGN_MIDDLE );
 }
 
 /***************************************************************************
@@ -810,11 +821,11 @@ Point MenuSeparator::GetContentSize()
 
 		if( pcMenu->GetLayout() == ITEMS_IN_ROW )
 		{
-			return ( Point( 6.0f, 0.0f ) );
+			return ( Point( 9.0f, 0.0f ) );
 		}
 		else
 		{
-			return ( Point( 0.0f, 6.0f ) );
+			return ( Point( 0.0f, 7.0f ) );
 		}
 	}
 	return ( Point( 0.0f, 0.0f ) );
@@ -832,49 +843,28 @@ Point MenuSeparator::GetContentSize()
  **************************************************************************/
 void MenuSeparator::Draw()
 {
+	MenuItem::Draw();
+}
+
+void MenuSeparator::DrawItem( graphics::Graphics& cGraphics )
+{
 	Menu *pcMenu = GetSuperMenu();
-
 	if( pcMenu == NULL )
-	{
 		return;
-	}
 	Rect cFrame = GetFrame();
-	Rect cMFrame = pcMenu->GetBounds();
-
+	const Rect cMFrame = pcMenu->GetBounds();
 	if( pcMenu->GetLayout() == ITEMS_IN_ROW )
 	{
-		cFrame.top = cMFrame.top;
-		cFrame.bottom = cMFrame.bottom;
+		cFrame.top = cMFrame.top + 4.0f;
+		cFrame.bottom = cMFrame.bottom - 4.0f;
+		graphics::ControlLook::Get()->DrawSeparator( cGraphics, pcMenu, cFrame, VERTICAL, 0 );
 	}
 	else
 	{
 		cFrame.left = cMFrame.left;
 		cFrame.right = cMFrame.right;
+		graphics::ControlLook::Get()->DrawMenuSeparator( cGraphics, pcMenu, cFrame, 0 );
 	}
-	pcMenu->SetFgColor( get_default_color( COL_MENU_BACKGROUND ) );
-	pcMenu->FillRect( cFrame );
-
-	if( pcMenu->GetLayout() == ITEMS_IN_ROW )
-	{
-		float x = floor( cFrame.left + ( cFrame.Width() + 1.0f ) * 0.5f );
-
-		pcMenu->SetFgColor( get_default_color( COL_SHADOW ) );
-		pcMenu->DrawLine( Point( x, cFrame.top + 2.0f ), Point( x, cFrame.bottom - 2.0f ) );
-		x += 1.0f;
-		pcMenu->SetFgColor( get_default_color( COL_SHINE ) );
-		pcMenu->DrawLine( Point( x, cFrame.top + 2.0f ), Point( x, cFrame.bottom - 2.0f ) );
-	}
-	else
-	{
-		float y = floor( cFrame.top + ( cFrame.Height() + 1.0f ) * 0.5f );
-
-		pcMenu->SetFgColor( get_default_color( COL_SHADOW ) );
-		pcMenu->DrawLine( Point( cFrame.left + 4.0f, y ), Point( cFrame.right - 4.0f, y ) );
-		y += 1.0f;
-		pcMenu->SetFgColor( get_default_color( COL_SHINE ) );
-		pcMenu->DrawLine( Point( cFrame.left + 4.0f, y ), Point( cFrame.right - 4.0f, y ) );
-	}
-
 }
 
 /***************************************************************************
@@ -2126,19 +2116,26 @@ void Menu::KeyDown( const char *pzString, const char *pzRawString, uint32 nQuali
  **************************************************************************/
 void Menu::Paint( const Rect & cUpdateRect )
 {
+	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
+}
+
+/** Draw the menu with the graphics::ControlLook: a menu bar or a popup's
+ *  background, then each item (MenuItem::DrawItem()) that needs it. */
+void Menu::Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics )
+{
 	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
-	MenuItem *pcItem;
+	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
 
-	SetFgColor( get_default_color( COL_MENU_BACKGROUND ) );
-	FillRect( GetBounds() );
+	if( m->m_eLayout == ITEMS_IN_ROW )
+		pcLook->DrawMenuBar( cGraphics, this, GetBounds(), 0 );
+	else
+		pcLook->DrawMenuBackground( cGraphics, this, GetBounds(), 0 );
 
-
-	for( pcItem = m->m_pcFirstItem; NULL != pcItem; pcItem = pcItem->_GetNext() )
+	for( MenuItem* pcItem = m->m_pcFirstItem; NULL != pcItem; pcItem = pcItem->_GetNext() )
 	{
-		//pcItem->SetEnable(IsEnabled());
-		pcItem->Draw();
-	}	
-	DrawFrame( GetBounds(), FRAME_RAISED | FRAME_THIN | FRAME_TRANSPARENT );
+		if( pcItem->GetFrame().DoIntersect( cUpdateRect ) )
+			pcItem->DrawItem( cGraphics );
+	}
 }
 
 /***************************************************************************

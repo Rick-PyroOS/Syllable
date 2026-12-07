@@ -48,7 +48,7 @@ class CheckMenu : public MenuItem
 		CheckMenu( Menu* pcMenu, Message* pcMsg, bool bChecked=false );
 		~CheckMenu();
 
-		virtual void  Draw();
+		virtual void  DrawItem( graphics::Graphics& cGraphics );
 		virtual void  SetHighlighted( bool bHighlighted );
 		virtual Point GetContentSize() const;
 

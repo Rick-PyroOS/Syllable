@@ -24,6 +24,8 @@
 #include <gui/layoutview.h>
 #include <util/string.h>
 
+#include <functional>
+
 namespace os
 {
 #if 0 // Fool Emacs auto-indent
@@ -63,9 +65,13 @@ public:
     virtual ~ToolBar();
 
 	LayoutNode* AddButton( const String& cName, const String& cText, Image* pcIcon, Message* pcMsg );
+	LayoutNode* AddButton( const String& cName, const String& cText, Image* pcIcon, std::function<void()> fnClick );
 	LayoutNode* AddPopupMenu( const String& cName, const String& cText, Image* pcIcon, Menu* pcMenu );
 	LayoutNode* AddSeparator( const String& cName );
 	LayoutNode* AddChild( View* pcPanel, ToolBarObjectMode eMode, float vWeight = 100.0f );
+
+	virtual void Paint( const Rect& cUpdateRect );
+	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 
 private:
 	virtual void __TB_reserved1__();

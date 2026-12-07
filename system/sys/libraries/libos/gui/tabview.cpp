@@ -17,34 +17,361 @@
  *  Software Foundation, Inc., 59 Temple Place - Suite 330, Boston,
  *  MA 02111-1307, USA
  */
-
 #include <algorithm>
+#include <math.h>
 #include <stdio.h>
-
 #include <gui/tabview.h>
+#include <gui/stringview.h>
 #include <gui/window.h>
 #include <util/message.h>
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
 
 using namespace os;
 
-static Color32_s Tint( const Color32_s & sColor, float vTint )
+// The strip's padding around the tabs, the space between the strip and the
+// page, and the page's padding around the current view
+static const float STRIP_PADDING = 3.0f;
+static const float PAGE_GAP = 6.0f;
+static const float PAGE_PADDING = 6.0f;
+// A header's padding beside its contents, and its narrowest
+static const float HEADER_PADDING = 14.0f;
+static const float HEADER_MIN_WIDTH = 56.0f;
+// How far one wheel step scrolls the strip
+static const float WHEEL_STEP = 40.0f;
+
+// Handler ids for on_selection_changed(), above View's own
+static const HandlerId FIRST_TABVIEW_HANDLER = 0x50000000;
+
+//----------------------------------------------------------------------------
+// TabView::Private
+//----------------------------------------------------------------------------
+
+class TabView::Private
 {
-	return ( Color32_s( int ( ( float ( sColor.red ) * vTint + 127.0f * ( 1.0f - vTint ) )*0.5f ), int ( ( float ( sColor.green ) * vTint + 127.0f * ( 1.0f - vTint ) )*0.5f ), int ( ( float ( sColor.blue ) * vTint + 127.0f * ( 1.0f - vTint ) )*0.5f ), sColor.alpha ) );
+public:
+	Private()
+	{
+		m_nSelectedTab = 0;
+		m_vScrollOffset = 0.0f;
+		m_bDragging = false;
+		m_bDragged = false;
+		m_pcClip = NULL;
+		m_pcStrip = NULL;
+		m_nNextId = FIRST_TABVIEW_HANDLER;
+	}
+
+	float BarHeight( View* pcView ) const
+	{
+		return graphics::ControlLook::Get()->GetTabBarHeight( pcView );
+	}
+
+	Rect BarFrame( View* pcView ) const
+	{
+		Rect cBounds = pcView->GetNormalizedBounds();
+		cBounds.Floor();
+		return Rect( cBounds.left, cBounds.top, cBounds.right, cBounds.top + BarHeight( pcView ) - 1.0f );
+	}
+
+	Rect PageFrame( View* pcView ) const
+	{
+		Rect cBounds = pcView->GetNormalizedBounds();
+		cBounds.Floor();
+		cBounds.top += BarHeight( pcView ) + PAGE_GAP;
+		return cBounds;
+	}
+
+	Rect ClientFrame( View* pcView ) const
+	{
+		Rect cClient = PageFrame( pcView );
+		cClient.Resize( PAGE_PADDING, PAGE_PADDING, -PAGE_PADDING, -PAGE_PADDING );
+		cClient.Floor();
+		return cClient;
+	}
+
+	float TotalWidth() const
+	{
+		float vWidth = 0.0f;
+		for( uint i = 0; i < m_cTabList.size(); ++i )
+			vWidth += m_cTabList[i]->GetSize().x;
+		return vWidth;
+	}
+
+	// Take the row out of the strip and delete it, but not the headers in
+	// it: a layout node deletes its view, and the tabs own the headers
+	void DeleteRow()
+	{
+		LayoutNode* pcOld = m_pcStrip->GetRoot();
+		m_pcStrip->SetRoot( NULL );
+		if( pcOld == NULL )
+			return;
+		const std::vector<LayoutNode*> cNodes = pcOld->GetChildList();
+		for( uint i = 0; i < cNodes.size(); ++i )
+			cNodes[i]->SetView( NULL );
+		delete pcOld;
+	}
+
+	// Put the headers in a fresh row in the strip, in the tabs' order
+	void Rebuild()
+	{
+		DeleteRow();
+
+		HLayoutNode* pcRoot = new HLayoutNode( "tabs" );
+		for( uint i = 0; i < m_cTabList.size(); ++i )
+			pcRoot->AddChild( m_cTabList[i]->GetHeader(), 0.0f );
+		pcRoot->AddChild( new HLayoutSpacer( "end" ) );
+		m_pcStrip->SetRoot( pcRoot );
+	}
+
+	// Place the strip, scrolled by m_vScrollOffset, and the current view
+	void Layout( TabView* pcView )
+	{
+		const Rect cBar = BarFrame( pcView );
+		Rect cVisible = cBar;
+		cVisible.Resize( STRIP_PADDING, STRIP_PADDING, -STRIP_PADDING, -STRIP_PADDING );
+		const float vVisible = cVisible.Width() + 1.0f;
+		const float vTotal = TotalWidth();
+
+		m_vScrollOffset = std::min( 0.0f, std::max( m_vScrollOffset, vVisible - vTotal ) );
+		m_pcClip->SetFrame( cVisible );
+		m_pcStrip->SetFrame( Rect( m_vScrollOffset, 0.0f, m_vScrollOffset + std::max( vVisible, vTotal ) - 1.0f, cVisible.Height() ) );
+
+		if( m_nSelectedTab < m_cTabList.size() )
+		{
+			View* pcPage = m_cTabList[m_nSelectedTab]->GetView();
+			if( pcPage != NULL )
+				pcPage->SetFrame( ClientFrame( pcView ) );
+		}
+	}
+
+	// Scroll the strip so the current tab shows whole
+	void ShowSelected( TabView* pcView )
+	{
+		if( m_nSelectedTab >= m_cTabList.size() )
+		{
+			Layout( pcView );
+			return;
+		}
+		float vLeft = 0.0f;
+		for( uint i = 0; i < m_nSelectedTab; ++i )
+			vLeft += m_cTabList[i]->GetSize().x;
+		const float vRight = vLeft + m_cTabList[m_nSelectedTab]->GetSize().x;
+		const float vVisible = m_pcClip->GetBounds().Width() + 1.0f;
+		if( vLeft + m_vScrollOffset < 0.0f )
+			m_vScrollOffset = -vLeft;
+		else if( vRight + m_vScrollOffset > vVisible )
+			m_vScrollOffset = vVisible - vRight;
+		Layout( pcView );
+	}
+
+	void RedrawHeaders()
+	{
+		for( uint i = 0; i < m_cTabList.size(); ++i )
+		{
+			View* pcHeader = m_cTabList[i]->GetHeader();
+			if( pcHeader->GetParent() != NULL )
+				pcHeader->Invalidate( true );
+		}
+	}
+
+	HandlerId NextId()
+	{
+		return m_nNextId++;
+	}
+
+	uint m_nSelectedTab;
+	float m_vScrollOffset;
+	bool m_bDragging;		// The mouse is down in the strip
+	bool m_bDragged;		// ...and has moved enough to scroll it
+	Point m_cHitPos;
+	std::vector<TabViewTab*> m_cTabList;
+	View* m_pcClip;			// The strip's visible part
+	LayoutView* m_pcStrip;	// The headers, in a row
+	HandlerId m_nNextId;
+	CallbackList<int> m_cSelectionHandlers;
+};
+
+//----------------------------------------------------------------------------
+// TabHeader
+//----------------------------------------------------------------------------
+
+class TabHeader::Private
+{
+public:
+	TabViewTab* m_pcTab;
+	StringView* m_pcLabel;
+	HLayoutNode* m_pcRoot;
+	bool m_bHover;
+	bool m_bPressed;
+};
+
+TabHeader::TabHeader( TabViewTab* pcTab )
+	: LayoutView( Rect( 0, 0, 1, 1 ), "tab_header", NULL, CF_FOLLOW_NONE, WID_WILL_DRAW | WID_TRANSPARENT | WID_FULL_UPDATE_ON_RESIZE )
+{
+	m = new Private;
+	m->m_pcTab = pcTab;
+	m->m_bHover = false;
+	m->m_bPressed = false;
+
+	m->m_pcLabel = new StringView( Rect( 0, 0, 1, 1 ), "label", pcTab->GetLabel(), DTF_ALIGN_CENTER );
+	m->m_pcLabel->SetAccelShown( true );
+	m->m_pcRoot = new HLayoutNode( "content" );
+	m->m_pcRoot->SetBorders( Rect( HEADER_PADDING, 0.0f, HEADER_PADDING, 0.0f ) );
+	m->m_pcRoot->AddChild( m->m_pcLabel );
+	SetRoot( m->m_pcRoot );
 }
 
+TabHeader::~TabHeader()
+{
+	delete m;
+}
+
+TabViewTab* TabHeader::GetTab() const
+{
+	return m->m_pcTab;
+}
+
+StringView* TabHeader::GetLabelView() const
+{
+	return m->m_pcLabel;
+}
+
+HLayoutNode* TabHeader::GetContentNode() const
+{
+	return m->m_pcRoot;
+}
+
+uint32 TabHeader::GetLookState() const
+{
+	uint32 nState = 0;
+	TabView* pcOwner = m->m_pcTab->GetOwner();
+	if( pcOwner != NULL && pcOwner->GetSelection() < uint( pcOwner->GetTabCount() ) && pcOwner->GetTab( pcOwner->GetSelection() ) == m->m_pcTab )
+	{
+		nState |= graphics::ControlLook::STATE_SELECTED;
+		if( pcOwner->HasFocus() )
+			nState |= graphics::ControlLook::STATE_FOCUSED;
+	}
+	if( m->m_bHover )
+		nState |= graphics::ControlLook::STATE_HOVER;
+	if( m->m_bPressed )
+		nState |= graphics::ControlLook::STATE_ACTIVE;
+	Window* pcWindow = GetWindow();
+	if( pcWindow != NULL && !pcWindow->IsActive() )
+		nState |= graphics::ControlLook::STATE_INACTIVE_WINDOW;
+	return nState;
+}
+
+Point TabHeader::GetPreferredSize( bool bLargest ) const
+{
+	// As wide as its contents (never wider), as tall as the strip
+	Point cSize = LayoutView::GetPreferredSize( false );
+	cSize.x = ceil( std::max( cSize.x, HEADER_MIN_WIDTH ) );
+	TabView* pcOwner = m->m_pcTab->GetOwner();
+	View* pcLookView = pcOwner != NULL ? static_cast<View*>( pcOwner ) : const_cast<TabHeader*>( this );
+	cSize.y = graphics::ControlLook::Get()->GetTabBarHeight( pcLookView ) - STRIP_PADDING * 2.0f;
+	return cSize;
+}
+
+void TabHeader::MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData )
+{
+	const bool bHover = nCode != MOUSE_EXITED && GetBounds().DoIntersect( cNewPos );
+	if( bHover != m->m_bHover )
+	{
+		m->m_bHover = bHover;
+		Invalidate();
+		Flush();
+	}
+	LayoutView::MouseMove( cNewPos, nCode, nButtons, pcData );
+}
+
+void TabHeader::MouseDown( const Point& cPosition, uint32 nButtons )
+{
+	TabView* pcOwner = m->m_pcTab->GetOwner();
+	if( nButtons != 1 || pcOwner == NULL )
+	{
+		LayoutView::MouseDown( cPosition, nButtons );
+		return;
+	}
+	m->m_bPressed = true;
+	Invalidate();
+	pcOwner->MakeFocus( true );
+	for( int i = 0; i < pcOwner->GetTabCount(); ++i )
+	{
+		if( pcOwner->GetTab( i ) == m->m_pcTab )
+		{
+			pcOwner->SetSelection( i );
+			break;
+		}
+	}
+	// Let the tab view start a drag of the strip
+	pcOwner->MouseDown( pcOwner->ConvertFromScreen( ConvertToScreen( cPosition ) ), nButtons );
+	Flush();
+}
+
+void TabHeader::MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData )
+{
+	if( m->m_bPressed )
+	{
+		m->m_bPressed = false;
+		Invalidate();
+		Flush();
+	}
+	LayoutView::MouseUp( cPosition, nButtons, pcData );
+}
+
+void TabHeader::Paint( const Rect& cUpdateRect )
+{
+	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
+}
+
+void TabHeader::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
+{
+	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
+	const uint32 nState = GetLookState();
+
+	// Where it sits in the row.  A tab just before the current one counts
+	// as last, so no divider is drawn against the raised card
+	uint32 nPosition = graphics::ControlLook::TAB_MIDDLE;
+	TabView* pcOwner = m->m_pcTab->GetOwner();
+	if( pcOwner != NULL )
+	{
+		const int nCount = pcOwner->GetTabCount();
+		for( int i = 0; i < nCount; ++i )
+		{
+			if( pcOwner->GetTab( i ) != m->m_pcTab )
+				continue;
+			if( i == 0 )
+				nPosition |= graphics::ControlLook::TAB_FIRST;
+			if( i == nCount - 1 || uint( i + 1 ) == pcOwner->GetSelection() )
+				nPosition |= graphics::ControlLook::TAB_LAST;
+			break;
+		}
+	}
+	const Rect cBounds = GetBounds();
+	pcLook->DrawTab( cGraphics, this, cBounds, nPosition, nState );
+	if( nState & graphics::ControlLook::STATE_FOCUSED )
+	{
+		Rect cRing = cBounds;
+		cRing.Resize( 2.0f, 2.0f, -2.0f, -2.0f );
+		pcLook->DrawFocusRing( cGraphics, this, cRing, nState );
+	}
+
+	// The label: full strength on the current tab, quieter on the others
+	const StringView::Style eStyle = ( nState & graphics::ControlLook::STATE_SELECTED ) ? StringView::STYLE_BODY : StringView::STYLE_SECONDARY;
+	if( m->m_pcLabel->GetStyle() != eStyle )
+		m->m_pcLabel->SetStyle( eStyle );
+}
+
+//----------------------------------------------------------------------------
+// TabViewTab
+//----------------------------------------------------------------------------
+
 class TabViewTab::Private {
-	public:
+public:
 	View* m_pcView;
 	TabView* m_pcTabView;
 	String m_cTitle;
-	Point m_cSize;
-	
-	void CalcSize()
-	{
-		if( m_pcTabView ) {
-			m_cSize.x = ceil( m_pcTabView->GetStringWidth( m_cTitle ) * 1.1f ) + 4.0f;
-		}
-	}
+	TabHeader* m_pcHeader;
 };
 
 TabViewTab::TabViewTab( const String& cTitle, View* pcView )
@@ -52,10 +379,15 @@ TabViewTab::TabViewTab( const String& cTitle, View* pcView )
 	m = new Private;
 	m->m_cTitle = cTitle;
 	m->m_pcView = pcView;
+	m->m_pcTabView = NULL;
+	m->m_pcHeader = new TabHeader( this );
 }
 
 TabViewTab::~TabViewTab()
 {
+	if( m->m_pcHeader->GetParent() != NULL )
+		m->m_pcHeader->RemoveThis();
+	delete m->m_pcHeader;
 	delete m;
 }
 
@@ -72,7 +404,6 @@ View* TabViewTab::GetView() const
 void TabViewTab::SetOwner( TabView* pcView )
 {
 	m->m_pcTabView = pcView;
-	m->CalcSize();
 }
 
 TabView* TabViewTab::GetOwner() const
@@ -80,10 +411,17 @@ TabView* TabViewTab::GetOwner() const
 	return m->m_pcTabView;
 }
 
+TabHeader* TabViewTab::GetHeader() const
+{
+	return m->m_pcHeader;
+}
+
 void TabViewTab::SetLabel( const String& cLabel )
 {
 	m->m_cTitle = cLabel;
-	m->CalcSize();
+	m->m_pcHeader->GetLabelView()->SetString( cLabel );
+	if( m->m_pcTabView != NULL )
+		m->m_pcTabView->InvalidateTabLayout();
 }
 
 const String& TabViewTab::GetLabel() const
@@ -93,200 +431,52 @@ const String& TabViewTab::GetLabel() const
 
 Point TabViewTab::GetSize() const
 {
-	return m->m_cSize;
+	return m->m_pcHeader->GetPreferredSize( false );
 }
 
 void TabViewTab::Paint( View* pcView, const Rect& cTabFrame, int nIndex )
 {
-	int nSelectedTab = GetOwner()->GetSelection();
-
-	Color32_s sFgCol = get_default_color( COL_SHINE );
-	Color32_s sBgCol = get_default_color( COL_SHADOW );
-	Color32_s sFgShadowCol = Tint( sFgCol, 0.9f );
-	Color32_s sBgShadowCol = Tint( sBgCol, 0.8f );
-
-	pcView->SetFgColor( sFgShadowCol );
-	if( nIndex != nSelectedTab + 1 )
-	{
-		pcView->DrawLine( Point( cTabFrame.left, cTabFrame.bottom - 2 ), Point( cTabFrame.left, cTabFrame.top + 3 ) );
-		pcView->DrawLine( Point( cTabFrame.left + 3, cTabFrame.top ) );
-		pcView->DrawLine( Point( cTabFrame.right, cTabFrame.top ) );
-
-		pcView->SetFgColor( sFgCol );
-
-		pcView->DrawLine( Point( cTabFrame.left + 1, cTabFrame.bottom - 1 ), Point( cTabFrame.left + 1, cTabFrame.top + 4 ) );
-		pcView->DrawLine( Point( cTabFrame.left + 4, cTabFrame.top + 1 ) );
-		pcView->DrawLine( Point( cTabFrame.right - 1, cTabFrame.top + 1 ) );
-	}
-	else
-	{
-		pcView->DrawLine( Point( cTabFrame.left + 2, cTabFrame.top ), Point( cTabFrame.right, cTabFrame.top ) );
-		pcView->SetFgColor( sFgCol );
-		pcView->DrawLine( Point( cTabFrame.left + 2, cTabFrame.top + 1 ), Point( cTabFrame.right - 1, cTabFrame.top + 1 ) );
-	}
-
-	if( nIndex != nSelectedTab - 1 )
-	{
-		pcView->SetFgColor( sBgShadowCol );
-		pcView->DrawLine( Point( cTabFrame.right, cTabFrame.top + 2 ), Point( cTabFrame.right, cTabFrame.bottom - 2 ) );
-
-		pcView->SetFgColor( sBgCol );
-		pcView->DrawLine( Point( cTabFrame.right - 1, cTabFrame.top + 2 ), Point( cTabFrame.right - 1, cTabFrame.bottom - 1 ) );
-	}
-	pcView->SetFgColor( get_default_color( COL_TEXT ) );
-
-	pcView->DrawText( cTabFrame, GetLabel(), DTF_CENTER | DTF_UNDERLINES );
-
-//	MovePenTo( x + ( vWidth - 4 ) * 5 / 100 + 4, cTabFrame.top + vTabHeight / 2 + sFontHeight.ascender - sFontHeight.line_gap / 2 - vGlyphHeight / 2 + 2 );
-
-//	DrawString( GetLabel().c_str() );
+	// The header draws the tab now (TabHeader::Paint())
 }
 
-class TabView::Private {
-	public:	  
-	Private() {
-		m_nSelectedTab = 0;
-		m_vScrollOffset = 0;
-		m_bMouseClicked = false;
-	}
-
-	uint m_nSelectedTab;
-	float m_vScrollOffset;
-	Point m_cHitPos;
-	bool m_bMouseClicked;
-	float m_vTabHeight;
-	float m_vGlyphHeight;
-	font_height m_sFontHeight;
-	float m_vTotalWidth;
-	std::vector<TabViewTab*> m_cTabList;
-	TopView* m_pcTopView;
-};
+//----------------------------------------------------------------------------
+// TabView
+//----------------------------------------------------------------------------
 
 /** Contruct the TabView
  * \par Description:
- *	Not much happens here. All paramaters are sendt ot the View() constructor
- * \par Note:
- * \par Warning:
- * \return
- * \sa
+ *	All paramaters are sent to the View() constructor.  The view is drawn
+ *	over its parent (WID_TRANSPARENT).
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
-
-TabView::TabView( const Rect & cFrame, const String& cName, uint32 nResizeMask, uint32 nFlags ):View( cFrame, cName, nResizeMask, nFlags & ~WID_FULL_UPDATE_ON_RESIZE )
+TabView::TabView( const Rect & cFrame, const String& cName, uint32 nResizeMask, uint32 nFlags ):View( cFrame, cName, nResizeMask, ( nFlags | WID_TRANSPARENT | WID_FULL_UPDATE_ON_RESIZE ) & ~WID_CLEAR_BACKGROUND )
 {
 	m = new Private;
-
-	GetFontHeight( &m->m_sFontHeight );
-	m->m_vGlyphHeight = m->m_sFontHeight.ascender + m->m_sFontHeight.descender + m->m_sFontHeight.line_gap;
-	m->m_vTabHeight = ceil( m->m_vGlyphHeight * 1.2f + 6.0f );
-	m->m_vTotalWidth = 4.0f;
-
-	m->m_pcTopView = new TopView( Rect( 2, 0, cFrame.Width() + 1.0f - 3.0f, m->m_vTabHeight - 3.0f ), this );
-	AddChild( m->m_pcTopView );
+	m->m_pcClip = new View( Rect( 0, 0, 1, 1 ), "tab_clip", CF_FOLLOW_NONE, WID_TRANSPARENT );
+	AddChild( m->m_pcClip );
+	m->m_pcStrip = new LayoutView( Rect( 0, 0, 1, 1 ), "tab_strip", NULL, CF_FOLLOW_NONE, WID_TRANSPARENT );
+	m->m_pcClip->AddChild( m->m_pcStrip );
+	m->Rebuild();
+	m->Layout( this );
 }
 
 TabView::~TabView()
 {
+	// The headers go with their tabs
+	m->DeleteRow();
+	for( uint i = 0; i < m->m_cTabList.size(); ++i )
+		delete m->m_cTabList[i];
 	delete m;
 }
 
 void TabView::FrameSized( const Point & cDelta )
 {
-	Rect cBounds = GetBounds();
-	bool bNeedFlush = false;
-
-	if( m->m_nSelectedTab < m->m_cTabList.size() )
-	{
-		View *pcView = m->m_cTabList[m->m_nSelectedTab]->GetView();
-
-		if( pcView != NULL )
-		{
-			Rect cClientBounds = cBounds;
-
-			cClientBounds.Resize( 2.0f, m->m_vTabHeight, -2.0f, -2.0f );
-			cClientBounds.Floor();
-			pcView->SetFrame( cClientBounds );
-		}
-	}
-	if( cDelta.x != 0.0f )
-	{
-		Rect cDamage = cBounds;
-
-		cDamage.left = cDamage.right - std::max( 2.0f, cDelta.x + 8.0f );
-		Invalidate( cDamage );
-		bNeedFlush = true;
-	}
-	if( cDelta.y != 0.0f )
-	{
-		Rect cDamage = cBounds;
-
-		cDamage.top = cDamage.bottom - std::max( 2.0f, cDelta.y + 1.0f );
-		Invalidate( cDamage );
-		bNeedFlush = true;
-	}
-
-	cBounds.Floor();
-	float vWidth = cBounds.Width() + 1.0f;
-
-	float nOldOffset = m->m_vScrollOffset;
-
-	if( vWidth < m->m_vTotalWidth )
-	{
-		m->m_pcTopView->SetFrame( Rect( cBounds.left + 8.0f, cBounds.top, cBounds.right - 8.0f, m->m_vTabHeight - 3.0f ) );
-		vWidth -= 16.0f;
-		if( m->m_vScrollOffset > 0 )
-		{
-			m->m_vScrollOffset = 0;
-		}
-		if( m->m_vTotalWidth + m->m_vScrollOffset < vWidth )
-		{
-			m->m_vScrollOffset = vWidth - m->m_vTotalWidth;
-		}
-		if( vWidth + 16.0f - cDelta.x >= m->m_vTotalWidth )
-		{
-			m->m_pcTopView->Invalidate();
-			Rect cDamage( cBounds );
-
-			cDamage.bottom = cDamage.top + m->m_vTabHeight;
-			Invalidate( cDamage );
-			bNeedFlush = true;
-		}
-	}
-	else
-	{
-		m->m_pcTopView->SetFrame( Rect( cBounds.left + 2, cBounds.top, cBounds.right - 2, m->m_vTabHeight - 3 ) );
-		if( m->m_vScrollOffset > vWidth - m->m_vTotalWidth )
-		{
-			m->m_vScrollOffset = vWidth - m->m_vTotalWidth;
-		}
-		if( m->m_vScrollOffset < 0 )
-		{
-			m->m_vScrollOffset = 0;
-		}
-		if( vWidth - cDelta.x < m->m_vTotalWidth )
-		{
-			m->m_pcTopView->Invalidate();
-			Rect cDamage( cBounds );
-
-			cDamage.bottom = cDamage.top + m->m_vTabHeight;
-			Invalidate( cDamage );
-			bNeedFlush = true;
-		}
-	}
-	if( m->m_vScrollOffset != nOldOffset )
-	{
-		m->m_pcTopView->ScrollBy( m->m_vScrollOffset - nOldOffset, 0 );
-		m->m_pcTopView->Invalidate();
-		Rect cDamage( cBounds );
-
-		cDamage.bottom = cDamage.top + m->m_vTabHeight;
-		Invalidate( cDamage );
-		bNeedFlush = true;
-	}
-	if( bNeedFlush )
-	{
-		Flush();
-	}
+	// Keep the current tab in view as the strip's width changes (and when
+	// it gets its first real width, after a SetSelection() made earlier)
+	m->Layout( this );
+	m->ShowSelected( this );
+	Invalidate();
+	Flush();
 }
 
 /** 
@@ -295,12 +485,12 @@ void TabView::FrameSized( const Point & cDelta )
  * \sa Invoker::SetTarget(), Invoker::SetMessage(), View::AllAttached()
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
-
-
 void TabView::AllAttached()
 {
 	SetTarget( GetWindow() );
 	View::AllAttached();
+	m->Layout( this );
+	m->ShowSelected( this );
 }
 
 /** Add a tab at the end of the list.
@@ -318,9 +508,6 @@ void TabView::AllAttached()
  *	view when or after the tab is created. It will automatically be a
  *	child of the TabView when added to a tab.
  *
- *	Views associated with tabs *MUST* have the CF_FOLLOW_ALL flag set to
- *	be properly resized when the TabView is resized.
- *
  *	When a view is associated with a tab, the view will be resized to
  *	fit the interiour of the TabView.
  *
@@ -331,7 +518,6 @@ void TabView::AllAttached()
  * \sa InsertTab(), DeleteTab(), Invoker::SetMessage(), Invoker::SetTarget()
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
-
 int TabView::AppendTab( const String& cTitle, View * pcView )
 {
 	return ( InsertTab( m->m_cTabList.size(), cTitle, pcView ) );
@@ -345,23 +531,13 @@ int TabView::AppendTab( TabViewTab* pcTab, View * pcView )
 /** Insert tabs at a given position
  * \par Description:
  *	Same as AppendTab() except that InsertTab() accept a zero based index
- *	at which the tab will be inserted. Look at AppendTab() to get the full
- *	thruth.
- * \par Note:
- *	If the rightmost tab is selected, the selection will be moved to
- *	the previous tab, and a notification message (if any) is sendt.
+ *	at which the tab will be inserted.
  * \par Warning:
  *	The index *MUST* be between 0 and the current number of tabs!
- *
- * \param nIndex  - The zero based position where the tab is inserted.
- * \param pcTitle - The string that should appear inside the tab.
- * \param pcView  - The View to be accosiated with the tab, or NULL.
- *
  * \return The zero based index of the new tab (Same as nIndex).
  * \sa AppendTab(), DeleteTab(), Invoker::SetMessage(), Invoker::SetTarget()
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
-
 int TabView::InsertTab( uint nIndex, const String& cTitle, View * pcView )
 {
 	return InsertTab( nIndex, new TabViewTab( cTitle ), pcView );
@@ -369,7 +545,13 @@ int TabView::InsertTab( uint nIndex, const String& cTitle, View * pcView )
 
 int TabView::InsertTab( uint nIndex, TabViewTab* pcTab, View * pcView )
 {
-	if( !pcTab ) return -1;
+	if( pcTab == NULL )
+		return -1;
+	nIndex = std::min( nIndex, uint( m->m_cTabList.size() ) );
+
+	// The current page stays current
+	if( !m->m_cTabList.empty() && nIndex <= m->m_nSelectedTab )
+		m->m_nSelectedTab++;
 
 	pcTab->SetView( pcView );
 	pcTab->SetOwner( this );
@@ -377,19 +559,16 @@ int TabView::InsertTab( uint nIndex, TabViewTab* pcTab, View * pcView )
 	if( pcView != NULL && pcView->GetParent() != this )
 	{
 		AddChild( pcView );
-		Rect cBounds = GetNormalizedBounds();
-
-		cBounds.Resize( 2, m->m_vTabHeight, -2, -2 );
-		cBounds.Floor();
-		pcView->SetFrame( cBounds );
+		pcView->SetFrame( m->ClientFrame( this ) );
 		if( nIndex != m->m_nSelectedTab )
 		{
 			pcView->Show( false );
 		}
 	}
-	m->m_vTotalWidth += m->m_cTabList[nIndex]->GetSize().x;
-	m->m_pcTopView->Invalidate( GetBounds() );
-	m->m_pcTopView->Flush();
+	m->Rebuild();
+	m->Layout( this );
+	m->RedrawHeaders();
+	Flush();
 	return ( nIndex );
 }
 
@@ -405,15 +584,12 @@ int TabView::InsertTab( uint nIndex, TabViewTab* pcTab, View * pcView )
  * \sa AppendTab(), InsertTab(), GetTabView(), GetTabTitle()
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
-
-
 View *TabView::DeleteTab( uint nIndex )
 {
 	if( nIndex >= m->m_cTabList.size() )
 	{
 		return ( NULL );
 	}
-
 	uint nOldSelection = m->m_nSelectedTab;
 	TabViewTab *pcTab = m->m_cTabList[nIndex];
 	View *pcView = pcTab->GetView();
@@ -423,19 +599,18 @@ View *TabView::DeleteTab( uint nIndex )
 	{
 		pcPrevSelection = m->m_cTabList[m->m_nSelectedTab]->GetView();
 	}
-
-	if( nIndex <= m->m_nSelectedTab || m->m_nSelectedTab == ( m->m_cTabList.size() - 1 ) )
+	if( nIndex < m->m_nSelectedTab || ( nIndex == m->m_nSelectedTab && m->m_nSelectedTab == m->m_cTabList.size() - 1 ) )
 	{
 		if( m->m_nSelectedTab > 0 )
 			m->m_nSelectedTab--;
 	}
-	m->m_vTotalWidth -= pcTab->GetSize().x;
 
 	m->m_cTabList.erase( m->m_cTabList.begin() + nIndex );
+	m->Rebuild();
+	pcTab->SetOwner( NULL );
 	delete pcTab;
 
 	bool bStillMember = false;
-
 	for( uint i = 0; i < m->m_cTabList.size(); ++i )
 	{
 		if( m->m_cTabList[i]->GetView() == pcView )
@@ -444,7 +619,7 @@ View *TabView::DeleteTab( uint nIndex )
 			break;
 		}
 	}
-	if( bStillMember == false )
+	if( pcView != NULL && bStillMember == false )
 	{
 		RemoveChild( pcView );
 		if( nIndex != nOldSelection )
@@ -454,36 +629,36 @@ View *TabView::DeleteTab( uint nIndex )
 	}
 	if( m->m_cTabList.size() > 0 )
 	{
-		if( pcPrevSelection != m->m_cTabList[m->m_nSelectedTab]->GetView() )
+		View *pcNewView = m->m_cTabList[m->m_nSelectedTab]->GetView();
+		if( pcPrevSelection != pcNewView )
 		{
 			if( pcPrevSelection != NULL && pcPrevSelection != pcView )
 			{
 				pcPrevSelection->Hide();
 			}
-			if( m->m_cTabList[m->m_nSelectedTab]->GetView() != NULL )
+			if( pcNewView != NULL )
 			{
-				View *pcNewView = m->m_cTabList[m->m_nSelectedTab]->GetView();
-				Rect cClientBounds = GetNormalizedBounds();
-
-				cClientBounds.Resize( 2.0f, m->m_vTabHeight, -2.0f, -2.0f );
-				cClientBounds.Floor();
-				pcNewView->SetFrame( cClientBounds );
+				pcNewView->SetFrame( m->ClientFrame( this ) );
 				pcNewView->Show( true );
 				pcNewView->MakeFocus( true );
 			}
 		}
-
-		Message *pcMsg = GetMessage();
-		if( pcMsg != NULL )
+		if( nIndex == nOldSelection || m->m_nSelectedTab != nOldSelection )
 		{
-			Message cMsg( *pcMsg );
-			cMsg.AddInt32( "selection", m->m_nSelectedTab );
-			Invoke( &cMsg );
+			Message *pcMsg = GetMessage();
+			if( pcMsg != NULL )
+			{
+				Message cMsg( *pcMsg );
+				cMsg.AddInt32( "selection", m->m_nSelectedTab );
+				Invoke( &cMsg );
+			}
+			m->m_cSelectionHandlers( m->m_nSelectedTab );
 		}
 	}
-	m->m_pcTopView->Invalidate();
+	m->Layout( this );
+	m->RedrawHeaders();
 	Invalidate();
-	m->m_pcTopView->Flush();
+	Flush();
 	return ( pcView );
 }
 
@@ -493,11 +668,17 @@ View *TabView::DeleteTab( uint nIndex )
  * \sa GetTabTitle(), AppendTab(), InsertTab()
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
-
-
 View *TabView::GetTabView( uint nIndex ) const
 {
 	return ( m->m_cTabList[nIndex]->GetView() );
+}
+
+/** Get a tab, and through it its header (TabViewTab::GetHeader()).
+ * \return The tab, or NULL if nIndex is past the end.
+ *****************************************************************************/
+TabViewTab* TabView::GetTab( uint nIndex ) const
+{
+	return nIndex < m->m_cTabList.size() ? m->m_cTabList[nIndex] : NULL;
 }
 
 /** Get the title of a given tab.
@@ -506,23 +687,16 @@ View *TabView::GetTabView( uint nIndex ) const
  * \sa GetTabView(), AppendTab(), InsertTab()
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
-
 const String & TabView::GetTabTitle( uint nIndex ) const
 {
 	return ( m->m_cTabList[nIndex]->GetLabel() );
 }
 
-
 int TabView::SetTabTitle( uint nIndex, const String & cTitle )
 {
-	float vOldWidth = m->m_cTabList[nIndex]->GetSize().x;
+	if( nIndex >= m->m_cTabList.size() )
+		return -1;
 	m->m_cTabList[nIndex]->SetLabel( cTitle );
-	m->m_vTotalWidth += m->m_cTabList[nIndex]->GetSize().x - vOldWidth;
-
-	Invalidate( GetBounds() );
-	m->m_pcTopView->Invalidate( GetBounds() );
-	m->m_pcTopView->Flush();
-
 	return ( 0 );
 }
 
@@ -531,7 +705,6 @@ int TabView::SetTabTitle( uint nIndex, const String & cTitle )
  * \sa AppendTab(), InsertTab(), DeleteTab()
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
-
 int TabView::GetTabCount() const
 {
 	return ( m->m_cTabList.size() );
@@ -547,7 +720,6 @@ int TabView::GetTabCount() const
  * \sa SetSelection(), Invoker::SetMessage(), Invoker::SetTarget()
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
-
 uint TabView::GetSelection() const
 {
 	return ( m->m_nSelectedTab );
@@ -555,148 +727,128 @@ uint TabView::GetSelection() const
 
 /** Select a tab, and optionally notify the target.
  * \par Description:
- *	Selects the given tab. If bNotify is true, and a messages has been
- *	assigned through Invoker::SetMessage() the message will be sendt
- *	to the target.
+ *	Selects the given tab. If bNotify is true, the Invoker message (if
+ *	any) is sent to the target, and on_selection_changed() handlers run.
  * \param nIndex - The zero based index of the tab to select.
  * \param bNotify - Set to true if Invoker::Invoke() should be called.
  * \sa GetSelection(), Invoker::Invoke(), Invoker::SetMessage(), Invoker::SetTarget()
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
-
 void TabView::SetSelection( uint nIndex, bool bNotify )
 {
-	if( nIndex != m->m_nSelectedTab && nIndex < m->m_cTabList.size() )
+	if( nIndex == m->m_nSelectedTab || nIndex >= m->m_cTabList.size() )
+		return;
+
+	if( m->m_nSelectedTab < m->m_cTabList.size() && m->m_cTabList[m->m_nSelectedTab]->GetView() != NULL )
 	{
-		if( m->m_nSelectedTab < m->m_cTabList.size() && m->m_cTabList[m->m_nSelectedTab]->GetView() != NULL )
-		{
-			m->m_cTabList[m->m_nSelectedTab]->GetView()->Show( false );
-		}
-		m->m_nSelectedTab = nIndex;
-		if( m->m_cTabList[m->m_nSelectedTab]->GetView() != NULL )
-		{
-			View *pcView = m->m_cTabList[m->m_nSelectedTab]->GetView();
-			Rect cClientBounds = GetNormalizedBounds();
-
-			cClientBounds.Resize( 2.0f, m->m_vTabHeight, -2.0f, -2.0f );
-			cClientBounds.Floor();
-			pcView->SetFrame( cClientBounds );
-			pcView->Show( true );
-			pcView->MakeFocus( true );
-		}
-		Invalidate( GetBounds() );
-		m->m_pcTopView->Invalidate( m->m_pcTopView->GetBounds() );
-		m->m_pcTopView->Flush();
-		if( bNotify )
-		{
-			Message *pcMsg = GetMessage();
-
-			if( pcMsg != NULL )
-			{
-				Message cMsg( *pcMsg );
-
-				cMsg.AddInt32( "selection", nIndex );
-				Invoke( &cMsg );
-			}
-		}
+		m->m_cTabList[m->m_nSelectedTab]->GetView()->Show( false );
 	}
+	m->m_nSelectedTab = nIndex;
+	View *pcView = m->m_cTabList[m->m_nSelectedTab]->GetView();
+	if( pcView != NULL )
+	{
+		pcView->SetFrame( m->ClientFrame( this ) );
+		pcView->Show( true );
+		pcView->MakeFocus( true );
+	}
+	m->ShowSelected( this );
+	m->RedrawHeaders();
+	Flush();
+
+	if( bNotify )
+	{
+		Message *pcMsg = GetMessage();
+		if( pcMsg != NULL )
+		{
+			Message cMsg( *pcMsg );
+			cMsg.AddInt32( "selection", nIndex );
+			Invoke( &cMsg );
+		}
+		m->m_cSelectionHandlers( nIndex );
+	}
+}
+
+LayoutView* TabView::GetTabStrip() const
+{
+	return m->m_pcStrip;
+}
+
+void TabView::InvalidateTabLayout()
+{
+	m->m_pcStrip->InvalidateLayout();
+	m->Layout( this );
+	m->RedrawHeaders();
+	Flush();
+}
+
+HandlerId TabView::on_selection_changed( SelectionHandler fnHandler )
+{
+	return m->m_cSelectionHandlers.Add( fnHandler, fnHandler ? m->NextId() : 0 );
+}
+
+bool TabView::remove_handler( HandlerId nId )
+{
+	if( m->m_cSelectionHandlers.Remove( nId ) )
+		return true;
+	return View::remove_handler( nId );
 }
 
 void TabView::MouseDown( const Point & cPosition, uint32 nButtons )
 {
-	if( m->m_cTabList.size() == 0 )
+	// A press in the strip may become a drag that scrolls it
+	if( nButtons == 1 && cPosition.y < m->BarHeight( this ) )
 	{
-		View::MouseDown( cPosition, nButtons );
+		m->m_bDragging = true;
+		m->m_bDragged = false;
+		m->m_cHitPos = cPosition;
+		MakeFocus( true );
 		return;
 	}
-	if( cPosition.y >= m->m_vTabHeight )
-	{
-		return;
-	}
-	m->m_bMouseClicked = true;
-	m->m_cHitPos = cPosition;
-	float x = m->m_vScrollOffset;
-
-	for( uint i = 0; i < m->m_cTabList.size(); ++i )
-	{
-		float vWidth = m->m_cTabList[i]->GetSize().x;
-
-		if( cPosition.x > x && cPosition.x < x + vWidth - 1 )
-		{
-			SetSelection( i );
-			break;
-		}
-		x += vWidth;
-	}
-
-	if( nButtons == 2 ) {
-		// Handle context menu if any
-		View::MouseDown( cPosition, nButtons );
-	}
+	View::MouseDown( cPosition, nButtons );
 }
 
 void TabView::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
 {
-	m->m_bMouseClicked = false;
+	m->m_bDragging = false;
+	m->m_bDragged = false;
+	View::MouseUp( cPosition, nButtons, pcData );
 }
 
 void TabView::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
 {
-	if( ( nButtons & 0x01 ) && m->m_bMouseClicked )
+	if( m->m_bDragging && ( nButtons & 0x01 ) )
 	{
-		float nOldOffset = m->m_vScrollOffset;
-
-		float vWidth = Width() + 1.0f;
-
-		if( m->m_vTotalWidth <= vWidth && ( GetQualifiers() & QUAL_SHIFT ) == 0 )
-		{
+		const float vDelta = cNewPos.x - m->m_cHitPos.x;
+		if( !m->m_bDragged && fabs( vDelta ) < 4.0f )
 			return;
-		}
-
-		m->m_vScrollOffset += cNewPos.x - m->m_cHitPos.x;
-
-		if( m->m_vTotalWidth <= vWidth )
-		{
-			if( m->m_vScrollOffset > vWidth - m->m_vTotalWidth )
-			{
-				m->m_vScrollOffset = vWidth - m->m_vTotalWidth;
-			}
-			if( m->m_vScrollOffset < 0 )
-			{
-				m->m_vScrollOffset = 0;
-			}
-		}
-		else
-		{
-			vWidth -= 16;
-			if( m->m_vScrollOffset > 0 )
-			{
-				m->m_vScrollOffset = 0;
-			}
-			if( m->m_vTotalWidth + m->m_vScrollOffset < vWidth )
-			{
-				m->m_vScrollOffset = vWidth - m->m_vTotalWidth;
-			}
-		}
-		if( m->m_vScrollOffset != nOldOffset )
-		{
-			m->m_cHitPos = cNewPos;
-			if( m->m_vTotalWidth <= vWidth )
-			{
-				Invalidate( GetBounds() );
-			}
-			else
-			{
-				Rect cBounds = GetBounds();
-
-				Invalidate( Rect( cBounds.left, m->m_vTabHeight - 2, cBounds.right, m->m_vTabHeight ) );
-			}
-			m->m_pcTopView->ScrollBy( m->m_vScrollOffset - nOldOffset, 0 );
-			Flush();
-		}
+		m->m_bDragged = true;
+		m->m_vScrollOffset += vDelta;
+		m->m_cHitPos = cNewPos;
+		m->Layout( this );
+		Flush();
+		return;
 	}
+	View::MouseMove( cNewPos, nCode, nButtons, pcData );
 }
 
+void TabView::WheelMoved( const Point & cDelta )
+{
+	// The wheel scrolls the strip when the tabs don't fit
+	const float vOld = m->m_vScrollOffset;
+	m->m_vScrollOffset -= ( cDelta.y != 0.0f ? cDelta.y : cDelta.x ) * WHEEL_STEP;
+	m->Layout( this );
+	if( m->m_vScrollOffset != vOld )
+		Flush();
+	else
+		View::WheelMoved( cDelta );
+}
+
+void TabView::Activated( bool bIsActive )
+{
+	m->RedrawHeaders();
+	Flush();
+	View::Activated( bIsActive );
+}
 
 void TabView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
 {
@@ -709,10 +861,17 @@ void TabView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQu
 		}
 		break;
 	case VK_RIGHT_ARROW:
-		if( m->m_nSelectedTab < m->m_cTabList.size() - 1 )
+		if( m->m_nSelectedTab + 1 < m->m_cTabList.size() )
 		{
 			SetSelection( m->m_nSelectedTab + 1 );
 		}
+		break;
+	case VK_HOME:
+		SetSelection( 0 );
+		break;
+	case VK_END:
+		if( !m->m_cTabList.empty() )
+			SetSelection( m->m_cTabList.size() - 1 );
 		break;
 	default:
 		View::KeyDown( pzString, pzRawString, nQualifiers );
@@ -723,211 +882,44 @@ void TabView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQu
 /** 
  * \par Description:
  *	TabView overloads GetPreferredSize() and return the largest size returned
- *	by any of the views associated with the different tabs.
+ *	by any of the views associated with the different tabs, with room for
+ *	the strip and the page around them.
  * \return The largest preffered size returned by it's childs.
  * \sa View::GetPreferredSize()
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
-
 Point TabView::GetPreferredSize( bool bLargest ) const
 {
-	Point cSize( m->m_vTotalWidth, 0.0f );
-
+	Point cSize( 0.0f, 0.0f );
 	for( uint i = 0; i < m->m_cTabList.size(); ++i )
 	{
 		if( m->m_cTabList[i]->GetView() != NULL )
 		{
 			Point cTmp = m->m_cTabList[i]->GetView()->GetPreferredSize( bLargest );
-
-			if( cTmp.x > cSize.x )
-			{
-				cSize.x = cTmp.x;
-			}
-			if( cTmp.y > cSize.y )
-			{
-				cSize.y = cTmp.y;
-			}
+			cSize.x = std::max( cSize.x, cTmp.x );
+			cSize.y = std::max( cSize.y, cTmp.y );
 		}
 	}
-	cSize.y += m->m_vTabHeight + 3.0f;
-	cSize.x += 5.0f;
+	if( bLargest && ( cSize.x >= COORD_MAX || cSize.y >= COORD_MAX ) )
+		return Point( COORD_MAX, COORD_MAX );
+	cSize.x += PAGE_PADDING * 2.0f;
+	cSize.y += PAGE_PADDING * 2.0f + m->BarHeight( const_cast<TabView*>( this ) ) + PAGE_GAP;
+	if( !bLargest )
+		cSize.x = std::max( cSize.x, m->TotalWidth() + STRIP_PADDING * 2.0f );
 	return ( cSize );
-}
-
-void TabView::TopView::Paint( const Rect & cUpdateRect )
-{
-	Rect cBounds = GetBounds();
-
-	cBounds.Floor();
-
-	float x;
-
-	if( m_pcParent->m->m_vTotalWidth > m_pcParent->Width() + 1.0f )
-	{
-		x = 0;
-	}
-	else
-	{
-		x = -2;
-	}
-
-	FillRect( cBounds, get_default_color( COL_NORMAL ) );
-	for( uint i = 0; i < m_pcParent->m->m_cTabList.size(); ++i )
-	{
-		float vWidth = m_pcParent->m->m_cTabList[i]->GetSize().x;
-		Rect cTabFrame( x + 2, 2, x + vWidth - 1 + 2, m_pcParent->m->m_vTabHeight - 1 );
-
-		cTabFrame.Floor();
-		if( i == m_pcParent->m->m_nSelectedTab )
-		{
-			cTabFrame.Resize( -2, -2, 2, 0 );
-		}
-
-		m_pcParent->m->m_cTabList[i]->Paint( this, cTabFrame, i );
-		x += vWidth;
-	}
 }
 
 void TabView::Paint( const Rect & cUpdateRect )
 {
-	Rect cBounds = GetBounds();
-
-	cBounds.Floor();
-
-	float nViewWidth = cBounds.Width() + 1.0f;
-
-	Rect cTabRect = cBounds;
-
-	cTabRect.bottom = m->m_vTabHeight - 3;
-	cTabRect.Floor();
-
-	cBounds.top += m->m_vTabHeight - 2;
-
-	cBounds.Floor();
-
-	Color32_s sFgCol( get_default_color( COL_SHINE ) );
-	Color32_s sBgCol( get_default_color( COL_SHADOW ) );
-
-	Color32_s sFgShadowCol = Tint( sFgCol, 0.9f );
-	Color32_s sBgShadowCol = Tint( sBgCol, 0.8f );
-
-	SetFgColor( sBgShadowCol );
-	DrawLine( Point( cBounds.right, cBounds.top + 2 ), Point( cBounds.right, cBounds.bottom ) );
-	DrawLine( Point( cBounds.left, cBounds.bottom ) );
-
-	SetFgColor( sBgCol );
-
-	DrawLine( Point( cBounds.right - 1, cBounds.top + 2 ), Point( cBounds.right - 1, cBounds.bottom - 1 ) );
-	DrawLine( Point( cBounds.left + 1, cBounds.bottom - 1 ) );
-
-	SetFgColor( sFgShadowCol );
-	DrawLine( Point( cBounds.left, cBounds.top - 1 ), Point( cBounds.left, cBounds.bottom - 2 ) );
-
-	SetFgColor( sFgCol );
-	DrawLine( Point( cBounds.left + 1, cBounds.top + 1 ), Point( cBounds.left + 1, cBounds.bottom - 2 ) );
-
-	float x = m->m_vScrollOffset;
-
-	if( m->m_vTotalWidth > nViewWidth )
-	{
-		x += 8;
-	}
-	if( m->m_vTotalWidth <= nViewWidth )
-	{
-		SetFgColor( get_default_color( COL_NORMAL ) );
-		FillRect( Rect( 0, 0, 1, m->m_vTabHeight - 3 ) );
-		FillRect( Rect( cTabRect.right - 1, 0, cTabRect.right, m->m_vTabHeight - 3 ) );
-	}
-
-	for( uint i = 0; i < m->m_cTabList.size(); ++i )
-	{
-		float vWidth = m->m_cTabList[i]->GetSize().x;
-		Rect cTabFrame( x + 2, 2, x + vWidth - 1 + 2, m->m_vTabHeight - 1 );
-
-		cTabFrame.Floor();
-		if( i == m->m_nSelectedTab )
-		{
-			cTabFrame.Resize( -2, -2, 2, 0 );
-		}
-
-		if( m->m_vTotalWidth <= nViewWidth )
-		{
-			if( i != m->m_nSelectedTab + 1 )
-			{
-				SetFgColor( sFgShadowCol );
-				DrawLine( Point( cTabFrame.left, cTabFrame.bottom - 2 ), Point( cTabFrame.left, cTabFrame.top + 3 ) );
-				DrawLine( Point( cTabFrame.left + 3, cTabFrame.top ) );
-				SetFgColor( sFgCol );
-				DrawLine( Point( cTabFrame.left + 1, cTabFrame.bottom - 1 ), Point( cTabFrame.left + 1, cTabFrame.top + 4 ) );
-				DrawLine( Point( cTabFrame.left + 4, cTabFrame.top + 1 ) );
-			}
-		}
-		else
-		{
-			if( i == uint ( m->m_nSelectedTab ) )
-			{
-				DrawLine( Point( cTabFrame.left + 1, cTabFrame.bottom - 1 ), Point( cTabFrame.left + 1, cTabFrame.bottom - 1 ) );
-			}
-		}
-		if( i == uint ( m->m_nSelectedTab ) )
-		{
-			SetFgColor( get_default_color( COL_NORMAL ) );
-			float x1 = x + 2.0f;
-			float x2 = x + vWidth + 2.0f;
-
-			if( m->m_vTotalWidth > nViewWidth )
-			{
-				if( x1 < 8 )
-				{
-					x1 = 8;
-				}
-				if( x2 > cBounds.right - 9.0f )
-				{
-					x2 = cBounds.right - 9.0f;
-				}
-			}
-			DrawLine( Point( x1, cTabFrame.bottom - 1 ), Point( x2, cTabFrame.bottom - 1 ) );
-			DrawLine( Point( x1, cTabFrame.bottom ), Point( x2, cTabFrame.bottom ) );
-
-			SetFgColor( sFgShadowCol );
-
-			if( x >= 0 )
-			{
-				DrawLine( Point( 0, cTabFrame.bottom - 1 ), Point( x, cTabFrame.bottom - 1 ) );
-			}
-			DrawLine( Point( x + vWidth + 2, cTabFrame.bottom - 1 ), Point( cBounds.right, cTabFrame.bottom - 1 ) );
-
-			SetFgColor( sFgCol );
-			if( x >= 1 )
-			{
-				DrawLine( Point( 1, cTabFrame.bottom ), Point( x + 1, cTabFrame.bottom ) );
-			}
-			DrawLine( Point( x + vWidth + 2, cTabFrame.bottom ), Point( cBounds.right, cTabFrame.bottom ) );
-		}
-		x += vWidth;
-	}
-
-	if( m->m_vTotalWidth > nViewWidth )
-	{
-		SetFgColor( get_default_color( COL_NORMAL ) );
-		FillRect( Rect( 0, 0, 7, m->m_vTabHeight - 3 ) );
-		FillRect( Rect( cTabRect.right - 7, 0, cTabRect.right, m->m_vTabHeight - 3 ) );
-		SetFgColor( sBgCol );
-		for( int x = 2; x < 6; ++x )
-		{
-			DrawLine( Point( x, m->m_vTabHeight / 2 - ( x - 2 ) ), Point( x, m->m_vTabHeight / 2 + ( x - 2 ) ) );
-			DrawLine( Point( cBounds.right - x, m->m_vTabHeight / 2 - ( x - 2 ) ), Point( cBounds.right - x, m->m_vTabHeight / 2 + ( x - 2 ) ) );
-		}
-
-		SetFgColor( sFgShadowCol );
-		DrawLine( Point( 0, m->m_vTabHeight - 2 ), Point( 8, m->m_vTabHeight - 2 ) );
-		DrawLine( Point( cBounds.right - 8, m->m_vTabHeight - 2 ), Point( cBounds.right, m->m_vTabHeight - 2 ) );
-		SetFgColor( sFgCol );
-		DrawLine( Point( 1, m->m_vTabHeight - 1 ), Point( 8, m->m_vTabHeight - 1 ) );
-		DrawLine( Point( cBounds.right - 8, m->m_vTabHeight - 1 ), Point( cBounds.right, m->m_vTabHeight - 1 ) );
-	}
+	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
 }
 
+void TabView::Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics )
+{
+	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
+	pcLook->DrawTabBar( cGraphics, this, m->BarFrame( this ), 0 );
+	pcLook->DrawTabPage( cGraphics, this, m->PageFrame( this ), 0 );
+}
 
 void TabView::__TABV_reserved1__()
 {

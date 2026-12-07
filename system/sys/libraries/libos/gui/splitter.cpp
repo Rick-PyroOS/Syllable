@@ -23,6 +23,8 @@
 #include <gui/rect.h>
 #include <gui/splitter.h>
 #include <util/application.h>
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
 
 #define SEPARATOR_WIDTH   7
 #define TRACK_BUTTON     1
@@ -107,6 +109,7 @@ static uint8 g_anMouseImgV[]=
 	      private:
 		orientation m_eOrientation;
 		Splitter *m_pSplitter;
+		bool m_bHover;
 
 	      public:
 	        SplitterSeparator( const Rect & cFrame, const String & cName, Splitter * splitter, uint32 nResizeMask = CF_FOLLOW_TOP | CF_FOLLOW_LEFT | CF_FOLLOW_RIGHT ):View( cFrame, cName, nResizeMask ), m_eOrientation( HORIZONTAL ), m_pSplitter( splitter )
@@ -116,49 +119,20 @@ static uint8 g_anMouseImgV[]=
 
 		void Paint( const Rect & cUpdateRect )
 		{
-			View::Paint( cUpdateRect );
-			Rect r = GetBounds();
-
-			if( m_eOrientation == HORIZONTAL )
-			{
-				float x1 = std::max( r.left, cUpdateRect.left );
-				float x2 = std::min( r.right, cUpdateRect.right );
-				float y1 = ( r.bottom - r.top ) / 2 - 2;
-				float y2 = ( r.bottom - r.top ) / 2 + 2;
-
-				if( y1 >= cUpdateRect.top && y1 <= cUpdateRect.bottom )
-				{
-					SetFgColor( get_default_color( COL_SHADOW ) );
-					DrawLine( Point( x1, y1 ), Point( x2, y1 ) );
-				}
-
-				if( y2 >= cUpdateRect.top && y2 <= cUpdateRect.bottom )
-				{
-					SetFgColor( get_default_color( COL_SHINE ) );
-					DrawLine( Point( x1, y2 ), Point( x2, y2 ) );
-				}
-			}
-			else
-			{
-				float y1 = std::max( r.top, cUpdateRect.top );
-				float y2 = std::min( r.bottom, cUpdateRect.bottom );
-				float x1 = ( r.right - r.left ) / 2 - 2;
-				float x2 = ( r.right - r.left ) / 2 + 2;
-
-				if( x1 >= cUpdateRect.left && x1 <= cUpdateRect.right )
-				{
-					SetFgColor( get_default_color( COL_SHADOW ) );
-					DrawLine( Point( x1, y1 ), Point( x1, y2 ) );
-				}
-
-				if( x2 >= cUpdateRect.left && x2 <= cUpdateRect.right )
-				{
-					SetFgColor( get_default_color( COL_SHINE ) );
-					DrawLine( Point( x2, y1 ), Point( x2, y2 ) );
-				}
-			}
+			// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
 		}
 
+		void Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics );
+
+		void SetHover( bool bHover )
+		{
+			if( bHover != m_bHover )
+			{
+				m_bHover = bHover;
+				Invalidate();
+				Flush();
+			}
+		}
 
 		void MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
 		{
@@ -184,6 +158,10 @@ static uint8 g_anMouseImgV[]=
 			{
 				Application::GetInstance()->PopCursor(  );
 			}
+			if( nCode == MOUSE_ENTERED )
+				SetHover( true );
+			else if( nCode == MOUSE_EXITED )
+				SetHover( false );
 
 
 			View::MouseMove( cNewPos, nCode, nButtons, pcData );
@@ -230,6 +208,20 @@ class Splitter::Private
 	os_priv::SplitterSeparator * m_pSeparator;
 };
 
+// After Splitter::Private, which it reads to know if the bar is being dragged
+void os_priv::SplitterSeparator::Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics )
+{
+	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
+	uint32 nState = 0;
+	if( m_bHover )
+		nState |= graphics::ControlLook::STATE_HOVER;
+	if( m_pSplitter->m->m_Tracking )
+		nState |= graphics::ControlLook::STATE_ACTIVE;
+	if( HasFocus() )
+		nState |= graphics::ControlLook::STATE_FOCUSED;
+	pcLook->DrawSplitter( cGraphics, this, GetBounds(), m_eOrientation, nState );
+}
+
 
 /** Spliter constructor.
 * 
@@ -247,7 +239,7 @@ class Splitter::Private
 * \bug
 * \author Sebastien Keim (s.keim@laposte.net)
 */
-Splitter::Splitter( const Rect & cFrame, const String & cTitle, View * pView1, View * pView2, orientation eOrientation, uint32 nResizeMask, uint32 nFlags ):View( cFrame, cTitle, nResizeMask, nFlags )
+Splitter::Splitter( const Rect & cFrame, const String & cTitle, View * pView1, View * pView2, orientation eOrientation, uint32 nResizeMask, uint32 nFlags ):View( cFrame, cTitle, nResizeMask, ( nFlags | WID_TRANSPARENT ) & ~WID_CLEAR_BACKGROUND )
 {
 
 	m = new Private;
@@ -257,7 +249,7 @@ Splitter::Splitter( const Rect & cFrame, const String & cTitle, View * pView1, V
 	m->m_vLimit2 = 0.0;
 	m->m_vSplitPos = 0.5;
 
-	m->m_SeparatorWidth = SEPARATOR_WIDTH;
+	m->m_SeparatorWidth = graphics::ControlLook::Get()->GetSplitterThickness( this );
 	m->m_Tracking = false;
 
 	// place the first view
@@ -631,6 +623,8 @@ void Splitter::StartTracking( Point position )
 		position.x += f.left;
 		position.y += f.top;
 		m->m_OldPosition = position;
+		m->m_pSeparator->Invalidate();
+		m->m_pSeparator->Flush();
 	}
 }
 
@@ -658,7 +652,12 @@ void Splitter::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Mes
 
 void Splitter::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
 {
-	m->m_Tracking = false;
+	if( m->m_Tracking )
+	{
+		m->m_Tracking = false;
+		m->m_pSeparator->Invalidate();
+		m->m_pSeparator->Flush();
+	}
 	View::MouseUp( cPosition, nButtons, pcData );
 }
 

@@ -16,6 +16,7 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 	m_nState = os::NORMAL;
 
 	buttonView = new ButtonLayoutView(cFrame);
+	barsView = new BarsLayoutView(cFrame);
 	controlsLayoutView = new ControlsLayoutView(cFrame);
 	datesLayoutView = new DatesLayoutView(cFrame);
 	labelView = new LabelsLayoutView(cFrame);
@@ -28,6 +29,8 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 	gridView = new GridLayoutView(cFrame);
 	treeView = new TreeLayoutView(cFrame);
 	folderView = new FolderLayoutView(cFrame);
+	richTextView = new RichTextLayoutView(cFrame);
+	codeView = new CodeLayoutView(cFrame);
 	viewsView = new ViewsLayoutView(cFrame);
 
 	_SetupMenus();
@@ -36,8 +39,10 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 
 	m_pcTabView = new os::TabView(os::Rect(),"_main_view",os::CF_FOLLOW_ALL);
 	m_pcTabView->SetMessage(new os::Message(M_TAB_CHANGED));
+	m_pcTabView->AppendTab("Bars, Tabs and Alerts", (View*)barsView);
 	m_pcTabView->AppendTab("Buttons", (View*)buttonView);
 	m_pcTabView->AppendTab("Calendar and Time Selectors",(View*)datesLayoutView);
+	m_pcTabView->AppendTab("Code", (View*)codeView);
 	m_pcTabView->AppendTab("Controls", (View*)controlsLayoutView);
 	m_pcTabView->AppendTab("Dropdown and Popup Menus", (View*)menuView);
 	m_pcTabView->AppendTab("Folder", (View*)folderView);
@@ -45,6 +50,7 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 	m_pcTabView->AppendTab("Item List", (View*)itemListView);
 	m_pcTabView->AppendTab("Labels", (View*)labelView);
 	m_pcTabView->AppendTab("Lists & Trees", (View*)listsAndTreesViewLayoutView);
+	m_pcTabView->AppendTab("Rich Text", (View*)richTextView);
 	m_pcTabView->AppendTab("Table", (View*)tableView);
 	m_pcTabView->AppendTab("TextView", (View*)textviewView);
 	m_pcTabView->AppendTab("Tree", (View*)treeView);

@@ -20,6 +20,12 @@
 
 #include <functional>
 
+namespace graphics
+{
+class TextEngine;
+}
+typedef struct _cairo cairo_t;
+
 namespace os
 {
 
@@ -138,6 +144,10 @@ public:
 	 *  default).  Ctrl+Tab still moves the focus. */
 	void SetTabInserts( bool bInserts );
 	bool GetTabInserts() const;
+	/** A gutter at the left with each paragraph's number, the caret's
+	 *  brighter (multi-line; off by default) */
+	void SetLineNumbers( bool bShow );
+	bool GetLineNumbers() const;
 	/** The height GetPreferredSize() asks for, in lines (multi-line) */
 	void SetPreferredHeightInLines( int nLines );
 	/** Paragraphs ('\n'-separated); 1 for a single-line field */
@@ -160,9 +170,9 @@ public:
 	int GetCaretPos() const;
 	/** Replaces the selection, as typing does (one undo step) */
 	void Insert( const String& cText );
-	void Cut();
-	void Copy();
-	void Paste();
+	virtual void Cut();
+	virtual void Copy();
+	virtual void Paste();
 	void Clear();	///< everything, as one undo step
 	bool Undo();
 	bool Redo();
@@ -203,7 +213,7 @@ public:
 	HandlerId on_leading_icon_click( VoidHandler fnHandler );
 	HandlerId on_trailing_icon_click( VoidHandler fnHandler );
 	/** Removes a TextField handler or a View one */
-	bool remove_handler( HandlerId nId );
+	virtual bool remove_handler( HandlerId nId );
 
 	void SetChangedMessage( Message* pcMessage );
 	void SetCancelMessage( Message* pcMessage );
@@ -241,6 +251,12 @@ protected:
 	/** The ControlLook state flags for the field now */
 	uint32 GetLookState() const;
 	void Commit();
+	/** The engine that holds the text, for subclasses that edit it
+	 *  directly (RichTextControl).  Call EngineChanged() after. */
+	graphics::TextEngine& GetEngine() const;
+	/** After an edit through GetEngine(): scrolls, redraws and sends the
+	 *  changed and selection events */
+	void EngineChanged( bool bNotify = true );
 	void Cancel();
 
 private:
@@ -252,12 +268,14 @@ private:
 	static int _HitPart( const Geometry& sGeo, const Point& cPos );
 	void _Update();
 	void _EnsureCaretVisible();
-	void _Relayout();
+	void _Relayout( bool bKeepBar = false );
 	void _SetScrollY( double vScroll );
+	void _SetScrollX( double vScroll );
 	void _RestartBlink();
 	void _StopBlink();
 	void _InvalidateCaret();
 	void _IconClicked( int nSide );
+	void _DrawLineNumbers( cairo_t* cr, const Geometry& sGeo, double vY, uint32 nState );
 	void _OpenContextMenu( const Point& cScreenPos );
 
 	class Private;
@@ -333,6 +351,13 @@ public:
 	void SetDecimals( int nDecimals );
 	void SetNumber( double vValue, bool bNotify = false );
 	double GetNumber() const;
+	double GetMinimum() const;
+	double GetMaximum() const;
+	double GetStepSize() const;
+	int GetDecimals() const;
+	/** Step the value by nSteps steps (negative: down), as the arrow
+	 *  buttons do. */
+	void Step( int nSteps );
 	HandlerId on_value_changed( ValueHandler fnHandler );
 
 	virtual void WheelMoved( const Point& cDelta );

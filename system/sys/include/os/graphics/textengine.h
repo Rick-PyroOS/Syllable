@@ -50,6 +50,8 @@ typedef struct _cairo cairo_t;
 namespace graphics
 {
 
+struct TextHighlightTheme;
+
 // A position: paragraph index and a byte offset into the paragraph's UTF-8
 struct TextPos
 {
@@ -103,6 +105,70 @@ struct TextDrawStyle
 	bool bDrawSelection;	// false: no selection drawn (unfocused, say)
 
 	TextDrawStyle() : sSelectionBackground( 0.2, 0.4, 0.9 ), sSelectionText( 1, 1, 1 ), bDrawSelection( true ) {}
+};
+
+// Character formatting for rich text (RichTextControl).  The engine keeps
+// one style id per byte of text; id 0 is plain text in the engine's font.
+// Styles are interned: equal styles share one id.
+struct TextStyle
+{
+	enum
+	{
+		BOLD = 0x01,
+		ITALIC = 0x02,
+		UNDERLINE = 0x04,
+		STRIKETHROUGH = 0x08,
+		MONOSPACE = 0x10,	// inline code
+		SUPERSCRIPT = 0x20,
+		SUBSCRIPT = 0x40
+	};
+	uint32_t nFlags;
+	double vScale;		// of the engine's font size; 1.0: the same
+	bool bForeground;
+	TextColour sForeground;
+	bool bBackground;
+	TextColour sBackground;	// a highlight behind the text
+	std::string cFamily;	// empty: the engine's font
+	std::string cLink;	// a URL; drawn underlined in the link colour
+
+	TextStyle() : nFlags( 0 ), vScale( 1.0 ), bForeground( false ), bBackground( false ) {}
+	bool Has( uint32_t nFlag ) const { return ( nFlags & nFlag ) != 0; }
+	bool operator==( const TextStyle& c ) const;
+	bool operator!=( const TextStyle& c ) const { return !( *this == c ); }
+};
+
+// Paragraph formatting for rich text
+struct ParagraphStyle
+{
+	enum List { LIST_NONE, LIST_BULLET, LIST_NUMBER };
+
+	int nAlignment;		// PANGO_ALIGN_*, or -1: the engine's
+	bool bJustify;
+	int nHeading;		// 0: body text, 1 to 6: a heading (larger and bold)
+	int nList;		// List
+	int nIndent;		// levels, each INDENT_STEP pixels
+	bool bQuote;		// a block quote: indented, with a bar on the left
+	// A line of a code block: monospace on a shaded block, highlighted as
+	// cLanguage (TextHighlighter::Find(); empty or unknown: not coloured).
+	// Consecutive code paragraphs are one block.
+	bool bCode;
+	std::string cLanguage;
+
+	ParagraphStyle() : nAlignment( -1 ), bJustify( false ), nHeading( 0 ), nList( LIST_NONE ), nIndent( 0 ), bQuote( false ), bCode( false ) {}
+	bool operator==( const ParagraphStyle& c ) const
+	{
+		return nAlignment == c.nAlignment && bJustify == c.bJustify && nHeading == c.nHeading && nList == c.nList &&
+		       nIndent == c.nIndent && bQuote == c.bQuote && bCode == c.bCode && cLanguage == c.cLanguage;
+	}
+	bool operator!=( const ParagraphStyle& c ) const { return !( *this == c ); }
+};
+
+// A run of one character style in a paragraph: [nStart, nEnd) in bytes
+struct TextStyleRun
+{
+	int nStart, nEnd;
+	int nStyle;
+	TextStyleRun( int s = 0, int e = 0, int n = 0 ) : nStart( s ), nEnd( e ), nStyle( n ) {}
 };
 
 // Counted from the engine's creation or the last ResetStats()
@@ -222,6 +288,14 @@ public:
 	void SetWidth( double vWidth );
 	double GetWidth() const;
 	void SetAlignment( int nPangoAlignment );	// PANGO_ALIGN_*
+	// Tab stops every nSpaces average characters (a monospace font's
+	// columns); 0: Pango's default
+	void SetTabWidth( int nSpaces );
+	int GetTabWidth() const;
+	// Ligatures ("->" as an arrow, "!=" as a sign) on or off; on by
+	// default.  Inline code and code blocks never have them.
+	void SetLigatures( bool bLigatures );
+	bool GetLigatures() const;
 	// A character drawn in place of every character (password fields); 0 = off
 	void SetMaskChar( uint32_t nUnicode );
 
@@ -262,6 +336,70 @@ public:
 	// The layout of a paragraph, laid out if needed.  Owned by the engine,
 	// valid until the next call that edits or relays out.
 	PangoLayout* GetLayout( int nIndex );
+
+	// --- Rich text ----------------------------------------------------------
+	//
+	// Plain-text users never call these and pay nothing for them: a
+	// paragraph keeps its per-byte style ids only once one is set.
+
+	static const int INDENT_STEP = 24;	// pixels per ParagraphStyle::nIndent level
+
+	// The id of a style (made if new); 0 is the default TextStyle()
+	int InternStyle( const TextStyle& cStyle );
+	const TextStyle& GetStyle( int nId ) const;
+	// The style of the character before cPos (after it at a paragraph's start)
+	int GetStyleAt( const TextPos& cPos ) const;
+	// The paragraph's runs, in order, covering all of it (one run if empty)
+	void GetStyleRuns( int nParagraph, std::vector<TextStyleRun>* pcRuns ) const;
+	// Changes every character in cRange with fnChange (one undo step).
+	// Returns false if the range was empty.
+	typedef TextStyle ( *StyleChange )( const TextStyle& cOld, const void* pData );
+	bool ChangeStyle( const TextRange& cRange, StyleChange fnChange, const void* pData );
+	// Sets one style on cRange (one undo step)
+	bool SetStyle( const TextRange& cRange, int nStyle );
+
+	// The style typed text gets; -1: the style at the caret.  Any caret
+	// move or edit resets it to -1.
+	void SetTypingStyle( int nStyle );
+	int GetTypingStyle() const;
+	// The style the next typed character gets
+	int GetInsertStyle() const;
+
+	const ParagraphStyle& GetParagraphStyle( int nParagraph ) const;
+	// Paragraphs nFirst to nLast (one undo step)
+	void SetParagraphStyle( int nFirst, int nLast, const ParagraphStyle& cStyle );
+	typedef ParagraphStyle ( *ParagraphStyleChange )( const ParagraphStyle& cOld, const void* pData );
+	void ChangeParagraphStyle( int nFirst, int nLast, ParagraphStyleChange fnChange, const void* pData );
+	// The x where a paragraph's text starts (indent, quote, list marker)
+	double GetParagraphIndent( int nParagraph ) const;
+	// The list marker ("•", "3.") of a paragraph, or empty
+	std::string GetListMarker( int nParagraph ) const;
+	// True once any style or paragraph style was set (since SetText())
+	bool IsRich() const;
+
+	// Inserts text with styles: one id per byte of cText ('\n' bytes are
+	// ignored) and one ParagraphStyle per '\n' for the paragraphs it starts.
+	// Replaces the selection, like InsertText(), as one undo step.
+	void InsertRich( const std::string& cText, const std::vector<int>& cStyles, const std::vector<ParagraphStyle>& cParaStyles );
+	// The styles of a range, in the form InsertRich() takes
+	void GetRich( const TextRange& cRange, std::string* pcText, std::vector<int>* pcStyles, std::vector<ParagraphStyle>* pcParaStyles ) const;
+
+	// --- Syntax highlighting (graphics/texthighlight.h) -----------------------
+	//
+	// Code blocks in rich text (ParagraphStyle::bCode) are highlighted by
+	// their language.  A code editor highlights the whole text instead:
+
+	// Highlights every paragraph as cLanguage; empty turns it off.  Returns
+	// false (and turns it off) for a language TextHighlighter doesn't know.
+	bool SetHighlightLanguage( const std::string& cLanguage );
+	std::string GetHighlightLanguage() const;
+	// The colours; NULL (the default): TextHighlightTheme::Light() or
+	// Dark(), whichever reads on the background the text colour implies.
+	// Not copied: keep it while the engine uses it.
+	void SetHighlightTheme( const TextHighlightTheme* psTheme );
+	// A paragraph's token kinds (TextTokenKind), one per byte; empty if
+	// the paragraph isn't highlighted
+	void GetTokens( int nParagraph, std::vector<uint8_t>* pcKinds );
 
 private:
 	TextEngine( const TextEngine& );

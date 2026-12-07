@@ -1,4 +1,7 @@
+#include <algorithm>
 #include <gui/statusbar.h>
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
 
 using namespace os;
 
@@ -50,10 +53,11 @@ public:
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
 StatusBar::StatusBar( const Rect& cFrame, const String& cName, uint32 nResizeMask, uint32 nFlags )
-:LayoutView( cFrame, cName, NULL, nResizeMask, nFlags )
+:LayoutView( cFrame, cName, NULL, nResizeMask, ( nFlags | WID_TRANSPARENT | WID_FULL_UPDATE_ON_RESIZE ) & ~WID_CLEAR_BACKGROUND )
 {
 	m = new Private;
 	m->m_pcRoot = new HLayoutNode( "pcRoot" );
+	m->m_pcRoot->SetBorders( Rect( 6, 3, 6, 3 ) );
 }
 
 StatusBar::~StatusBar()
@@ -84,8 +88,10 @@ LayoutNode* StatusBar::AddPanel( StatusPanel* pcPanel )
 {
 	SetRoot( NULL );
 	LayoutNode* pcLayoutNode = m->m_pcRoot->AddChild( pcPanel, 100.0f );
-	pcLayoutNode->SetBorders( Rect( 2, 2, 2, 2 ) );
+	pcLayoutNode->SetBorders( Rect( 6, 0, 6, 0 ) );
 	SetRoot( m->m_pcRoot );
+	Invalidate();
+	Flush();
 	return pcLayoutNode;
 }
 
@@ -116,6 +122,40 @@ void StatusBar::SetText( const String& cName, const String& cText )
 	} while( pcView );
 }
 
+void StatusBar::Paint( const Rect& cUpdateRect )
+{
+	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
+}
+
+void StatusBar::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
+{
+	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
+	const Rect cBounds = GetBounds();
+	pcLook->DrawStatusBar( cGraphics, this, cBounds, 0 );
+
+	// A divider between each panel and the next: find the rightmost panel,
+	// which has none
+	float vLastLeft = -1.0f;
+	View* pcView;
+	for( int i = 0; ( pcView = GetChildAt( i ) ) != NULL; ++i )
+		vLastLeft = std::max( vLastLeft, pcView->GetFrame().left );
+	for( int i = 0; ( pcView = GetChildAt( i ) ) != NULL; ++i )
+	{
+		const Rect cFrame = pcView->GetFrame();
+		if( cFrame.left >= vLastLeft )
+			continue;
+		// The divider sits in the middle of the gap after the panel
+		pcLook->DrawStatusBarPanel( cGraphics, this, Rect( cFrame.left, cBounds.top, cFrame.right + 6.0f, cBounds.bottom ), 0 );
+	}
+}
+
+void StatusBar::FrameSized( const Point& cDelta )
+{
+	LayoutView::FrameSized( cDelta );
+	Invalidate();
+	Flush();
+}
+
 void StatusBar::__SB_reserved1__() {}
 void StatusBar::__SB_reserved2__() {}
 void StatusBar::__SB_reserved3__() {}
@@ -128,7 +168,10 @@ StatusPanel::StatusPanel( const String& cName, const String& cText, double vSize
 	m = new Private;
 	SetSize( vSize );
 	SetFlags( nFlags );
-	SetRenderBorder( true );
+	// Quiet text, cut short with an ellipsis; the bar draws the dividers
+	SetStyle( STYLE_SECONDARY );
+	SetEllipsize( graphics::TEXTLAYOUT_ELLIPSIZE_END );
+	SetAccelShown( false );
 }
 
 StatusPanel::~StatusPanel()

@@ -1,5 +1,6 @@
 #include <string.h>
 #include <gui/checkrow.h>
+#include "listcheck.h"
 #include <gui/font.h>
 #include <gui/guidefines.h>
 #include <util/message.h>
@@ -129,91 +130,27 @@ CheckRow::CheckRow(os::Messenger* target) : os::ListViewStringRow()
 }
 
 
+/** Draw the row with the control look: the selection, a check box in the
+ *  first column and the text */
 void CheckRow::Paint( const Rect & cFrame, View * pcView, uint nColumn, bool bSelected, bool bHighlighted, bool bHasFocus )
 {
-	os::Rect cRect = cFrame;
-	
-	pcView->SetFgColor( get_default_color( COL_TEXT_BACKGROUND ) );
-	pcView->FillRect( cFrame );
-
-		
-	if( bSelected || bHighlighted )
+	Rect cHighlight = cFrame;
+	Rect cText = cFrame;
+	Rect cCheck;
+	if( nColumn == 0 )
 	{
-		Rect cSelectFrame = cFrame;
-		if( nColumn == 0 ) 
-		{
-			cSelectFrame.left += 2;
-			cSelectFrame.top += 2;
-			cSelectFrame.bottom -= 2;
-		}
-		if( bSelected )
-			pcView->SetFgColor( get_default_color( COL_ICON_SELECTED ) );
-		else
-			pcView->SetFgColor( get_default_color( COL_SELECTION ) );
-			
-		pcView->FillRect( cSelectFrame );
-	
-		/* Round edges */
-		if( nColumn == 0 )
-		{
-			pcView->DrawLine( os::Point( cSelectFrame.left + 2, cSelectFrame.top - 2 ), 
-								os::Point( cSelectFrame.right, cSelectFrame.top - 2 ) );
-			pcView->DrawLine( os::Point( cSelectFrame.left, cSelectFrame.top - 1 ), 
-								os::Point( cSelectFrame.right, cSelectFrame.top - 1 ) );
-		
-			pcView->DrawLine( os::Point( cSelectFrame.left - 2, cSelectFrame.top + 2 ), 
-								os::Point( cSelectFrame.left - 2, cSelectFrame.bottom - 2 ) );
-			pcView->DrawLine( os::Point( cSelectFrame.left - 1, cSelectFrame.top ), 
-								os::Point( cSelectFrame.left - 1, cSelectFrame.bottom ) );
-							
-			pcView->DrawLine( os::Point( cSelectFrame.left + 2, cSelectFrame.bottom + 2 ), 
-								os::Point( cSelectFrame.right, cSelectFrame.bottom + 2 ) );
-			pcView->DrawLine( os::Point( cSelectFrame.left, cSelectFrame.bottom + 1 ), 
-								os::Point( cSelectFrame.right, cSelectFrame.bottom + 1 ) );
-		} 
-	}
-
-	if (nColumn == 0)
-	{
-		pcView->SetFgColor( get_default_color( COL_TEXT ) );
-		pcView->SetBgColor( get_default_color( COL_TEXT ) );
-		os::Rect cButFrame = os::Rect(cRect.left,cRect.top,cRect.left+12,cRect.top+12);
-		pcView->DrawLine( Point( cButFrame.left, cButFrame.top ), Point( cButFrame.right, cButFrame.top ) );
-		pcView->DrawLine( Point( cButFrame.right, cButFrame.bottom ) );
-		pcView->DrawLine( Point( cButFrame.left, cButFrame.bottom ) );
-		pcView->DrawLine( Point( cButFrame.left, cButFrame.top ) );
-		cButFrame.Resize( 1, 1, -1, -1 );
-		
-		if( m_bIsChecked )
-		{
-			pcView->DrawBitmap( s_pcCheckBitmap, s_pcCheckBitmap->GetBounds(), os::Rect(cButFrame.left+1,cButFrame.top+1,cButFrame.left+10,cButFrame.top+10) );
-		}		
-	}
-
-	if( bHighlighted )
-	{
-		pcView->SetFgColor( get_default_color( COL_SELECTION_TEXT ) );
-		pcView->SetBgColor( get_default_color( COL_SELECTION ) );
-	}
-	else if( bSelected )
-	{
-		pcView->SetFgColor( get_default_color( COL_TEXT ) );
-		pcView->SetBgColor( get_default_color( COL_ICON_SELECTED ) );
+		cCheck = listcheck::check_rect( cFrame, cFrame.left + 4.0f );
+		cText.left = cCheck.right + 7.0f;
 	}
 	else
-	{
-		pcView->SetBgColor( get_default_color( COL_TEXT_BACKGROUND ) );
-		pcView->SetFgColor( get_default_color( COL_TEXT ) );
-	}
-	if (nColumn == 0)
-		cRect.Resize(15,0,0,0);
-		
-	pcView->DrawText(cRect,GetString(nColumn));
+		cText.left += 4.0f;
+	listcheck::paint( pcView, cFrame, cHighlight, cCheck, m_bIsChecked, bSelected, bHighlighted, bHasFocus,
+					  GetString( nColumn ), cText, nColumn == 0 );
 }
 
 bool CheckRow::HitTest( View * pcView, const Rect & cFrame, int nColumn, Point cPos )
 {
-	if (os::Rect(0,0,12,12).DoIntersect(cPos))
+	if (os::Rect(0,0,4+listcheck::SIZE+2,cFrame.Height()).DoIntersect(cPos))
 	{
 		Toggle(pcView);
 		return false;

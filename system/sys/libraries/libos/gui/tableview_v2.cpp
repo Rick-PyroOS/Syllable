@@ -56,7 +56,7 @@ using namespace std;
  *****************************************************************************/
 TableViewV2 :: TableViewV2( const Rect& cFrame, const String& cName,
                       	int nNumCols, int nNumRows, bool bHomogeneous, uint32 nResizeMask )
-    : View( cFrame, cName, nResizeMask, os::WID_WILL_DRAW )
+    : View( cFrame, cName, nResizeMask, os::WID_TRANSPARENT | os::WID_FULL_UPDATE_ON_RESIZE )	// Only lays out its cells: the parent shows through
 {  
 	if( nNumRows == 0 )
 		nNumRows = 1;

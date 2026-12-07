@@ -20,7 +20,7 @@ class RadioMenuItem : public os::MenuItem
 {
 public:
 	RadioMenuItem(const os::String& cLabel,os::Message* msg);
-	virtual void  Draw();
+	virtual void  DrawItem( graphics::Graphics& cGraphics );
 	virtual Point GetContentSize() const;
 	void SetHighlighted( bool bHighlighted );	
 public:
