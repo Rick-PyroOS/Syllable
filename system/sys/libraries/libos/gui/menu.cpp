@@ -2100,7 +2100,13 @@ void Menu::KeyDown( const char *pzString, const char *pzRawString, uint32 nQuali
 				break;
 			}
 		case 27:		// ESC
-			_Close( false, false );
+		{
+			// A menu opened from a menu bar ends the whole session: the bar
+			// drops its highlight and stops tracking, as when an item is
+			// chosen.  A submenu just closes, back to its parent menu.
+			Menu *pcSuper = GetSuperMenu();
+			_Close( false, pcSuper != NULL && pcSuper->m->m_eLayout == ITEMS_IN_ROW );
+		}
 			Flush();
 			break;
 		default:

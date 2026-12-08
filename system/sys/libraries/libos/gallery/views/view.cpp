@@ -15,23 +15,24 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 	m_nAlignment = os::ALIGN_LEFT;
 	m_nState = os::NORMAL;
 
-	buttonView = new ButtonLayoutView(cFrame);
-	barsView = new BarsLayoutView(cFrame);
-	controlsLayoutView = new ControlsLayoutView(cFrame);
-	datesLayoutView = new DatesLayoutView(cFrame);
-	labelView = new LabelsLayoutView(cFrame);
-	listsAndTreesViewLayoutView = new ListsAndTreesLayoutView(cFrame);
-	menuView = new MenusLayoutView(cFrame);
-	textviewView = new TextViewsLayoutView(cFrame);
-	fieldsView = new FieldsLayoutView(cFrame);
-	itemListView = new ItemListLayoutView(cFrame);
-	tableView = new TableLayoutView(cFrame);
-	gridView = new GridLayoutView(cFrame);
-	treeView = new TreeLayoutView(cFrame);
-	folderView = new FolderLayoutView(cFrame);
-	richTextView = new RichTextLayoutView(cFrame);
-	codeView = new CodeLayoutView(cFrame);
-	viewsView = new ViewsLayoutView(cFrame);
+	// Pages are made the first time their tab is shown (lazy tabs)
+	buttonView = NULL;
+	barsView = NULL;
+	controlsLayoutView = NULL;
+	datesLayoutView = NULL;
+	labelView = NULL;
+	listsAndTreesViewLayoutView = NULL;
+	menuView = NULL;
+	textviewView = NULL;
+	fieldsView = NULL;
+	itemListView = NULL;
+	tableView = NULL;
+	gridView = NULL;
+	treeView = NULL;
+	folderView = NULL;
+	richTextView = NULL;
+	codeView = NULL;
+	viewsView = NULL;
 
 	_SetupMenus();
 	_SetupToolBars();
@@ -39,23 +40,23 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 
 	m_pcTabView = new os::TabView(os::Rect(),"_main_view",os::CF_FOLLOW_ALL);
 	m_pcTabView->SetMessage(new os::Message(M_TAB_CHANGED));
-	m_pcTabView->AppendTab("Bars, Tabs and Alerts", (View*)barsView);
-	m_pcTabView->AppendTab("Buttons", (View*)buttonView);
-	m_pcTabView->AppendTab("Calendar and Time Selectors",(View*)datesLayoutView);
-	m_pcTabView->AppendTab("Code", (View*)codeView);
-	m_pcTabView->AppendTab("Controls", (View*)controlsLayoutView);
-	m_pcTabView->AppendTab("Dropdown and Popup Menus", (View*)menuView);
-	m_pcTabView->AppendTab("Folder", (View*)folderView);
-	m_pcTabView->AppendTab("Grid", (View*)gridView);
-	m_pcTabView->AppendTab("Item List", (View*)itemListView);
-	m_pcTabView->AppendTab("Labels", (View*)labelView);
-	m_pcTabView->AppendTab("Lists & Trees", (View*)listsAndTreesViewLayoutView);
-	m_pcTabView->AppendTab("Rich Text", (View*)richTextView);
-	m_pcTabView->AppendTab("Table", (View*)tableView);
-	m_pcTabView->AppendTab("TextView", (View*)textviewView);
-	m_pcTabView->AppendTab("Tree", (View*)treeView);
-	m_pcTabView->AppendTab("Text Fields", (View*)fieldsView);
-	m_pcTabView->AppendTab("Views", (View*)viewsView);
+	m_pcTabView->AppendLazyTab("Bars, Tabs and Alerts", [this, cFrame]() { return (os::View*)(barsView = new BarsLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Buttons", [this, cFrame]() { return (os::View*)(buttonView = new ButtonLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Calendar and Time Selectors", [this, cFrame]() { return (os::View*)(datesLayoutView = new DatesLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Code", [this, cFrame]() { return (os::View*)(codeView = new CodeLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Controls", [this, cFrame]() { return (os::View*)(controlsLayoutView = new ControlsLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Dropdown and Popup Menus", [this, cFrame]() { return (os::View*)(menuView = new MenusLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Folder", [this, cFrame]() { return (os::View*)(folderView = new FolderLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Grid", [this, cFrame]() { return (os::View*)(gridView = new GridLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Item List", [this, cFrame]() { return (os::View*)(itemListView = new ItemListLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Labels", [this, cFrame]() { return (os::View*)(labelView = new LabelsLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Lists & Trees", [this, cFrame]() { return (os::View*)(listsAndTreesViewLayoutView = new ListsAndTreesLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Rich Text", [this, cFrame]() { return (os::View*)(richTextView = new RichTextLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Table", [this, cFrame]() { return (os::View*)(tableView = new TableLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("TextView", [this, cFrame]() { return (os::View*)(textviewView = new TextViewsLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Tree", [this, cFrame]() { return (os::View*)(treeView = new TreeLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Text Fields", [this, cFrame]() { return (os::View*)(fieldsView = new FieldsLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Views", [this, cFrame]() { return (os::View*)(viewsView = new ViewsLayoutView(cFrame)); });
 
 	m_pcRootNode->AddChild(m_pcTabView,1);
 
@@ -89,6 +90,9 @@ void WidgetGalleryView::_SetupMenus(){
 	disabledSubMenu->SetEnable(false);
 	disabledMenu->AddItem(disabledSubMenu);
 	disabledMenu->GetItemAt(0)->SetEnable(false);
+	// A disabled item with an icon, to show the greyed icon
+	disabledMenu->AddItem("Disabled with icon", new os::Message(), "", GetImageFromResource("align_left.png", os::Point(16,16)));
+	disabledMenu->GetItemAt(disabledMenu->GetItemCount() - 1)->SetEnable(false);
 
 	os::Menu* iconMenu = new os::Menu(os::Rect(), "Icon", os::ITEMS_IN_COLUMN, os::CF_FOLLOW_LEFT | os::CF_FOLLOW_RIGHT | os::CF_FOLLOW_TOP );
 	App* app = (App*) os::Application::GetInstance();
@@ -187,8 +191,9 @@ void WidgetGalleryView::HandleMessage(os::Message *pcMessage) {
 			break;
 		}
 		case M_TAB_CHANGED: {
-			BaseView *view = (BaseView *) m_pcTabView->GetTabView(m_pcTabView->GetSelection());
-			view->reset((os::alignment)m_nAlignment,(os::state)m_nState);
+			BaseView *view = GetActiveTab();
+			if (view != NULL)
+				view->reset((os::alignment)m_nAlignment,(os::state)m_nState);
 			break;
 		}
 
@@ -204,6 +209,8 @@ void WidgetGalleryView::HandleMessage(os::Message *pcMessage) {
 				menu->SetIcon(image);
 				for (int i = 0; i < m_pcTabView->GetTabCount(); i++) {
 					BaseView *view = GetTab(i);
+					if (view == NULL)
+						continue;	// Not made yet: gets the state when shown
 					view->alignmentChanged((os::alignment)(selection));
 				}
 			}
@@ -219,6 +226,8 @@ void WidgetGalleryView::HandleMessage(os::Message *pcMessage) {
 
 				for (int i = 0; i < m_pcTabView->GetTabCount(); i++) {
 					BaseView *view = GetTab(i);
+					if (view == NULL)
+						continue;	// Not made yet: gets the state when shown
 					view->stateChanged((os::state)(selection));
 				}
 			}
@@ -229,6 +238,8 @@ void WidgetGalleryView::HandleMessage(os::Message *pcMessage) {
 			if (pcMessage->FindInt32("selection", &selection) == 0) {
 				for (int i = 0; i < m_pcTabView->GetTabCount(); i++) {
 					BaseView *view = GetTab(i);
+					if (view == NULL)
+						continue;
 					struct Style s = {};
 					view->styleChanged(s);
 				}

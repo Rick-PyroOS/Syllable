@@ -37,11 +37,118 @@ static const float PAGE_PADDING = 6.0f;
 // A header's padding beside its contents, and its narrowest
 static const float HEADER_PADDING = 14.0f;
 static const float HEADER_MIN_WIDTH = 56.0f;
+// The strip's arrow buttons, shown when the tabs don't fit, and the space
+// between them and the tabs
+static const float ARROW_WIDTH = 22.0f;
+static const float ARROW_GAP = 2.0f;
+
 // How far one wheel step scrolls the strip
 static const float WHEEL_STEP = 40.0f;
 
 // Handler ids for on_selection_changed(), above View's own
 static const HandlerId FIRST_TABVIEW_HANDLER = 0x50000000;
+
+//----------------------------------------------------------------------------
+// TabScrollButton: an arrow at one end of the strip
+//----------------------------------------------------------------------------
+
+namespace
+{
+
+class TabScrollButton : public View
+{
+public:
+	TabScrollButton( const String& cName, graphics::ControlLook::ArrowDirection eDirection, std::function<void()> fnClicked )
+		: View( Rect( 0, 0, 1, 1 ), cName, CF_FOLLOW_NONE, WID_WILL_DRAW | WID_TRANSPARENT )
+	{
+		m_eDirection = eDirection;
+		m_fnClicked = fnClicked;
+		m_bHover = false;
+		m_bPressed = false;
+		m_bEnabled = true;
+	}
+
+	void SetEnabled( bool bEnabled )
+	{
+		if( bEnabled == m_bEnabled )
+			return;
+		m_bEnabled = bEnabled;
+		if( !bEnabled )
+			m_bPressed = false;
+		Invalidate();
+	}
+
+	bool IsEnabled() const
+	{
+		return m_bEnabled;
+	}
+
+	void MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData )
+	{
+		const bool bHover = nCode != MOUSE_EXITED && GetBounds().DoIntersect( cNewPos );
+		if( bHover != m_bHover )
+		{
+			m_bHover = bHover;
+			Invalidate();
+			Flush();
+		}
+	}
+
+	void MouseDown( const Point& cPosition, uint32 nButtons )
+	{
+		if( nButtons != 1 || !m_bEnabled )
+			return;
+		m_bPressed = true;
+		Invalidate();
+		Flush();
+	}
+
+	void MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData )
+	{
+		if( !m_bPressed )
+			return;
+		m_bPressed = false;
+		Invalidate();
+		if( m_bEnabled && GetBounds().DoIntersect( cPosition ) && m_fnClicked )
+			m_fnClicked();
+		Flush();
+	}
+
+	void Paint( const Rect& cUpdateRect )
+	{
+	}
+
+	void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
+	{
+		graphics::ControlLook* pcLook = graphics::ControlLook::Get();
+		uint32 nState = graphics::ControlLook::STATE_FLAT;
+		if( !m_bEnabled )
+			nState |= graphics::ControlLook::STATE_DISABLED;
+		else
+		{
+			if( m_bHover )
+				nState |= graphics::ControlLook::STATE_HOVER;
+			if( m_bPressed )
+				nState |= graphics::ControlLook::STATE_ACTIVE;
+		}
+		const Rect cBounds = GetBounds();
+		pcLook->DrawButton( cGraphics, this, cBounds, nState );
+		const float vSize = 9.0f;
+		const float vCx = cBounds.left + ( cBounds.Width() + 1.0f ) / 2.0f;
+		const float vCy = cBounds.top + ( cBounds.Height() + 1.0f ) / 2.0f;
+		pcLook->DrawArrow( cGraphics, this, Rect( vCx - vSize / 2.0f, vCy - vSize / 2.0f, vCx + vSize / 2.0f, vCy + vSize / 2.0f ),
+						   m_eDirection, nState & graphics::ControlLook::STATE_DISABLED );
+	}
+
+private:
+	graphics::ControlLook::ArrowDirection m_eDirection;
+	std::function<void()> m_fnClicked;
+	bool m_bHover;
+	bool m_bPressed;
+	bool m_bEnabled;
+};
+
+}
 
 //----------------------------------------------------------------------------
 // TabView::Private
@@ -58,6 +165,8 @@ public:
 		m_bDragged = false;
 		m_pcClip = NULL;
 		m_pcStrip = NULL;
+		m_apcArrows[0] = m_apcArrows[1] = NULL;
+		m_bArrowsShown = false;
 		m_nNextId = FIRST_TABVIEW_HANDLER;
 	}
 
@@ -123,18 +232,64 @@ public:
 		m_pcStrip->SetRoot( pcRoot );
 	}
 
-	// Place the strip, scrolled by m_vScrollOffset, and the current view
+	// The left edge of each header in the strip, and the strip's width at the end
+	std::vector<float> HeaderEdges() const
+	{
+		std::vector<float> cEdges;
+		float vLeft = 0.0f;
+		for( uint i = 0; i < m_cTabList.size(); ++i )
+		{
+			cEdges.push_back( vLeft );
+			vLeft += m_cTabList[i]->GetSize().x;
+		}
+		cEdges.push_back( vLeft );
+		return cEdges;
+	}
+
+	bool NeedsArrows( TabView* pcView ) const
+	{
+		Rect cVisible = BarFrame( pcView );
+		cVisible.Resize( STRIP_PADDING, STRIP_PADDING, -STRIP_PADDING, -STRIP_PADDING );
+		return TotalWidth() > cVisible.Width() + 1.0f;
+	}
+
+	// Place the strip, scrolled by m_vScrollOffset, its arrows (when the
+	// tabs don't fit), and the current view
 	void Layout( TabView* pcView )
 	{
 		const Rect cBar = BarFrame( pcView );
 		Rect cVisible = cBar;
 		cVisible.Resize( STRIP_PADDING, STRIP_PADDING, -STRIP_PADDING, -STRIP_PADDING );
-		const float vVisible = cVisible.Width() + 1.0f;
 		const float vTotal = TotalWidth();
+		const bool bArrows = NeedsArrows( pcView );
+		if( bArrows )
+		{
+			m_apcArrows[0]->SetFrame( Rect( cVisible.left, cVisible.top, cVisible.left + ARROW_WIDTH - 1.0f, cVisible.bottom ) );
+			m_apcArrows[1]->SetFrame( Rect( cVisible.right - ARROW_WIDTH + 1.0f, cVisible.top, cVisible.right, cVisible.bottom ) );
+			cVisible.left += ARROW_WIDTH + ARROW_GAP;
+			cVisible.right -= ARROW_WIDTH + ARROW_GAP;
+		}
+		if( bArrows != m_bArrowsShown )
+		{
+			m_bArrowsShown = bArrows;
+			m_apcArrows[0]->Show( bArrows );
+			m_apcArrows[1]->Show( bArrows );
+		}
+		const float vVisible = std::max( 1.0f, cVisible.Width() + 1.0f );
 
 		m_vScrollOffset = std::min( 0.0f, std::max( m_vScrollOffset, vVisible - vTotal ) );
 		m_pcClip->SetFrame( cVisible );
-		m_pcStrip->SetFrame( Rect( m_vScrollOffset, 0.0f, m_vScrollOffset + std::max( vVisible, vTotal ) - 1.0f, cVisible.Height() ) );
+		const Rect cStrip( m_vScrollOffset, 0.0f, m_vScrollOffset + std::max( vVisible, vTotal ) - 1.0f, cVisible.Height() );
+		if( cStrip != m_pcStrip->GetFrame() )
+		{
+			m_pcStrip->SetFrame( cStrip );
+			// The headers are transparent: moving them leaves the old text
+			// behind unless the strip and its headers are drawn again
+			m_pcClip->Invalidate( true );
+			m_pcStrip->Invalidate( true );
+		}
+		static_cast<TabScrollButton*>( m_apcArrows[0] )->SetEnabled( m_vScrollOffset < 0.0f );
+		static_cast<TabScrollButton*>( m_apcArrows[1] )->SetEnabled( m_vScrollOffset > vVisible - vTotal + 0.5f );
 
 		if( m_nSelectedTab < m_cTabList.size() )
 		{
@@ -164,6 +319,10 @@ public:
 		Layout( pcView );
 	}
 
+	// Make tab nIndex's view if the tab is lazy.  The view is added hidden
+	// unless bShow is set and the tab is the current one.
+	View* Load( TabView* pcOwner, uint nIndex, bool bShow );
+
 	void RedrawHeaders()
 	{
 		for( uint i = 0; i < m_cTabList.size(); ++i )
@@ -187,8 +346,11 @@ public:
 	std::vector<TabViewTab*> m_cTabList;
 	View* m_pcClip;			// The strip's visible part
 	LayoutView* m_pcStrip;	// The headers, in a row
+	View* m_apcArrows[2];	// Scroll the strip left and right
+	bool m_bArrowsShown;
 	HandlerId m_nNextId;
 	CallbackList<int> m_cSelectionHandlers;
+	CallbackList<int, View*> m_cLoadedHandlers;
 };
 
 //----------------------------------------------------------------------------
@@ -368,11 +530,34 @@ void TabHeader::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 
 class TabViewTab::Private {
 public:
+	std::function<View*()> m_fnFactory;
 	View* m_pcView;
 	TabView* m_pcTabView;
 	String m_cTitle;
 	TabHeader* m_pcHeader;
 };
+
+View* TabView::Private::Load( TabView* pcOwner, uint nIndex, bool bShow )
+{
+	if( nIndex >= m_cTabList.size() )
+		return NULL;
+	TabViewTab* pcTab = m_cTabList[nIndex];
+	if( !pcTab->HasViewFactory() )
+		return pcTab->GetView();
+	std::function<View*()> fnFactory = pcTab->m->m_fnFactory;
+	pcTab->m->m_fnFactory = nullptr;
+	View* pcView = fnFactory();
+	pcTab->SetView( pcView );
+	if( pcView != NULL && pcView->GetParent() != pcOwner )
+	{
+		pcOwner->AddChild( pcView );
+		pcView->SetFrame( ClientFrame( pcOwner ) );
+		if( !bShow || nIndex != m_nSelectedTab )
+			pcView->Show( false );
+	}
+	m_cLoadedHandlers( nIndex, pcView );
+	return pcView;
+}
 
 TabViewTab::TabViewTab( const String& cTitle, View* pcView )
 {
@@ -399,6 +584,16 @@ void TabViewTab::SetView( View* pcView )
 View* TabViewTab::GetView() const
 {
 	return m->m_pcView;
+}
+
+void TabViewTab::SetViewFactory( std::function<View*()> fnFactory )
+{
+	m->m_fnFactory = fnFactory;
+}
+
+bool TabViewTab::HasViewFactory() const
+{
+	return bool( m->m_fnFactory );
 }
 
 void TabViewTab::SetOwner( TabView* pcView )
@@ -456,6 +651,13 @@ TabView::TabView( const Rect & cFrame, const String& cName, uint32 nResizeMask, 
 	AddChild( m->m_pcClip );
 	m->m_pcStrip = new LayoutView( Rect( 0, 0, 1, 1 ), "tab_strip", NULL, CF_FOLLOW_NONE, WID_TRANSPARENT );
 	m->m_pcClip->AddChild( m->m_pcStrip );
+	m->m_apcArrows[0] = new TabScrollButton( "tab_scroll_left", graphics::ControlLook::ARROW_LEFT, [this]() { ScrollTabs( -1 ); } );
+	m->m_apcArrows[1] = new TabScrollButton( "tab_scroll_right", graphics::ControlLook::ARROW_RIGHT, [this]() { ScrollTabs( 1 ); } );
+	for( int i = 0; i < 2; ++i )
+	{
+		AddChild( m->m_apcArrows[i] );
+		m->m_apcArrows[i]->Show( false );
+	}
 	m->Rebuild();
 	m->Layout( this );
 }
@@ -489,6 +691,7 @@ void TabView::AllAttached()
 {
 	SetTarget( GetWindow() );
 	View::AllAttached();
+	m->Load( this, m->m_nSelectedTab, true );
 	m->Layout( this );
 	m->ShowSelected( this );
 }
@@ -565,6 +768,10 @@ int TabView::InsertTab( uint nIndex, TabViewTab* pcTab, View * pcView )
 			pcView->Show( false );
 		}
 	}
+	// A lazy tab that is current is made now if the tab view is in a
+	// window, else when it's attached (AllAttached())
+	if( nIndex == m->m_nSelectedTab && GetWindow() != NULL )
+		m->Load( this, nIndex, true );
 	m->Rebuild();
 	m->Layout( this );
 	m->RedrawHeaders();
@@ -629,6 +836,7 @@ View *TabView::DeleteTab( uint nIndex )
 	}
 	if( m->m_cTabList.size() > 0 )
 	{
+		m->Load( this, m->m_nSelectedTab, false );
 		View *pcNewView = m->m_cTabList[m->m_nSelectedTab]->GetView();
 		if( pcPrevSelection != pcNewView )
 		{
@@ -743,6 +951,7 @@ void TabView::SetSelection( uint nIndex, bool bNotify )
 	{
 		m->m_cTabList[m->m_nSelectedTab]->GetView()->Show( false );
 	}
+	m->Load( this, nIndex, false );	// Added hidden: shown just below
 	m->m_nSelectedTab = nIndex;
 	View *pcView = m->m_cTabList[m->m_nSelectedTab]->GetView();
 	if( pcView != NULL )
@@ -768,6 +977,76 @@ void TabView::SetSelection( uint nIndex, bool bNotify )
 	}
 }
 
+int TabView::AppendLazyTab( const String& cTitle, ViewFactory fnFactory )
+{
+	return InsertLazyTab( m->m_cTabList.size(), cTitle, fnFactory );
+}
+
+int TabView::InsertLazyTab( uint nIndex, const String& cTitle, ViewFactory fnFactory )
+{
+	TabViewTab* pcTab = new TabViewTab( cTitle );
+	pcTab->SetViewFactory( fnFactory );
+	return InsertTab( nIndex, pcTab, NULL );
+}
+
+bool TabView::IsTabLoaded( uint nIndex ) const
+{
+	return nIndex < m->m_cTabList.size() && !m->m_cTabList[nIndex]->HasViewFactory();
+}
+
+View* TabView::LoadTab( uint nIndex )
+{
+	View* pcView = m->Load( this, nIndex, true );
+	Flush();
+	return pcView;
+}
+
+HandlerId TabView::on_tab_loaded( TabLoadedHandler fnHandler )
+{
+	return m->m_cLoadedHandlers.Add( fnHandler, fnHandler ? m->NextId() : 0 );
+}
+
+void TabView::ScrollTabs( int nDirection )
+{
+	if( nDirection == 0 || m->m_cTabList.empty() )
+		return;
+	const std::vector<float> cEdges = m->HeaderEdges();
+	const float vVisible = m->m_pcClip->GetBounds().Width() + 1.0f;
+	const float vOffset = m->m_vScrollOffset;
+	if( nDirection < 0 )
+	{
+		// Show whole the last tab cut by (or past) the left edge
+		for( int i = int( m->m_cTabList.size() ) - 1; i >= 0; --i )
+		{
+			if( cEdges[i] + vOffset < -0.5f )
+			{
+				m->m_vScrollOffset = -cEdges[i];
+				break;
+			}
+		}
+	}
+	else
+	{
+		// Show whole the first tab cut by (or past) the right edge
+		for( uint i = 0; i < m->m_cTabList.size(); ++i )
+		{
+			if( cEdges[i + 1] + vOffset > vVisible + 0.5f )
+			{
+				m->m_vScrollOffset = vVisible - cEdges[i + 1];
+				break;
+			}
+		}
+	}
+	m->Layout( this );
+	if( m->m_vScrollOffset != vOffset )
+		Flush();
+}
+
+bool TabView::IsTabStripScrollable() const
+{
+	return m->NeedsArrows( const_cast<TabView*>( this ) );
+}
+
 LayoutView* TabView::GetTabStrip() const
 {
 	return m->m_pcStrip;
@@ -789,6 +1068,8 @@ HandlerId TabView::on_selection_changed( SelectionHandler fnHandler )
 bool TabView::remove_handler( HandlerId nId )
 {
 	if( m->m_cSelectionHandlers.Remove( nId ) )
+		return true;
+	if( m->m_cLoadedHandlers.Remove( nId ) )
 		return true;
 	return View::remove_handler( nId );
 }
@@ -893,6 +1174,10 @@ Point TabView::GetPreferredSize( bool bLargest ) const
 	Point cSize( 0.0f, 0.0f );
 	for( uint i = 0; i < m->m_cTabList.size(); ++i )
 	{
+		// A lazy tab's page isn't made yet, so how big it may grow isn't
+		// known: don't let the tab view be capped at the size of its strip
+		if( bLargest && m->m_cTabList[i]->HasViewFactory() )
+			return Point( COORD_MAX, COORD_MAX );
 		if( m->m_cTabList[i]->GetView() != NULL )
 		{
 			Point cTmp = m->m_cTabList[i]->GetView()->GetPreferredSize( bLargest );

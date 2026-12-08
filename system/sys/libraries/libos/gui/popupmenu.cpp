@@ -368,9 +368,15 @@ void PopupMenu::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 	float vRight = cBounds.right - POPUP_PAD;
 	if( m->IsArrow() )
 	{
-		pcLook->DrawArrow( cGraphics, this, Rect( vRight - POPUP_ARROW + 1.0f, cBounds.top, vRight, cBounds.bottom ),
+		// The arrow follows the label, so a button wider than its contents
+		// (one in a toolbar, or sized for a longer label) leaves the space
+		// after the arrow, not between the label and the arrow
+		float vArrowLeft = vRight - POPUP_ARROW + 1.0f;
+		if( GetLabel().size() > 0 )
+			vArrowLeft = std::min( vArrowLeft, ceil( x + graphics::MeasureText( GetLabel() ).x + POPUP_GAP ) );
+		pcLook->DrawArrow( cGraphics, this, Rect( vArrowLeft, cBounds.top, vArrowLeft + POPUP_ARROW - 1.0f, cBounds.bottom ),
 						   graphics::ControlLook::ARROW_DOWN, nState & graphics::ControlLook::STATE_DISABLED );
-		vRight -= POPUP_ARROW + POPUP_GAP;
+		vRight = vArrowLeft - POPUP_GAP;
 	}
 	pcLook->DrawLabel( cGraphics, this, Rect( x, cBounds.top, vRight, cBounds.bottom ), GetLabel(),
 					   nState & graphics::ControlLook::STATE_DISABLED, graphics::TEXTLAYOUT_ALIGN_LEFT, graphics::TEXTLAYOUT_ALIGN_MIDDLE );

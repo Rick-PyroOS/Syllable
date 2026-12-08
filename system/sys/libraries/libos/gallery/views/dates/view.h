@@ -8,6 +8,10 @@
 #include <gui/calendarview.h>
 #include <gui/dateview.h>
 #include <gui/splitter.h>
+#include <gui/timefield.h>
+#include <gui/frameview.h>
+
+#include <vector>
 
 class DatesLayoutView : public BaseView{
 public:
@@ -16,6 +20,9 @@ private:
 	os::DateView* dateView;
 	os::CalendarView* calendarView;
 	os::Splitter* splitter;
+	std::vector<os::TimeField*> timeFields;	// Follow the page's state
+	os::StringView* timeLabel;
+	os::TimeField* addTime(os::VLayoutNode* pcParent, const char* pzLabel, os::TimeField* pcField);
 private:
 	void layout();
 	void alignmentChanged(os::alignment);

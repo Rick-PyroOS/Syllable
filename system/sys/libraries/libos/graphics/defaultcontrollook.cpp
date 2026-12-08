@@ -322,7 +322,7 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 	const bool bPressed = ( nState & ( STATE_ACTIVE | STATE_CHECKED ) ) != 0;
 	const bool bHover = ( nState & STATE_HOVER ) != 0 && !bDisabled;
 	const int nRadius = GetCornerRadius( pcView );
-
+	
 	// Stroke 1px lines on pixel centres, so they're crisp at 1x
 	os::Rect cBox = cRect;
 	cBox.Resize( 0.5f, 0.5f, -0.5f, -0.5f );
@@ -334,8 +334,10 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 	Colour cShadow( Colour::COL_SHADOW );
 
 	Shape cOuter;
-	cOuter.RoundRectangle( cBox, nRadius );
 
+	if (bDrawFrame){
+		cOuter.RoundRectangle( cBox, nRadius );
+	}
 	// Flat (toolbar and icon buttons): nothing until the mouse is over it,
 	// then a soft wash of the text colour; pressed or on, a deeper one
 	if( ( nState & STATE_FLAT ) && !( nState & ( STATE_ACCENT | STATE_DESTRUCTIVE ) ) )
@@ -429,6 +431,7 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 
 	// The border: the focus colour for the default button and on hover,
 	// faded when disabled
+
 	Colour cBorder;
 	if( bDisabled )
 		Blend( cBorder, cShadow, cBase, 0.5 );
@@ -2011,7 +2014,9 @@ void DefaultControlLook::DrawCalendarDay( Graphics& cGraphics, os::View* pcView,
 	const bool bHover = ( nState & STATE_HOVER ) != 0;
 	if( !bSelected && !bToday && !bHover )
 		return;
-	const float s = std::min( cRect.Width(), cRect.Height() ) + 1.0f - 4.0f;
+	// At most CALENDAR_DAY_MAX across, so a tall cell doesn't make a heavy circle
+	const float CALENDAR_DAY_MAX = 28.0f;
+	const float s = std::min( std::min( cRect.Width(), cRect.Height() ) + 1.0f - 4.0f, CALENDAR_DAY_MAX );
 	if( s < 4.0f )
 		return;
 	const float vCx = cRect.left + ( cRect.Width() + 1.0f ) / 2.0f;

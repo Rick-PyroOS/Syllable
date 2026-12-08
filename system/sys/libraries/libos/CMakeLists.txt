@@ -13,7 +13,7 @@ set(SOURCES
   gui/checkmenu.cpp gui/splitter.cpp gui/image.cpp gui/imageview.cpp gui/imagebutton.cpp
   gui/treeview.cpp gui/checknode.cpp gui/popupmenu.cpp gui/iconview.cpp gui/icondirview.cpp
   gui/statusbar.cpp gui/toolbar.cpp gui/separator.cpp gui/inputbox.cpp gui/tooltip.cpp
-  gui/calendarview.cpp gui/dateview.cpp gui/radiomenu.cpp gui/splash.cpp
+  gui/calendarview.cpp gui/dateview.cpp gui/timefield.cpp gui/radiomenu.cpp gui/splash.cpp
   gui/colorselector/colorselector.cpp gui/colorselector/colorview.cpp
   gui/colorselector/colorwheel.cpp gui/colorselector/gradientview.cpp
   gui/fontrequester/fontrequester.cpp gui/fontrequester/fontrequesterview.cpp

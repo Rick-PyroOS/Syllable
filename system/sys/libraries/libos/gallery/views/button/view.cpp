@@ -48,7 +48,7 @@ static const float g_vCellHeight = 26.0f;
 static const float g_vGap = 6.0f;
 
 ButtonStatesView::ButtonStatesView(const os::Rect& cFrame)
-	: os::View(cFrame, "button_states", os::CF_FOLLOW_LEFT | os::CF_FOLLOW_TOP, os::WID_WILL_DRAW | os::WID_FULL_UPDATE_ON_RESIZE) {
+	: os::View(cFrame, "button_states", os::CF_FOLLOW_LEFT | os::CF_FOLLOW_TOP, os::WID_WILL_DRAW | os::WID_TRANSPARENT | os::WID_FULL_UPDATE_ON_RESIZE) {
 }
 
 os::Point ButtonStatesView::GetPreferredSize(bool bLargest) const {
@@ -93,7 +93,7 @@ void ButtonStatesView::Paint(const os::Rect& cUpdateRect, graphics::Graphics& cG
 ///////////////////////////////////////////////////////////////////////////////
 
 GradientPanel::GradientPanel(const os::Rect& cFrame)
-	: os::View(cFrame, "gradient_panel", os::CF_FOLLOW_LEFT | os::CF_FOLLOW_TOP, os::WID_WILL_DRAW | os::WID_FULL_UPDATE_ON_RESIZE) {
+	: os::View(cFrame, "gradient_panel", os::CF_FOLLOW_LEFT | os::CF_FOLLOW_TOP, os::WID_WILL_DRAW | os::WID_TRANSPARENT | os::WID_FULL_UPDATE_ON_RESIZE) {
 	AddChild(new os::Button(os::Rect(10, 6, 99, 31), "on_gradient_1", "Button", new os::Message()));
 	os::Button* pcToggle = new os::Button(os::Rect(110, 6, 199, 31), "on_gradient_2", "Toggle on", new os::Message());
 	pcToggle->SetInputMode(os::Button::InputModeToggle);

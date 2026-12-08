@@ -5,7 +5,7 @@
 #include <gui/layoutview.h>
 #include <gui/window.h>
 
-MainWindow::MainWindow() : os::Window( os::Rect( 0, 0, 640, 470 ), "main_wnd", "Widget Gallery" )
+MainWindow::MainWindow() : os::Window( os::Rect( 0, 0, 880, 640 ), "main_wnd", "Widget Gallery" )
 {
 	/* Set Icon */
 	os::Resources cCol( get_image_id() );

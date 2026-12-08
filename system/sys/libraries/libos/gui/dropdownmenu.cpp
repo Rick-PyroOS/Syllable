@@ -31,8 +31,13 @@
 #include <graphics/graphics.h>
 #include <graphics/textmetrics.h>
 
+#include <gui/bitmap.h>
+#include <util/looper.h>
+
 #include <math.h>
 #include <algorithm>
+#include <memory>
+#include <atheos/threads.h>
 
 using namespace os;
 
@@ -42,8 +47,16 @@ static const int MAX_VISIBLE_ROWS = 10;
 // Lists longer than this get a search field in the popup
 static const int SEARCH_THRESHOLD = 7;
 static const float POPUP_PAD = 4.0f;
+// The search delay with a search provider, by default (milliseconds)
+static const int PROVIDER_SEARCH_DELAY = 150;
+// Icons in the list, and in a read-only field
+static const float LIST_ICON_SIZE = 20.0f;
+static const float FIELD_ICON_SIZE = 16.0f;
 
 static const HandlerId FIRST_DROPDOWN_HANDLER = 0x50000000;
+
+// The dropdown whose list is open, if any: opening another closes it
+static DropdownMenu* g_pcOpenDropdown = NULL;
 
 namespace os
 {
@@ -63,6 +76,13 @@ public:
 	virtual void KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
 
 	void Filter( const String& cPattern );
+	// Filter after the search delay (now, with none)
+	void FilterSoon( const String& cPattern );
+	// Run a pending delayed filter now
+	void FlushFilter();
+	// Show the parent's items in m_cMap's order, or cMessage alone
+	void ShowRows( bool bSelectCurrent );
+	void ShowMessage( const String& cMessage );
 	void Choose( bool bFinal );
 	void Cancel();
 	ItemList* GetList() const { return m_pcList; }
@@ -72,8 +92,10 @@ public:
 	SearchField* m_pcSearch;
 	ItemList* m_pcList;
 	VectorItemModel m_cModel;
-	std::vector<int> m_cMap;		// a row of the list -> the item's index
+	std::vector<int> m_cMap;		// a row of the list -> the item's index (-1: a message row)
 	bool m_bClosing;
+	int32 m_nFilterTimer;			// a delayed Filter(), or -1
+	String m_cPendingPattern;
 };
 
 }
@@ -82,18 +104,37 @@ class DropdownMenu::Private
 {
 public:
 	Private() : m_pcMenuWindow( NULL ), m_pcPopup( NULL ), m_pcField( NULL ), m_pcSelectionMsg( NULL ), m_pcEditMsg( NULL ),
-		m_nSelection( -1 ), m_bMenuOpen( false ), m_bSendIntermediateMsg( false ), m_bIsEnabled( true ), m_bReadOnly( false ),
+		m_nSelection( -1 ), m_bMenuOpen( false ), m_bClosing( false ), m_bSendIntermediateMsg( false ), m_bIsEnabled( true ), m_bReadOnly( false ),
 		m_bHover( false ), m_bPressed( false ), m_nMinChars( 0 ), m_nMaxChars( 0 ), m_eSearch( SEARCH_AUTO ),
-		m_nNextId( FIRST_DROPDOWN_HANDLER ) {}
+		m_nNextId( FIRST_DROPDOWN_HANDLER ), m_nSearchDelay( -1 ), m_nQuery( 0 ), m_pcAlive( std::make_shared<int>( 0 ) ) {}
+
+	// Ask the provider about cQuery; its answer goes to ApplyResults()
+	void Search( DropdownMenu* pcOwner, const String& cQuery );
+	void ApplyResults( DropdownMenu* pcOwner, int nQuery, const std::vector<ItemData>& cResults );
+	int SearchDelay() const
+	{
+		if( m_nSearchDelay >= 0 )
+			return m_nSearchDelay;
+		return m_fnProvider ? PROVIDER_SEARCH_DELAY : 0;
+	}
+	bool HasIcons() const
+	{
+		for( size_t i = 0; i < m_cItems.size(); ++i )
+			if( m_cItems[i].pcIcon != NULL )
+				return true;
+		return false;
+	}
 
 	Window*			m_pcMenuWindow;
 	DropdownView*	m_pcPopup;
 	TextField*		m_pcField;		// the editable field; hidden when read-only
-	std::vector<String> m_cStringList;
+	std::vector<String> m_cStringList;	// the items' titles
+	std::vector<ItemData> m_cItems;		// everything else about them, in step
 	Message*		m_pcSelectionMsg;
 	Message*		m_pcEditMsg;
 	int				m_nSelection;
 	bool			m_bMenuOpen;
+	bool			m_bClosing;		// closed because another list opened; no focus back
 	bool			m_bSendIntermediateMsg;
 	bool			m_bIsEnabled;
 	bool			m_bReadOnly;
@@ -105,6 +146,10 @@ public:
 	SearchMode		m_eSearch;
 	HandlerId		m_nNextId;
 	CallbackList<int, bool> m_cSelectionHandlers;
+	int				m_nSearchDelay;	// -1: the default
+	SearchProvider	m_fnProvider;
+	int				m_nQuery;		// the latest query; older answers are dropped
+	std::shared_ptr<int> m_pcAlive;	// gone with the dropdown, for late answers
 };
 
 // ---------------------------------------------------------------------------
@@ -117,6 +162,7 @@ DropdownMenu::DropdownView::DropdownView( DropdownMenu* pcParent, const Rect& cF
 	m_pcParent = pcParent;
 	m_bClosing = false;
 	m_pcSearch = NULL;
+	m_nFilterTimer = -1;
 
 	Rect cBounds = GetBounds();
 	cBounds.Resize( POPUP_PAD, POPUP_PAD, -POPUP_PAD, -POPUP_PAD );
@@ -133,13 +179,24 @@ DropdownMenu::DropdownView::DropdownView( DropdownMenu* pcParent, const Rect& cF
 	m_pcList = new ItemList( cListFrame, "list", NULL, CF_FOLLOW_ALL );
 	AddChild( m_pcList );
 	m_pcList->SetModel( &m_cModel );
+	if( pcParent->m->HasIcons() )
+		m_pcList->SetIconSize( LIST_ICON_SIZE );
 
 	if( m_pcSearch != NULL )
 	{
 		m_pcSearch->SetKeyTarget( m_pcList );
-		m_pcSearch->on_changed( [this]( const String& cText ) { Filter( cText ); } );
+		m_pcSearch->on_changed( [this]( const String& cText ) { FilterSoon( cText ); } );
 		m_pcSearch->on_cancel( [this]() { Cancel(); } );
-		m_pcSearch->on_commit( [this]( const String& ) { Choose( true ); } );
+		// Escape closes the list at once (the field alone would clear its text first)
+		m_pcSearch->on_key_down( [this]( const KeyEvent& sEvent )
+		{
+			if( sEvent.pzString[0] == VK_ESCAPE && sEvent.pzString[1] == '\0' )
+			{
+				sEvent.Accept();
+				Cancel();
+			}
+		} );
+		m_pcSearch->on_commit( [this]( const String& ) { FlushFilter(); Choose( true ); } );
 	}
 	// Moving through the list (keys, or dragging) is an intermediate
 	// selection; a click or Enter chooses
@@ -163,7 +220,39 @@ DropdownMenu::DropdownView::DropdownView( DropdownMenu* pcParent, const Rect& cF
 
 DropdownMenu::DropdownView::~DropdownView()
 {
+	if( m_nFilterTimer >= 0 && GetLooper() != NULL )
+		GetLooper()->RemoveTimer( m_nFilterTimer );
 	m_pcList->SetModel( NULL );
+}
+
+void DropdownMenu::DropdownView::FilterSoon( const String& cPattern )
+{
+	const int nDelay = m_pcParent->m->SearchDelay();
+	Looper* pcLooper = GetLooper();
+	if( m_nFilterTimer >= 0 && pcLooper != NULL )
+		pcLooper->RemoveTimer( m_nFilterTimer );
+	m_nFilterTimer = -1;
+	if( nDelay <= 0 || pcLooper == NULL )
+	{
+		Filter( cPattern );
+		return;
+	}
+	m_cPendingPattern = cPattern;
+	m_nFilterTimer = pcLooper->AddTimer( this, bigtime_t( nDelay ) * 1000LL, true, [this]()
+	{
+		m_nFilterTimer = -1;
+		Filter( m_cPendingPattern );
+	} );
+}
+
+void DropdownMenu::DropdownView::FlushFilter()
+{
+	if( m_nFilterTimer < 0 )
+		return;
+	if( GetLooper() != NULL )
+		GetLooper()->RemoveTimer( m_nFilterTimer );
+	m_nFilterTimer = -1;
+	Filter( m_cPendingPattern );
 }
 
 void DropdownMenu::DropdownView::Paint( const Rect& cUpdateRect )
@@ -177,8 +266,12 @@ void DropdownMenu::DropdownView::Paint( const Rect& cUpdateRect, graphics::Graph
 
 void DropdownMenu::DropdownView::Filter( const String& cPattern )
 {
-	const std::vector<String>& cItems = m_pcParent->m->m_cStringList;
-	std::vector<ItemData> cRows;
+	if( m_pcParent->m->m_fnProvider )
+	{
+		m_pcParent->m->Search( m_pcParent, cPattern );
+		return;
+	}
+	const std::vector<ItemData>& cItems = m_pcParent->m->m_cItems;
 	m_cMap.clear();
 	FuzzyString cFuzzy( cPattern );
 	if( cFuzzy.IsEmpty() )
@@ -188,31 +281,57 @@ void DropdownMenu::DropdownView::Filter( const String& cPattern )
 	}
 	else
 	{
-		// The best matches first
-		std::vector<FuzzyString::Result> cResults = cFuzzy.Search( cItems );
+		// The best matches first, without the section headers
+		std::vector<FuzzyString::Result> cResults = cFuzzy.Search( m_pcParent->m->m_cStringList );
 		for( size_t i = 0; i < cResults.size(); ++i )
-			m_cMap.push_back( cResults[i].nIndex );
+			if( cItems[cResults[i].nIndex].eKind == ItemData::ROW )
+				m_cMap.push_back( cResults[i].nIndex );
 	}
+	if( m_cMap.empty() )
+		ShowMessage( "No results" );
+	else
+		ShowRows( cFuzzy.IsEmpty() );
+}
+
+void DropdownMenu::DropdownView::ShowRows( bool bSelectCurrent )
+{
+	const std::vector<ItemData>& cItems = m_pcParent->m->m_cItems;
+	std::vector<ItemData> cRows;
 	for( size_t i = 0; i < m_cMap.size(); ++i )
-	{
-		ItemData sItem;
-		sItem.cTitle = cItems[m_cMap[i]];
-		cRows.push_back( sItem );
-	}
+		cRows.push_back( cItems[m_cMap[i]] );
 	m_cModel.Assign( cRows );
 
-	// Select the current item when it's there, else the best match
-	ItemIndex nRow = 0;
+	// Select the current item when it's there, else the first row that can be
+	ItemIndex nRow = -1;
 	for( size_t i = 0; i < m_cMap.size(); ++i )
-		if( m_cMap[i] == m_pcParent->m->m_nSelection && cFuzzy.IsEmpty() )
+	{
+		if( cItems[m_cMap[i]].eKind != ItemData::ROW || !cItems[m_cMap[i]].bEnabled )
+			continue;
+		if( nRow < 0 )
 			nRow = ItemIndex( i );
-	if( !m_cMap.empty() )
+		if( bSelectCurrent && m_cMap[i] == m_pcParent->m->m_nSelection )
+		{
+			nRow = ItemIndex( i );
+			break;
+		}
+	}
+	if( nRow >= 0 )
 	{
 		m_bClosing = true;		// no intermediate message for this
 		m_pcList->Select( nRow );
 		m_bClosing = false;
 		m_pcList->ScrollToItem( nRow );
 	}
+}
+
+void DropdownMenu::DropdownView::ShowMessage( const String& cMessage )
+{
+	m_cMap.assign( 1, -1 );
+	ItemData sRow;
+	sRow.cTitle = cMessage;
+	sRow.bEnabled = false;
+	std::vector<ItemData> cRows( 1, sRow );
+	m_cModel.Assign( cRows );
 }
 
 void DropdownMenu::DropdownView::Choose( bool bFinal )
@@ -222,10 +341,13 @@ void DropdownMenu::DropdownView::Choose( bool bFinal )
 	const ItemIndex nRow = m_pcList->GetSelected();
 	if( nRow < 0 || nRow >= ItemIndex( m_cMap.size() ) )
 	{
-		if( bFinal )
+		// Enter on "Searching..." waits; elsewhere, nothing to choose closes
+		if( bFinal && !( m_cMap.size() == 1 && m_cMap[0] < 0 ) )
 			Cancel();
 		return;
 	}
+	if( m_cMap[nRow] < 0 )
+		return;
 	if( bFinal )
 		m_bClosing = true;
 	m_pcParent->_Chosen( m_cMap[nRow], bFinal );
@@ -277,6 +399,8 @@ DropdownMenu::DropdownMenu( const Rect & cFrame, const String & cName, uint32 nR
 DropdownMenu::~DropdownMenu()
 {
 	_CloseMenu();
+	if( g_pcOpenDropdown == this )
+		g_pcOpenDropdown = NULL;
 	delete m->m_pcSelectionMsg;
 	delete m->m_pcEditMsg;
 	delete m;
@@ -301,7 +425,7 @@ void DropdownMenu::_EditChanged( bool bFinal )
 
 void DropdownMenu::_Chosen( int nItem, bool bFinal )
 {
-	if( nItem < 0 || nItem >= int( m->m_cStringList.size() ) )
+	if( nItem < 0 || nItem >= int( m->m_cStringList.size() ) || m->m_cItems[nItem].eKind != ItemData::ROW )
 		return;
 	const bool bChanged = nItem != m->m_nSelection;
 	m->m_nSelection = nItem;
@@ -374,16 +498,137 @@ DropdownMenu::SearchMode DropdownMenu::GetSearchMode() const
 
 void DropdownMenu::AppendItem( const String & cString )
 {
-	m->m_cStringList.push_back( cString );
+	InsertItem( m->m_cStringList.size(), cString, NULL );
 }
 
 void DropdownMenu::InsertItem( int nPosition, const String & cString )
 {
+	InsertItem( nPosition, cString, NULL );
+}
+
+void DropdownMenu::AppendItem( const String& cTitle, Bitmap* pcIcon, const String& cSubtitle )
+{
+	InsertItem( m->m_cStringList.size(), cTitle, pcIcon, cSubtitle );
+}
+
+void DropdownMenu::InsertItem( int nPosition, const String& cTitle, Bitmap* pcIcon, const String& cSubtitle )
+{
+	ItemData sItem;
+	sItem.cTitle = cTitle;
+	sItem.cSubtitle = cSubtitle;
+	sItem.pcIcon = pcIcon;
 	if( nPosition < 0 || nPosition > int( m->m_cStringList.size() ) )
 		nPosition = m->m_cStringList.size();
-	m->m_cStringList.insert( m->m_cStringList.begin() + nPosition, cString );
+	m->m_cStringList.insert( m->m_cStringList.begin() + nPosition, cTitle );
+	m->m_cItems.insert( m->m_cItems.begin() + nPosition, sItem );
 	if( m->m_nSelection >= nPosition )
 		m->m_nSelection++;
+}
+
+void DropdownMenu::AppendItem( const ItemData& sItem )
+{
+	m->m_cStringList.push_back( sItem.cTitle );
+	m->m_cItems.push_back( sItem );
+}
+
+const ItemData& DropdownMenu::GetItemData( int nItem ) const
+{
+	static ItemData sEmpty;
+	if( nItem < 0 || nItem >= int( m->m_cItems.size() ) )
+		return sEmpty;
+	return m->m_cItems[nItem];
+}
+
+void DropdownMenu::SetItemIcon( int nItem, Bitmap* pcIcon )
+{
+	if( nItem < 0 || nItem >= int( m->m_cItems.size() ) )
+		return;
+	m->m_cItems[nItem].pcIcon = pcIcon;
+	if( nItem == m->m_nSelection )
+	{
+		Invalidate();
+		Flush();
+	}
+}
+
+void DropdownMenu::SetSearchDelay( int nMilliseconds )
+{
+	m->m_nSearchDelay = std::max( 0, nMilliseconds );
+}
+
+int DropdownMenu::GetSearchDelay() const
+{
+	return m->SearchDelay();
+}
+
+void DropdownMenu::SetSearchProvider( SearchProvider fnProvider )
+{
+	m->m_fnProvider = fnProvider;
+	m->m_nQuery++;		// Answers to the old provider are stale
+}
+
+bool DropdownMenu::HasSearchProvider() const
+{
+	return bool( m->m_fnProvider );
+}
+
+void DropdownMenu::Private::Search( DropdownMenu* pcOwner, const String& cQuery )
+{
+	const int nQuery = ++m_nQuery;
+	if( m_pcPopup != NULL )
+		m_pcPopup->ShowMessage( "Searching..." );
+
+	// An answer during the call, on this thread, is applied at once; any
+	// other goes through the dropdown's looper, if the dropdown is still there
+	std::weak_ptr<int> pcAlive = m_pcAlive;
+	Looper* pcLooper = pcOwner->GetLooper();
+	std::shared_ptr<bool> pbInCall = std::make_shared<bool>( true );
+	const thread_id nCaller = get_thread_id( NULL );
+	SearchReply fnReply = [pcOwner, pcLooper, pcAlive, pbInCall, nCaller, nQuery]( const std::vector<ItemData>& cResults )
+	{
+		if( *pbInCall && get_thread_id( NULL ) == nCaller )
+		{
+			pcOwner->m->ApplyResults( pcOwner, nQuery, cResults );
+			return;
+		}
+		if( pcLooper == NULL )
+			return;
+		std::vector<ItemData> cCopy( cResults );
+		pcLooper->Post( [pcOwner, pcAlive, nQuery, cCopy]()
+		{
+			if( pcAlive.lock() )
+				pcOwner->m->ApplyResults( pcOwner, nQuery, cCopy );
+		} );
+	};
+	m_fnProvider( cQuery, fnReply );
+	*pbInCall = false;
+}
+
+void DropdownMenu::Private::ApplyResults( DropdownMenu* pcOwner, int nQuery, const std::vector<ItemData>& cResults )
+{
+	if( nQuery != m_nQuery )
+		return;		// A newer query is out
+	m_cItems = cResults;
+	m_cStringList.clear();
+	for( size_t i = 0; i < m_cItems.size(); ++i )
+		m_cStringList.push_back( m_cItems[i].cTitle );
+	// The selection stays if the current text is still an item
+	m_nSelection = -1;
+	for( size_t i = 0; i < m_cStringList.size(); ++i )
+		if( m_cStringList[i] == m_cText )
+			m_nSelection = int( i );
+	if( m_pcPopup == NULL )
+		return;
+	if( HasIcons() )
+		m_pcPopup->GetList()->SetIconSize( LIST_ICON_SIZE );
+	m_pcPopup->m_cMap.clear();
+	for( size_t i = 0; i < m_cItems.size(); ++i )
+		m_pcPopup->m_cMap.push_back( int( i ) );
+	if( m_cItems.empty() )
+		m_pcPopup->ShowMessage( "No results" );
+	else
+		m_pcPopup->ShowRows( false );
+	m_pcPopup->Flush();
 }
 
 bool DropdownMenu::DeleteItem( int nPosition )
@@ -391,6 +636,7 @@ bool DropdownMenu::DeleteItem( int nPosition )
 	if( nPosition < 0 || nPosition >= int( m->m_cStringList.size() ) )
 		return false;
 	m->m_cStringList.erase( m->m_cStringList.begin() + nPosition );
+	m->m_cItems.erase( m->m_cItems.begin() + nPosition );
 	if( m->m_nSelection == nPosition )
 		m->m_nSelection = -1;
 	else if( m->m_nSelection > nPosition )
@@ -406,6 +652,7 @@ int DropdownMenu::GetItemCount() const
 void DropdownMenu::Clear()
 {
 	m->m_cStringList.clear();
+	m->m_cItems.clear();
 	m->m_nSelection = -1;
 }
 
@@ -424,7 +671,7 @@ int DropdownMenu::GetSelection() const
 
 void DropdownMenu::SetSelection( int nItem, bool bNotify )
 {
-	if( nItem < 0 || nItem >= int( m->m_cStringList.size() ) )
+	if( nItem < 0 || nItem >= int( m->m_cStringList.size() ) || m->m_cItems[nItem].eKind != ItemData::ROW )
 		return;
 	_SetText( m->m_cStringList[nItem] );
 	if( nItem == m->m_nSelection )
@@ -544,10 +791,17 @@ void DropdownMenu::HandleMessage( Message * pcMessage )
 				m->m_pcPopup = NULL;
 			}
 			m->m_bMenuOpen = false;
-			if( !m->m_bReadOnly )
-				m->m_pcField->MakeFocus();
-			else
-				MakeFocus();
+			if( g_pcOpenDropdown == this )
+				g_pcOpenDropdown = NULL;
+			// Focus goes back to the field, unless another list took over
+			if( !m->m_bClosing )
+			{
+				if( !m->m_bReadOnly )
+					m->m_pcField->MakeFocus();
+				else
+					MakeFocus();
+			}
+			m->m_bClosing = false;
 			Invalidate();
 			Flush();
 			break;
@@ -592,6 +846,8 @@ Point DropdownMenu::GetPreferredSize( bool bLargest ) const
 	float vWidest = 0.0f;
 	for( size_t i = 0; i < m->m_cStringList.size(); ++i )
 		vWidest = std::max( vWidest, graphics::MeasureText( m->m_cStringList[i], false ).x );
+	if( m->m_bReadOnly && m->HasIcons() )
+		vWidest += FIELD_ICON_SIZE + 6.0f;
 	const float vEm = graphics::MeasureText( "M", false ).x;
 	if( m->m_nMinChars > 0 )
 		vWidest = std::max( vWidest, vEm * m->m_nMinChars );
@@ -610,9 +866,11 @@ uint32 DropdownMenu::GetLookState() const
 		return graphics::ControlLook::STATE_DISABLED;
 	if( m->m_bHover )
 		nState |= graphics::ControlLook::STATE_HOVER;
-	if( m->m_bMenuOpen )
+	// A list that is closing because another opened looks closed already
+	const bool bOpen = m->m_bMenuOpen && !m->m_bClosing;
+	if( bOpen )
 		nState |= graphics::ControlLook::STATE_ACTIVE;
-	if( HasFocus() || m->m_pcField->HasFocus() || m->m_bMenuOpen )
+	if( HasFocus() || m->m_pcField->HasFocus() || bOpen )
 		nState |= graphics::ControlLook::STATE_FOCUSED;
 	if( GetWindow() != NULL && !GetWindow()->IsActive() )
 		nState |= graphics::ControlLook::STATE_INACTIVE_WINDOW;
@@ -635,6 +893,16 @@ void DropdownMenu::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics
 	{
 		Rect cText = pcLook->GetTextFieldContentRect( this, cBounds, 0 );
 		cText.right = _ArrowRect().left - 1.0f;
+		// The chosen item's icon before its text
+		Bitmap* pcIcon = ( m->m_nSelection >= 0 && m->m_nSelection < int( m->m_cItems.size() ) &&
+						   m->m_cItems[m->m_nSelection].cTitle == m->m_cText ) ? m->m_cItems[m->m_nSelection].pcIcon : NULL;
+		if( pcIcon != NULL )
+		{
+			const Rect cSrc = pcIcon->GetBounds();
+			const float y = floor( cText.top + ( cText.Height() + 1.0f - FIELD_ICON_SIZE ) / 2.0f );
+			cGraphics.DrawBitmap( pcIcon, cSrc, Rect( cText.left, y, cText.left + FIELD_ICON_SIZE - 1.0f, y + FIELD_ICON_SIZE - 1.0f ) );
+			cText.left += FIELD_ICON_SIZE + 6.0f;
+		}
 		pcLook->DrawLabel( cGraphics, this, cText, m->m_cText, nState & graphics::ControlLook::STATE_DISABLED,
 						   graphics::TEXTLAYOUT_ALIGN_LEFT, graphics::TEXTLAYOUT_ALIGN_MIDDLE );
 	}
@@ -697,8 +965,12 @@ void DropdownMenu::WheelMoved( const Point& cDelta )
 		return;
 	}
 	// The wheel steps through the items without opening the list
-	int nNew = m->m_nSelection + ( cDelta.y > 0.0f ? 1 : -1 );
-	nNew = std::max( 0, std::min( int( m->m_cStringList.size() ) - 1, nNew ) );
+	const int nStep = cDelta.y > 0.0f ? 1 : -1;
+	int nNew = m->m_nSelection + nStep;
+	while( nNew >= 0 && nNew < int( m->m_cItems.size() ) && m->m_cItems[nNew].eKind != ItemData::ROW )
+		nNew += nStep;
+	if( nNew < 0 || nNew >= int( m->m_cItems.size() ) )
+		return;
 	if( nNew != m->m_nSelection )
 		SetSelection( nNew );
 }
@@ -728,10 +1000,20 @@ void DropdownMenu::FontChanged( Font* pcNewFont )
 
 void DropdownMenu::OpenMenu()
 {
-	if( m->m_bMenuOpen || m->m_cStringList.empty() || GetWindow() == NULL )
+	if( m->m_bMenuOpen || GetWindow() == NULL || ( m->m_cStringList.empty() && !m->m_fnProvider ) )
 		return;
+	// One list open at a time
+	if( g_pcOpenDropdown != NULL && g_pcOpenDropdown != this )
+	{
+		DropdownMenu* pcOther = g_pcOpenDropdown;
+		pcOther->m->m_bClosing = pcOther->m->m_pcMenuWindow != NULL;
+		pcOther->_CloseMenu();
+		pcOther->Invalidate();
+		pcOther->Flush();
+	}
+	g_pcOpenDropdown = this;
 
-	const bool bSearch = m->m_eSearch == SEARCH_ALWAYS ||
+	const bool bSearch = m->m_fnProvider || m->m_eSearch == SEARCH_ALWAYS ||
 		( m->m_eSearch == SEARCH_AUTO && int( m->m_cStringList.size() ) > SEARCH_THRESHOLD );
 
 	// As wide as the dropdown, or the widest item; as tall as the items,
@@ -740,6 +1022,8 @@ void DropdownMenu::OpenMenu()
 	float vWidest = 0.0f;
 	for( size_t i = 0; i < m->m_cStringList.size(); ++i )
 		vWidest = std::max( vWidest, graphics::MeasureText( m->m_cStringList[i], false ).x );
+	if( m->HasIcons() )
+		vWidest += LIST_ICON_SIZE + 8.0f;
 	const float vWidth = ceil( std::max( cBounds.Width() + 1.0f, vWidest + 48.0f + POPUP_PAD * 2.0f ) );
 
 	m->m_pcMenuWindow = new Window( Rect( 0, 0, vWidth - 1.0f, 99.0f ), "dropdown", "dropdown", WND_NO_BORDER | WND_SYSTEM );
@@ -755,18 +1039,31 @@ void DropdownMenu::OpenMenu()
 	float vRow = pcList->GetItemRect( 0 ).Height() + 1.0f;
 	if( vRow < 10.0f )
 		vRow = 24.0f;
-	const int nRows = std::min( MAX_VISIBLE_ROWS, int( m->m_cStringList.size() ) );
+	// A provider's answers can grow: room for a few at least
+	int nRows = std::min( MAX_VISIBLE_ROWS, int( m->m_cStringList.size() ) );
+	if( m->m_fnProvider )
+		nRows = std::max( nRows, 6 );
+	nRows = std::max( nRows, 1 );
 	float vHeight = nRows * vRow + POPUP_PAD * 2.0f;
 	if( bSearch )
 		vHeight += m->m_pcPopup->GetSearch()->GetFrame().Height() + 1.0f + POPUP_PAD;
 
-	// Under the dropdown; above it if there is no room below
+	// Under the dropdown; above it if it fits there and not below; else on
+	// the roomier side, cut to fit the screen (the list scrolls)
 	const IPoint cScreen = Desktop().GetResolution();
-	Point cPos = ConvertToScreen( Point( cBounds.left, cBounds.bottom + 2.0f ) );
-	if( cPos.y + vHeight > cScreen.y )
-		cPos.y = ConvertToScreen( Point( cBounds.left, cBounds.top ) ).y - vHeight - 2.0f;
+	const float vBelow = ConvertToScreen( Point( cBounds.left, cBounds.bottom + 2.0f ) ).y;
+	const float vAbove = ConvertToScreen( Point( cBounds.left, cBounds.top - 2.0f ) ).y;
+	const float vRoomBelow = cScreen.y - vBelow - 4.0f;
+	const float vRoomAbove = vAbove - 4.0f;
+	if( vHeight > vRoomBelow && vHeight > vRoomAbove )
+		vHeight = std::max( vRow * 2.0f, std::max( vRoomBelow, vRoomAbove ) );
+	Point cPos( ConvertToScreen( Point( cBounds.left, 0.0f ) ).x, vBelow );
+	if( vHeight > vRoomBelow && vRoomAbove > vRoomBelow )
+		cPos.y = vAbove - vHeight;
+	cPos.y = std::max( 0.0f, cPos.y );
 	if( cPos.x + vWidth > cScreen.x )
 		cPos.x = cScreen.x - vWidth;
+	cPos.x = std::max( 0.0f, cPos.x );
 	m->m_pcMenuWindow->SetFrame( Rect( cPos.x, cPos.y, cPos.x + vWidth - 1.0f, cPos.y + vHeight - 1.0f ) );
 	m->m_pcPopup->SetFrame( Rect( 0, 0, vWidth - 1.0f, vHeight - 1.0f ) );
 	pcList->ScrollToItem( pcList->GetSelected() );
@@ -777,6 +1074,7 @@ void DropdownMenu::OpenMenu()
 	else
 		pcList->MakeFocus();
 	m->m_bMenuOpen = true;
+	m->m_bClosing = false;
 	m->m_pcMenuWindow->Show();
 	m->m_pcMenuWindow->MakeFocus();
 	pcMutex->Unlock();

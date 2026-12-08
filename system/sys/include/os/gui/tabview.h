@@ -96,6 +96,12 @@ public:
 
 	/** The header in the tab strip.  The tab owns it. */
 	TabHeader* GetHeader() const;
+
+	/** Make the view only when the tab is first shown: fnFactory runs then,
+	 *  once, and its view becomes the tab's (see TabView::AppendLazyTab()). */
+	void SetViewFactory( std::function<View*()> fnFactory );
+	/** True while the tab's view is still to be made by its factory. */
+	bool HasViewFactory() const;
 	
 	/** The header's preferred size. */
 	virtual Point GetSize() const;
@@ -113,6 +119,7 @@ private:
 private:
     TabViewTab& operator=( const TabViewTab& );
     TabViewTab( const TabViewTab& );
+	friend class TabView;
 
 	class Private;
 	Private* m;
@@ -135,6 +142,10 @@ class TabView : public View, public Invoker
 {
 public:
 	typedef std::function<void( int )> SelectionHandler;
+	/** Makes a lazy tab's view (AppendLazyTab()). */
+	typedef std::function<View*()> ViewFactory;
+	/** Called with a lazy tab's index and its new view, just after the view is made. */
+	typedef std::function<void( int, View* )> TabLoadedHandler;
 
     TabView( const Rect& cFrame, const String& cTitle,
 	     uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
@@ -146,6 +157,26 @@ public:
     int			InsertTab( uint nIndex, const String& cTitle, View* pcView = NULL );
     int			AppendTab( TabViewTab* pcTab, View* pcView = NULL );
     int			InsertTab( uint nIndex, TabViewTab* pcTab, View* pcView = NULL );
+	/** Add a tab whose view is made the first time the tab is shown.
+	 * \par Description:
+	 *	fnFactory runs once, when the tab is first selected (or when the
+	 *	tab view is attached, for the tab that is current then), and the
+	 *	view it returns is added like a view given to AppendTab().  Until
+	 *	then GetTabView() returns NULL for the tab.  The factory may return
+	 *	NULL, for a tab with no view.
+	 * \return The zero based index of the new tab.
+	 * \sa LoadTab(), IsTabLoaded(), on_tab_loaded() */
+    int			AppendLazyTab( const String& cTitle, ViewFactory fnFactory );
+    int			InsertLazyTab( uint nIndex, const String& cTitle, ViewFactory fnFactory );
+	/** False while a lazy tab's view is still to be made. */
+    bool		IsTabLoaded( uint nIndex ) const;
+	/** Make a lazy tab's view now, without selecting the tab.
+	 * \return The tab's view (NULL for a tab with no view). */
+    View*		LoadTab( uint nIndex );
+	/** Call fnHandler each time a lazy tab's view is made.
+	 * \return An id for remove_handler(). */
+	HandlerId	on_tab_loaded( TabLoadedHandler fnHandler );
+
     View*		DeleteTab( uint nIndex );
     View*		GetTabView( uint nIndex ) const;
     TabViewTab*	GetTab( uint nIndex ) const;
@@ -161,6 +192,11 @@ public:
 	LayoutView*	GetTabStrip() const;
 	/** Lay the headers out again, after changing what one holds. */
 	void		InvalidateTabLayout();
+	/** Scroll the strip to show the tab before (-1) or after (+1) the ones
+	 *  in view whole, as the strip's arrow buttons do. */
+	void		ScrollTabs( int nDirection );
+	/** True when the tabs are too wide for the strip, so the arrows show. */
+	bool		IsTabStripScrollable() const;
 
 	/** Call fnHandler with the new selection when the user picks a tab, or
 	 *  SetSelection() is called with bNotify. */

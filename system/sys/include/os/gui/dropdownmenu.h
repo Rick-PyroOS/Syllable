@@ -29,6 +29,8 @@
 
 #include <vector>
 #include <string>
+#include <functional>
+#include <gui/itemmodel.h>
 
 namespace os
 {
@@ -44,7 +46,15 @@ namespace os
  *	anywhere on it.  The list opens under the field in a popup drawn by
  *	the graphics::ControlLook, an ItemList; a long list (more than seven
  *	items, see SetSearchMode()) gets a search field over it that filters
- *	the items fuzzily as you type, best matches first.
+ *	the items fuzzily as you type, best matches first.  Typing is
+ *	debounced (SetSearchDelay()): the list filters once typing pauses.
+ * \par
+ *	Items can carry an icon and a subtitle (AppendItem( cTitle, pcIcon,
+ *	cSubtitle )).  A search provider (SetSearchProvider()) replaces the
+ *	built-in filter: it gets each query and answers with the items to
+ *	show, at once (synchronous) or later from any thread (asynchronous).
+ *	The list shows "Searching..." until it answers, and "No results" for
+ *	an empty answer; an answer to an older query is dropped.
  * \par
  *	The keyboard: Down, Enter or Space opens the list; in it, Up and Down
  *	move, Enter or a click chooses, Escape closes.  The wheel steps
@@ -66,6 +76,13 @@ public:
 		SEARCH_NEVER
 	};
 	typedef std::function<void( int nSelection, bool bFinal )> SelectionHandler;
+	/** Answers a search: the items to show, best first.  Call it once,
+	 *  from any thread; a later query makes an earlier answer stale, and a
+	 *  stale answer is dropped. */
+	typedef std::function<void( const std::vector<ItemData>& cResults )> SearchReply;
+	/** Searches for cQuery ("" when the list opens) and calls fnReply,
+	 *  now or later. */
+	typedef std::function<void( const String& cQuery, SearchReply fnReply )> SearchProvider;
 
     DropdownMenu( const Rect& cFrame, const String& cName, uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
 		  uint32 nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
@@ -77,9 +94,29 @@ public:
     bool	GetReadOnly() const;
 	void	SetSearchMode( SearchMode eMode );
 	SearchMode GetSearchMode() const;
+	/** How long typing must pause before the list is filtered (or the
+	 *  provider asked), in milliseconds.  0 filters on every key.  The
+	 *  default is 150 with a search provider, else 0. */
+	void	SetSearchDelay( int nMilliseconds );
+	int		GetSearchDelay() const;
+	/** Search with fnProvider in place of the built-in fuzzy filter.  The
+	 *  items become what the last search answered.  The list always gets a
+	 *  search field.  NULL goes back to the built-in filter. */
+	void	SetSearchProvider( SearchProvider fnProvider );
+	bool	HasSearchProvider() const;
 
     void	AppendItem( const String& cString );
     void	InsertItem( int nPosition, const String& cString );
+	/** An item with an icon (not owned: keep it while the dropdown shows
+	 *  it) and an optional second line. */
+	void	AppendItem( const String& cTitle, Bitmap* pcIcon, const String& cSubtitle = "" );
+	void	InsertItem( int nPosition, const String& cTitle, Bitmap* pcIcon, const String& cSubtitle = "" );
+	/** Add a full row: title, subtitle, icon, accessory text, a shortcut,
+	 *  or a section header (ItemData::SECTION, not selectable). */
+	void	AppendItem( const ItemData& sItem );
+	/** Everything an item shows */
+	const ItemData& GetItemData( int nItem ) const;
+	void	SetItemIcon( int nItem, Bitmap* pcIcon );
     bool	DeleteItem( int nPosition );
     int		GetItemCount() const;
     void	Clear();

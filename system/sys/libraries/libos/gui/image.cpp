@@ -769,11 +769,19 @@ status_t BitmapImage::GrayFilter( void )
 
 		for( i = 0; i < numbytes; i += 4 )
 		{
-			uint8 average = ( bytes[i] + bytes[i + 1] + bytes[i + 2] ) / 3;
+			// Fully transparent pixels stay as they are: greying them gives
+			// them a colour that shows as a light square behind the icon
+			const uint32 a = bytes[i + 3];
+			if( a == 0 )
+				continue;
+			// The colours are premultiplied by alpha: grey the full colour,
+			// then scale it back, so soft edges don't get a light outline
+			uint32 average = ( bytes[i] + bytes[i + 1] + bytes[i + 2] ) / 3;
+			average = std::min( 255u, average * 255u / a );
 
-			bytes[i] = ( uint8 )CLAMP255( ( average + r ) / 2 );
-			bytes[i + 1] = ( uint8 )CLAMP255( ( average + g ) / 2 );
-			bytes[i + 2] = ( uint8 )CLAMP255( ( average + b ) / 2 );
+			bytes[i] = ( uint8 )( CLAMP255( ( average + r ) / 2 ) * a / 255u );
+			bytes[i + 1] = ( uint8 )( CLAMP255( ( average + g ) / 2 ) * a / 255u );
+			bytes[i + 2] = ( uint8 )( CLAMP255( ( average + b ) / 2 ) * a / 255u );
 		}
 	}
 	m->m_pcBitmap->UnlockRaster();
