@@ -6,14 +6,16 @@
 set(SOURCES
   gui/rect.cpp gui/region.cpp gui/desktop.cpp gui/bitmap.cpp gui/view.cpp gui/tabview.cpp
   gui/window.cpp gui/slider.cpp gui/scrollbar.cpp gui/spinner.cpp gui/frameview.cpp
-  gui/checkbox.cpp gui/textview.cpp gui/button.cpp gui/font.cpp gui/stdbitmaps.cpp
-  gui/control.cpp gui/stringview.cpp gui/menu.cpp gui/tableview.cpp gui/tableview_v2.cpp
-  gui/sprite.cpp gui/progressbar.cpp gui/listview.cpp gui/checkrow.cpp gui/requesters.cpp
+  gui/checkbox.cpp gui/textview.cpp gui/button.cpp gui/font.cpp
+  gui/control.cpp gui/stringview.cpp gui/tableview.cpp gui/tableview_v2.cpp
+  gui/sprite.cpp gui/progressbar.cpp gui/requesters.cpp
   gui/layoutview.cpp gui/radiobutton.cpp gui/filerequester.cpp gui/dropdownmenu.cpp
-  gui/checkmenu.cpp gui/splitter.cpp gui/image.cpp gui/imageview.cpp gui/imagebutton.cpp
-  gui/treeview.cpp gui/checknode.cpp gui/popupmenu.cpp gui/iconview.cpp gui/icondirview.cpp
-  gui/statusbar.cpp gui/toolbar.cpp gui/separator.cpp gui/inputbox.cpp gui/tooltip.cpp
-  gui/calendarview.cpp gui/dateview.cpp gui/timefield.cpp gui/radiomenu.cpp gui/splash.cpp
+  gui/splitter.cpp gui/image.cpp gui/imageview.cpp gui/imagebutton.cpp
+  gui/dayview.cpp gui/directoryview.cpp
+  gui/statusbar.cpp gui/toolbar.cpp gui/separator.cpp gui/inputbox.cpp gui/tooltip.cpp gui/toast.cpp gui/osd.cpp gui/switch.cpp gui/themecursor.cpp gui/animate.cpp gui/statefader.cpp
+  gui/chartview.cpp gui/gaugeview.cpp gui/timelineview.cpp
+  gui/calendarview.cpp gui/dateview.cpp gui/timefield.cpp gui/splash.cpp
+  gui/menu/menu.cpp gui/menu/checkmenu.cpp gui/menu/radiomenu.cpp gui/menu/popupmenu.cpp
   gui/colorselector/colorselector.cpp gui/colorselector/colorview.cpp
   gui/colorselector/colorwheel.cpp gui/colorselector/gradientview.cpp
   gui/fontrequester/fontrequester.cpp gui/fontrequester/fontrequesterview.cpp
@@ -23,7 +25,7 @@ set(SOURCES
   graphics/graphics_view.cpp graphics/graphics_backend.cpp graphics/graphics_image.cpp
   graphics/graphics_ps.cpp graphics/pangosupport.cpp graphics/textmetrics.cpp
   graphics/controllook.cpp graphics/defaultcontrollook.cpp graphics/svgimage.cpp
-  graphics/textengine.cpp graphics/textmarkdown.cpp graphics/texthighlight.cpp gui/itemmodel.cpp gui/itemlist.cpp gui/folderview.cpp
+  graphics/textengine.cpp graphics/textmarkdown.cpp graphics/texthighlight.cpp gui/itemmodel.cpp gui/itemlist.cpp gui/folderview.cpp gui/folderfileops.cpp
   gui/textfield.cpp gui/richtextcontrol.cpp gui/codeeditor.cpp
   # TODO: graphics/canvas.cpp
   util/appserverconfig.cpp util/looper.cpp util/handler.cpp util/application.cpp
@@ -43,6 +45,11 @@ set(SOURCES
   storage/volumes.cpp util/datetime.cpp util/shortcutkey.cpp util/catalog.cpp util/keymap.cpp
   util/locale.cpp storage/attribute.cpp translation/translator.cpp util/random.cpp
   util/vstubs.S)
+
+# os::animate is built on tweeny (thirdparty/tweeny, header-only, MIT),
+# which needs C++17: that one file only, and no public header includes it
+set_source_files_properties(gui/animate.cpp PROPERTIES
+  COMPILE_OPTIONS "-std=gnu++17;-I${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/tweeny/include")
 
 # preprocessed assembler, as makefile.rules builds .s files
 set_source_files_properties(util/vstubs.S PROPERTIES LANGUAGE C COMPILE_OPTIONS "-x;assembler-with-cpp")

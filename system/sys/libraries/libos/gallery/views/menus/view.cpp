@@ -162,9 +162,9 @@ void MenusLayoutView::layout(){
 	m_cDropdowns.push_back(pcMenu);
 
 	pcMenu = makeDropdown("With icons");
-	pcMenu->AppendItem("Left", icon("align_left.png"), "Lines start at the left edge");
-	pcMenu->AppendItem("Center", icon("align_center.png"), "Lines are centred");
-	pcMenu->AppendItem("Right", icon("align_right.png"), "Lines end at the right edge");
+	pcMenu->AppendItem("Left", icon("align_left.svg"), "Lines start at the left edge");
+	pcMenu->AppendItem("Center", icon("align_center.svg"), "Lines are centred");
+	pcMenu->AppendItem("Right", icon("align_right.svg"), "Lines end at the right edge");
 	pcMenu->SetReadOnly(true);
 	pcMenu->SetSelection(0, false);
 	addRow(pcList, "With icons", "Icons and subtitles; the icon shows in the field too", pcMenu);
@@ -232,10 +232,10 @@ void MenusLayoutView::layout(){
 	os::VLayoutNode* pcPop = new os::VLayoutNode("popups");
 
 	m_cPopups.push_back(addPopup(pcPop, "With an icon", "Icon, label and arrow",
-		new os::PopupMenu(os::Rect(), "", "Produce", fruit_menu(), GetImageFromResource("toggle_on.png"))));
+		new os::PopupMenu(os::Rect(), "", "Produce", fruit_menu(), GetImageFromResource("toggle_on.svg"))));
 	m_cPopups.push_back(addPopup(pcPop, "Label only", "No icon",
 		new os::PopupMenu(os::Rect(), "", "Produce", fruit_menu())));
-	os::PopupMenu* pcNoArrow = new os::PopupMenu(os::Rect(), "", "Produce", fruit_menu(), GetImageFromResource("toggle_on.png"));
+	os::PopupMenu* pcNoArrow = new os::PopupMenu(os::Rect(), "", "Produce", fruit_menu(), GetImageFromResource("toggle_on.svg"));
 	pcNoArrow->SetDrawArrow(false);
 	m_cPopups.push_back(addPopup(pcPop, "No arrow", "SetDrawArrow( false )", pcNoArrow));
 	os::Menu* pcViewMenu = new os::Menu(os::Rect(), "", os::ITEMS_IN_COLUMN);
@@ -244,7 +244,7 @@ void MenusLayoutView::layout(){
 	pcViewMenu->AddItem(new os::CheckMenu("Snap to grid", new os::Message(), true));
 	m_cPopups.push_back(addPopup(pcPop, "Check items", "CheckMenu items in the menu",
 		new os::PopupMenu(os::Rect(), "", "View", pcViewMenu)));
-	os::PopupMenu* pcDisabled = new os::PopupMenu(os::Rect(), "", "Produce", fruit_menu(), GetImageFromResource("toggle_on.png"));
+	os::PopupMenu* pcDisabled = new os::PopupMenu(os::Rect(), "", "Produce", fruit_menu(), GetImageFromResource("toggle_on.svg"));
 	pcDisabled->SetEnabled(false, true);
 	addPopup(pcPop, "Disabled", "Always disabled", pcDisabled);
 

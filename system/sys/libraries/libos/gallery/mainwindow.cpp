@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "messages.h"
+#include "common.h"
 
 
 #include <gui/layoutview.h>
@@ -8,11 +9,12 @@
 MainWindow::MainWindow() : os::Window( os::Rect( 0, 0, 880, 640 ), "main_wnd", "Widget Gallery" )
 {
 	/* Set Icon */
-	os::Resources cCol( get_image_id() );
-	os::ResStream *pcStream = cCol.GetResourceStream( "icon.png" );
-	os::BitmapImage *pcIcon = new os::BitmapImage( pcStream );
-	SetIcon( pcIcon->LockBitmap() );
-	delete( pcIcon );
+	os::BitmapImage *pcIcon = dynamic_cast<os::BitmapImage*>( GetImageFromResource( "icon.svg", os::Point( 48, 48 ) ) );
+	if( pcIcon != NULL )
+	{
+		SetIcon( pcIcon->LockBitmap() );
+		delete( pcIcon );
+	}
 
 	m_pcView = new WidgetGalleryView(GetBounds());
 	AddChild(m_pcView);

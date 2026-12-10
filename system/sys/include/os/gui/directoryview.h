@@ -1,6 +1,7 @@
-/*  libsyllable.so - the highlevel API library for Syllable
+/*  libos - DirectoryView: a folder's files in a table
  *  Copyright (C) 1999 - 2001 Kurt Skauen
  *  Copyright (C) 2003 Syllable Team
+ *  Copyright (C) 2026 The Pyro developers
  *
  *  This library is free software; you can redistribute it and/or
  *  modify it under the terms of version 2 of the GNU Library
@@ -22,130 +23,105 @@
 #define __F_GUI_DIRECTORYVIEW_H__
 
 #include <sys/stat.h>
-#include <gui/listview.h>
-#include <storage/path.h>
-
-#include <vector>
-#include <string>
-#include <stack>
-
-namespace os_priv
-{
-    class DirKeeper;
-}
+#include <gui/folderview.h>
+#include <util/string.h>
 
 namespace os
 {
-#if 0	// Fool Emacs auto-indent
-}
-#endif
 
 class Message;
-class Bitmap;
 
-
-/** Directory browser control.
- * \ingroup gui
- * \par Description:
- *
- * \sa
- * \author	Kurt Skauen (kurt@atheos.cx)
+/** \brief One file of a DirectoryView: its name and stat() data.
+ * \sa DirectoryView::GetFile()
  *****************************************************************************/
-
-class FileRow : public ListViewRow
+class FileRow
 {
 public:
-    FileRow( Bitmap* pcBitmap, const String& cName, const struct stat& sStat ) : m_cName(cName.c_str()) {
-	m_sStat = sStat; m_pcIconBitmap = pcBitmap;
-    }
-    virtual void AttachToView( View* pcView, int nColumn );
-    virtual void SetRect( const Rect& cRect, int nColumn );
-    
-    virtual float GetWidth( View* pcView, int nIndex ) const;
-    virtual float GetHeight( View* pcView ) const;
-    virtual void  Paint( const Rect& cFrame, View* pcView, uint nColumn,
-			 bool bSelected, bool bHighlighted, bool bHasFocus );
-    virtual bool  HitTest( View* pcView, const Rect& cFrame, int nColumn, Point cPos );
-    virtual bool  IsLessThan( const ListViewRow* pcOther, uint nColumn ) const;
-    const String GetName() const { return( m_cName ); }
-    struct stat GetFileStat() const { return( m_sStat ); }
-private:
-    FileRow& operator=( const FileRow& );
-    FileRow( const FileRow& );
+	FileRow() : m_sStat() {}
+	FileRow( const String& cName, const struct stat& sStat ) : m_cName( cName ), m_sStat( sStat ) {}
 
-    friend class DirectoryView;
-    std::string		m_cName;
-    struct stat	m_sStat;
-    uint8       	m_anIcon[16*16*4];
-    Bitmap*		m_pcIconBitmap;
-    float		m_avWidths[7];
+	const String GetName() const { return( m_cName ); }
+	struct stat GetFileStat() const { return( m_sStat ); }
+
+private:
+	friend class DirectoryView;
+
+	String		m_cName;
+	struct stat	m_sStat;
 };
 
-/** Directory view suitable for file-requesters and other file browsers.
+/** \brief A folder's files in a table, that you can move around in.
  * \ingroup gui
  * \par Description:
- *
- * \sa os::FileRequester
- * \author	Kurt Skauen (kurt@atheos.cx)
+ *	The files of one folder, a row each, with their size, kind and date,
+ *	sorted by any column.  Double-click (or Enter) on a folder opens it;
+ *	on a file it calls Invoked() and sends the list's message.  Backspace
+ *	goes to the parent folder.  Rows are added and removed as files come
+ *	and go.
+ * \par
+ *	DirectoryView is a FolderView in its details view (an ItemList over a
+ *	FolderModel); the ItemList calls (GetSelection(), Select(), on_*()
+ *	handlers...) work on it.  It used to be a ListView; the ListView
+ *	calls it inherited (GetRow(), GetRowCount(), GetFirstSelected()...)
+ *	are gone: use GetFileCount(), GetFile() and the ItemList selection.
+ * \sa FolderView, FolderModel
  *****************************************************************************/
-
-class DirectoryView : public ListView
+class DirectoryView : public FolderView
 {
 public:
-    DirectoryView( const Rect& cFrame, const String& cPath,
-		   uint32 nModeFlags = F_MULTI_SELECT | F_RENDER_BORDER,
-		   uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
-		   uint32 nViewFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
-    ~DirectoryView();
-  
-    void ReRead();
-    void SetPath( const String& cPath );
-    String GetPath() const;
+	/** The mode flags (the ListView ones it took before).  F_MULTI_SELECT
+	 *  and F_NO_HEADER work; the others are taken and do nothing (the
+	 *  list has no border of its own, and always sorts by the column
+	 *  title clicked) */
+	enum { F_MULTI_SELECT = 0x0001,
+	       F_NO_AUTO_SORT = 0x0002,
+	       F_RENDER_BORDER = 0x0004,
+	       F_DONT_SCROLL = 0x0008,
+	       F_NO_HEADER = 0x0010,
+	       F_NO_COL_REMAP = 0x0020,
+	       F_NO_SORT = 0x0040 };
 
-    FileRow*	GetFile( int nRow ) const { return( static_cast<FileRow*>(GetRow(nRow)) ); }
-    void	SetDirChangeMsg( Message* pcMsg );
-//  void	SetDirChangeTarget( const Handler* pcHandler, const Looper* pcLooper = NULL );
-//  void	SetDirChangeTarget( const Messenger& cTarget );
+	DirectoryView( const Rect& cFrame, const String& cPath,
+		       uint32 nModeFlags = F_MULTI_SELECT | F_RENDER_BORDER,
+		       uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
+		       uint32 nViewFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+	~DirectoryView();
 
-    virtual void  DirChanged( const String& cNewPath );
-    virtual void  Invoked( int nFirstRow, int nLastRow );
-    virtual bool  DragSelection( const Point& cPos );
-    virtual void  HandleMessage( Message* pcMessage );
-    virtual void  AttachedToWindow();
-    virtual void  DetachedFromWindow();
-    virtual void  MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
-    virtual void  MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
-    virtual void  KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+	/** Read the folder again */
+	void ReRead();
+	void SetPath( const String& cPath );
+	String GetPath() const;
+
+	/** The number of files shown */
+	int GetFileCount() const;
+	/** A row's file.  The FileRow is the view's own and changes on the
+	 *  next call; NULL for a row that isn't there */
+	FileRow* GetFile( int nRow ) const;
+
+	/** The folder changed (opened, gone up, SetPath()).  Does nothing;
+	 *  the message from SetDirChangeMsg() is sent as well */
+	virtual void DirChanged( const String& cNewPath );
+	/** Rows were invoked (double-click, Enter) that are files, not folders
+	 *  (those open in the view).  Does nothing; the list's message is
+	 *  sent as well */
+	virtual void Invoked( int nFirstRow, int nLastRow );
+	/** The selection is being dragged from cPos: the default drags the
+	 *  selected files' paths ("file/path") */
+	virtual bool DragSelection( const Point& cPos );
+
+	virtual void HandleMessage( Message* pcMessage );
+	virtual void AttachedToWindow();
+	virtual void DetachedFromWindow();
+	virtual void MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
+	virtual void MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
+	virtual void KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+
 private:
-    DirectoryView& operator=( const DirectoryView& );
-    DirectoryView( const DirectoryView& );
+	DirectoryView& operator=( const DirectoryView& );
+	DirectoryView( const DirectoryView& );
 
-    enum { M_CLEAR, M_ADD_ENTRY, M_UPDATE_ENTRY, M_REMOVE_ENTRY };
-    friend class os_priv::DirKeeper;
-    
-    static int32 ReadDirectory( void* pData );
-    void	 PopState();
-  
-    struct State {
-	State( ListView* pcView, const char* pzPath );
-	std::string	      	 m_cPath;
-	uint 	      	         m_nScrollOffset;
-	std::vector<std::string> m_cSelection;
-    };
-    struct ReadDirParam {
-	ReadDirParam( DirectoryView* pcView ) { m_pcView = pcView; m_bCancel = false; }
-	DirectoryView* m_pcView;
-	bool	   m_bCancel;
-    };
-    ReadDirParam*       m_pcCurReadDirSession;
-    Message*	        m_pcDirChangeMsg;
-    Path	        m_cPath;
-//    Directory	      m_cDirectory;
-    os_priv::DirKeeper* m_pcDirKeeper;
-    std::string	        m_cSearchString;
-    bigtime_t	        m_nLastKeyDownTime;
-    std::stack<State>   m_cStack;
-    Bitmap*	        m_pcIconBitmap;
+	class Private;
+	Private* m;
 };
 
 } // End of namespace

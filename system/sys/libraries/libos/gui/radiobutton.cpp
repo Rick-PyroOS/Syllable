@@ -24,6 +24,7 @@
 #include <util/shortcutkey.h>
 #include <gui/window.h>
 
+#include <gui/statefader.h>
 #include "indicatorcontrol.h"
 
 #include <macros.h>
@@ -36,6 +37,7 @@ static const HandlerId FIRST_RADIO_HANDLER = 0x50000000;
 class RadioButton::Private {
 	public:
 	Private() : m_bHover( false ), m_bPressed( false ), m_nNextId( FIRST_RADIO_HANDLER ) {}
+	StateFader* m_pcFader = nullptr;	// Hover, check, focus and enable fades
 	bool m_bHover;
 	bool m_bPressed;
 	String m_cGroup;
@@ -47,10 +49,12 @@ RadioButton::RadioButton( Rect cFrame, const String& cName, const String& cLabel
 	: Control( cFrame, cName, cLabel, pcMessage, nResizeMask, indicator::flags( nFlags ) )
 {
 	m = new Private;
+	m->m_pcFader = new StateFader( this );
 }
 
 RadioButton::~RadioButton()
 {
+	delete m->m_pcFader;
 	delete m;
 }
 
@@ -230,6 +234,7 @@ void RadioButton::Paint( const Rect & cUpdateRect )
 void RadioButton::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {
 	const uint32 nState = GetLookState();
+	m->m_pcFader->Update( nState );
 	const Rect cIndicator = indicator::indicator_rect( this );
 	graphics::ControlLook::Get()->DrawRadioButton( cGraphics, this, cIndicator, nState );
 	indicator::paint_label( cGraphics, this, cIndicator, nState );

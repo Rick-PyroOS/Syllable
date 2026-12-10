@@ -21,6 +21,7 @@
 
 #include <string.h>
 #include <gui/layoutview.h>
+#include <graphics/controllook.h>
 
 #include <algorithm>
 #include <stdio.h>
@@ -52,6 +53,8 @@ class LayoutNode::Private
     String		    m_cName;
     Rect		    m_cFrame;
     Rect		    m_cBorders;
+    bool		    m_bLookBorders;	// SetLookBorders(): the control look's
+    float		    m_vSpacing;		// SetSpacing(): 0, a fixed one, or LOOK_SPACING
     View*		    m_pcView;
     LayoutNode*		m_pcParent;
     LayoutView*		m_pcLayoutView;
@@ -66,6 +69,8 @@ class LayoutNode::Private
     ShareNode	    m_sHeightRing;
     
     Private() {
+    	m_bLookBorders = false;
+    	m_vSpacing = 0.0f;
     	m_eHAlign = ALIGN_CENTER;
 		m_eVAlign = ALIGN_CENTER;
 		m_pcView = NULL;
@@ -341,7 +346,8 @@ void LayoutNode::Layout()
 {
 	Rect cFrame( m->m_cFrame );
 
-	cFrame.Resize( m->m_cBorders.left, m->m_cBorders.top, -m->m_cBorders.right, -m->m_cBorders.bottom );
+	const Rect cBorders = GetBorders();
+	cFrame.Resize( cBorders.left, cBorders.top, -cBorders.right, -cBorders.bottom );
 
 	for( uint i = 0; i < m->m_cChildList.size(); ++i )
 	{
@@ -353,12 +359,36 @@ void LayoutNode::Layout()
 void LayoutNode::SetBorders( const Rect & cBorder )
 {
 	m->m_cBorders = cBorder;
+	m->m_bLookBorders = false;
 	Layout();
 }
 
 Rect LayoutNode::GetBorders() const
 {
+	if( m->m_bLookBorders )
+		return ( graphics::ControlLook::Get()->GetLayoutBorders( m->m_pcLayoutView ) );
 	return ( m->m_cBorders );
+}
+
+const float LayoutNode::LOOK_SPACING = -1.0f;
+
+void LayoutNode::SetLookBorders()
+{
+	m->m_bLookBorders = true;
+	Layout();
+}
+
+void LayoutNode::SetSpacing( float vSpacing )
+{
+	m->m_vSpacing = vSpacing;
+	Layout();
+}
+
+float LayoutNode::GetSpacing() const
+{
+	if( m->m_vSpacing < 0.0f )
+		return ( graphics::ControlLook::Get()->GetLayoutSpacing( m->m_pcLayoutView ) );
+	return ( m->m_vSpacing );
 }
 
 float LayoutNode::GetWeight() const
@@ -400,7 +430,8 @@ void LayoutNode::SetFrame( const Rect & cFrame )
 	{
 		Rect cViewFrame = GetAbsFrame();
 
-		cViewFrame.Resize( m->m_cBorders.left, m->m_cBorders.top, -m->m_cBorders.right, -m->m_cBorders.bottom );
+		const Rect cBorders = GetBorders();
+		cViewFrame.Resize( cBorders.left, cBorders.top, -cBorders.right, -cBorders.bottom );
 		cViewFrame.Floor();
 		
 		
@@ -465,7 +496,8 @@ Point LayoutNode::CalculatePreferredSize( bool bLargest )
 		cSize.y = ceil( cSize.y );
 	}
 
-	return ( cSize + Point( m->m_cBorders.left + m->m_cBorders.right, m->m_cBorders.top + m->m_cBorders.bottom ) );
+	const Rect cBorders = GetBorders();
+	return ( cSize + Point( cBorders.left + cBorders.right, cBorders.top + cBorders.bottom ) );
 }
 
 Point LayoutNode::GetPreferredSize( bool bLargest )
@@ -781,7 +813,9 @@ static float SpaceOut( uint nCount, float vTotalSize, float vTotalMinSize, float
 			{
 				continue;
 			}
-			float vWeight = avWeights[i] / vTotalWeight;
+			// No weight left (all the children have weight 0): they keep their
+			// smallest size, and the layout spreads what is left between them
+			float vWeight = vTotalWeight > 0.0f ? avWeights[i] / vTotalWeight : 0.0f;
 
 			avFinalSizes[i] = avMinSizes[i] + vExtraSpace * vWeight;
 			if( avFinalSizes[i] >= avMaxSizes[i] )
@@ -827,6 +861,8 @@ Point HLayoutNode::CalculatePreferredSize( bool bLargest )
 			cSize.y = cChildSize.y;
 		}
 	}
+	if( cList.size() > 1 )
+		cSize.x += GetSpacing() * float ( cList.size() - 1 );
 	cSize += Point( cBorders.left + cBorders.right, cBorders.top + cBorders.bottom );
 	return ( cSize );
 }
@@ -865,7 +901,11 @@ void HLayoutNode::Layout()
 //    if ( vMinWidth > cBounds.Width() + 1.0f ) {
 //      printf( "Error: HLayoutNode::Layout() Width=%.2f, Required width=%.2f\n", cBounds.Width() + 1.0f, vMinWidth  );
 //    }
-	float vUnusedWidth = SpaceOut( cChildList.size(), cBounds.Width(  ) + 1.0f, vMinWidth, vTotalWeight,
+	if( cChildList.empty() )
+		return;
+	const float vSpacing = GetSpacing();
+	const float vGaps = vSpacing * float ( cChildList.size() - 1 );
+	float vUnusedWidth = SpaceOut( cChildList.size(), cBounds.Width(  ) + 1.0f - vGaps, vMinWidth, vTotalWeight,
 		avMinWidths, avMaxWidths, avWeights, avFinalHeights );
 
 	vUnusedWidth /= float ( cChildList.size() );
@@ -880,7 +920,7 @@ void HLayoutNode::Layout()
 			cFrame.bottom = avMaxHeights[i] - 1.0f;
 		}
 		cFrame += Point( x, cBounds.top + ( cBounds.Height() - cFrame.Height(  ) ) * 0.5f );
-		x += cFrame.Width() + 1.0f + vUnusedWidth;
+		x += cFrame.Width() + 1.0f + vUnusedWidth + vSpacing;
 		cFrame.Floor();
 		cChildList[i]->SetFrame( cFrame );
 	}
@@ -913,6 +953,8 @@ Point VLayoutNode::CalculatePreferredSize( bool bLargest )
 			cSize.x = cChildSize.x;
 		}
 	}
+	if( cList.size() > 1 )
+		cSize.y += GetSpacing() * float ( cList.size() - 1 );
 	cSize += Point( cBorders.left + cBorders.right, cBorders.top + cBorders.bottom );
 	return ( cSize );
 }
@@ -952,7 +994,11 @@ void VLayoutNode::Layout()
 //    if ( vMinHeight > cBounds.Height() + 1.0f ) {
 //      printf( "Error: HLayoutNode::Layout() Width=%.2f, Required width=%.2f\n", cBounds.Height() + 1.0f, vMinHeight  );
 //    }
-	float vUnusedHeight = SpaceOut( cChildList.size(), cBounds.Height(  ) + 1.0f, vMinHeight, vTotalWeight,
+	if( cChildList.empty() )
+		return;
+	const float vSpacing = GetSpacing();
+	const float vGaps = vSpacing * float ( cChildList.size() - 1 );
+	float vUnusedHeight = SpaceOut( cChildList.size(), cBounds.Height(  ) + 1.0f - vGaps, vMinHeight, vTotalWeight,
 		avMinHeights, avMaxHeights, avWeights, avFinalHeights );
 
 	vUnusedHeight /= float ( cChildList.size() );
@@ -983,7 +1029,7 @@ void VLayoutNode::Layout()
 			break;
 		}
 		cFrame += Point( x, y );
-		y += cFrame.Height() + 1.0f + vUnusedHeight;
+		y += cFrame.Height() + 1.0f + vUnusedHeight + vSpacing;
 		cFrame.Floor();
 		cChildList[i]->SetFrame( cFrame );
 	}

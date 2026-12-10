@@ -32,6 +32,8 @@ namespace os
 }
 #endif
 
+class Menu;
+
 /** ToolBar
  * \ingroup gui
  * \par Description:

@@ -24,6 +24,7 @@
 #include <gui/stringview.h>
 #include <gui/window.h>
 #include <util/message.h>
+#include <util/messagequeue.h>
 #include <graphics/controllook.h>
 #include <graphics/graphics.h>
 
@@ -168,6 +169,10 @@ public:
 		m_apcArrows[0] = m_apcArrows[1] = NULL;
 		m_bArrowsShown = false;
 		m_nNextId = FIRST_TABVIEW_HANDLER;
+		m_nLoadTimer = -1;
+		m_bRowPending = false;
+		m_pcPendingTab = NULL;
+		m_bPendingNotify = false;
 	}
 
 	float BarHeight( View* pcView ) const
@@ -195,6 +200,10 @@ public:
 		Rect cClient = PageFrame( pcView );
 		cClient.Resize( PAGE_PADDING, PAGE_PADDING, -PAGE_PADDING, -PAGE_PADDING );
 		cClient.Floor();
+		// Never less than empty: a small or unplaced tab view would give
+		// its pages a negative size
+		cClient.right = std::max( cClient.right, cClient.left - 1.0f );
+		cClient.bottom = std::max( cClient.bottom, cClient.top - 1.0f );
 		return cClient;
 	}
 
@@ -218,6 +227,17 @@ public:
 		for( uint i = 0; i < cNodes.size(); ++i )
 			cNodes[i]->SetView( NULL );
 		delete pcOld;
+	}
+
+	// The strip that tabs added out of a window wait for: made when the tab
+	// view is attached, or when someone asks for the strip or a tab
+	void MakePendingRow( TabView* pcView )
+	{
+		if( !m_bRowPending )
+			return;
+		m_bRowPending = false;
+		Rebuild();
+		Layout( pcView );
 	}
 
 	// Put the headers in a fresh row in the strip, in the tabs' order
@@ -351,7 +371,15 @@ public:
 	HandlerId m_nNextId;
 	CallbackList<int> m_cSelectionHandlers;
 	CallbackList<int, View*> m_cLoadedHandlers;
+	int32 m_nLoadTimer;		// Builds the pending page if no paint comes first; -1 for none
+	bool m_bRowPending;		// Tabs were added out of a window: the strip is made when attached
+	TabViewTab* m_pcPendingTab;	// A lazy tab shown current whose page is still to be built
+	bool m_bPendingNotify;		// ...and whether to announce it once built
 };
+
+// A lazy page is built once the window has drawn its tab as current (the
+// tab view's next Paint()); if no paint comes, after this long anyway
+static const bigtime_t LAZY_LOAD_FALLBACK = 300000;
 
 //----------------------------------------------------------------------------
 // TabHeader
@@ -664,6 +692,8 @@ TabView::TabView( const Rect & cFrame, const String& cName, uint32 nResizeMask, 
 
 TabView::~TabView()
 {
+	if( m->m_nLoadTimer >= 0 && GetLooper() != NULL )
+		GetLooper()->RemoveTimer( m->m_nLoadTimer );
 	// The headers go with their tabs
 	m->DeleteRow();
 	for( uint i = 0; i < m->m_cTabList.size(); ++i )
@@ -691,6 +721,7 @@ void TabView::AllAttached()
 {
 	SetTarget( GetWindow() );
 	View::AllAttached();
+	m->MakePendingRow( this );
 	m->Load( this, m->m_nSelectedTab, true );
 	m->Layout( this );
 	m->ShowSelected( this );
@@ -772,6 +803,13 @@ int TabView::InsertTab( uint nIndex, TabViewTab* pcTab, View * pcView )
 	// window, else when it's attached (AllAttached())
 	if( nIndex == m->m_nSelectedTab && GetWindow() != NULL )
 		m->Load( this, nIndex, true );
+	// Out of a window, the strip and its layout wait for AllAttached():
+	// remaking them for each tab added costs more with every tab
+	if( GetWindow() == NULL )
+	{
+		m->m_bRowPending = true;
+		return ( nIndex );
+	}
 	m->Rebuild();
 	m->Layout( this );
 	m->RedrawHeaders();
@@ -801,6 +839,8 @@ View *TabView::DeleteTab( uint nIndex )
 	TabViewTab *pcTab = m->m_cTabList[nIndex];
 	View *pcView = pcTab->GetView();
 	View *pcPrevSelection = NULL;
+	if( m->m_pcPendingTab == pcTab )
+		m->m_pcPendingTab = NULL;	// Its page is never built
 
 	if( m->m_nSelectedTab < m->m_cTabList.size() && m->m_cTabList[m->m_nSelectedTab]->GetView() != NULL )
 	{
@@ -886,6 +926,7 @@ View *TabView::GetTabView( uint nIndex ) const
  *****************************************************************************/
 TabViewTab* TabView::GetTab( uint nIndex ) const
 {
+	m->MakePendingRow( const_cast<TabView*>( this ) );	// The header is in the strip
 	return nIndex < m->m_cTabList.size() ? m->m_cTabList[nIndex] : NULL;
 }
 
@@ -951,17 +992,65 @@ void TabView::SetSelection( uint nIndex, bool bNotify )
 	{
 		m->m_cTabList[m->m_nSelectedTab]->GetView()->Show( false );
 	}
-	m->Load( this, nIndex, false );	// Added hidden: shown just below
+	if( m->m_nLoadTimer >= 0 && GetLooper() != NULL )
+		GetLooper()->RemoveTimer( m->m_nLoadTimer );
+	m->m_nLoadTimer = -1;
+	m->m_pcPendingTab = NULL;
+
+	// A lazy page can take a while to build.  In a window, the new tab is
+	// shown current over an empty card at once, and the page is built when
+	// that has been drawn (see Paint()), so a click answers straight away.
+	// The selection message and handlers follow the page, so they find it
+	// made.  LoadTab() builds a page at once.
+	TabViewTab* pcTab = m->m_cTabList[nIndex];
+	if( pcTab->HasViewFactory() && GetLooper() != NULL )
+	{
+		m->m_nSelectedTab = nIndex;
+		m->m_pcPendingTab = pcTab;
+		m->m_bPendingNotify = bNotify;
+		m->ShowSelected( this );
+		m->RedrawHeaders();
+		Invalidate( m->PageFrame( this ) );
+		Flush();
+		m->m_nLoadTimer = GetLooper()->AddTimer( this, LAZY_LOAD_FALLBACK, true, [this]() {
+			m->m_nLoadTimer = -1;
+			_BuildPending();
+		} );
+		return;
+	}
 	m->m_nSelectedTab = nIndex;
-	View *pcView = m->m_cTabList[m->m_nSelectedTab]->GetView();
+	m->ShowSelected( this );
+	m->RedrawHeaders();
+	_ShowCurrent( bNotify );
+}
+
+// Build the page of the lazy tab shown current in SetSelection(), if it
+// is still the current one
+void TabView::_BuildPending()
+{
+	TabViewTab* pcTab = m->m_pcPendingTab;
+	m->m_pcPendingTab = NULL;
+	if( m->m_nLoadTimer >= 0 && GetLooper() != NULL )
+		GetLooper()->RemoveTimer( m->m_nLoadTimer );
+	m->m_nLoadTimer = -1;
+	const uint nNow = m->m_nSelectedTab;
+	if( pcTab == NULL || nNow >= m->m_cTabList.size() || m->m_cTabList[nNow] != pcTab )
+		return;
+	_ShowCurrent( m->m_bPendingNotify );
+}
+
+// Make (if lazy) and show the current tab's page, then tell the target
+void TabView::_ShowCurrent( bool bNotify )
+{
+	const uint nIndex = m->m_nSelectedTab;
+	m->Load( this, nIndex, false );	// Added hidden: shown just below
+	View *pcView = m->m_cTabList[nIndex]->GetView();
 	if( pcView != NULL )
 	{
 		pcView->SetFrame( m->ClientFrame( this ) );
 		pcView->Show( true );
 		pcView->MakeFocus( true );
 	}
-	m->ShowSelected( this );
-	m->RedrawHeaders();
 	Flush();
 
 	if( bNotify )
@@ -1049,6 +1138,7 @@ bool TabView::IsTabStripScrollable() const
 
 LayoutView* TabView::GetTabStrip() const
 {
+	m->MakePendingRow( const_cast<TabView*>( this ) );
 	return m->m_pcStrip;
 }
 
@@ -1204,6 +1294,43 @@ void TabView::Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics )
 	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
 	pcLook->DrawTabBar( cGraphics, this, m->BarFrame( this ), 0 );
 	pcLook->DrawTabPage( cGraphics, this, m->PageFrame( this ), 0 );
+
+	// The new current tab and its empty card are drawn: build its page
+	// once the rest of this update is drawn too
+	if( m->m_pcPendingTab != NULL && GetLooper() != NULL )
+	{
+		TabViewTab* pcTab = m->m_pcPendingTab;
+		GetLooper()->Post( [this, pcTab]() { _BuildWhenDrawn( pcTab ); } );
+	}
+}
+
+// Build the pending page once the window has handled every paint of this
+// update.  The appserver sends one paint per view (the tab view, then the tab
+// headers and what was under the old page), and a backbuffered window only
+// reaches the screen when they are all done: building after the tab view's
+// own paint would hold the rest back until the page is made.
+void TabView::_BuildWhenDrawn( TabViewTab* pcTab )
+{
+	if( m->m_pcPendingTab != pcTab )
+		return;
+	Window* pcWnd = GetWindow();
+	if( pcWnd != NULL )
+	{
+		// Have the appserver send what paints it has left for us, and
+		// look again after them if there are any
+		pcWnd->Sync();
+		pcWnd->SpoolMessages();
+		MessageQueue* pcQueue = pcWnd->GetMessageQueue();
+		pcQueue->Lock();
+		const bool bMore = pcQueue->FindMessage( M_PAINT, 0 ) != NULL;
+		pcQueue->Unlock();
+		if( bMore )
+		{
+			pcWnd->Post( [this, pcTab]() { _BuildWhenDrawn( pcTab ); } );
+			return;
+		}
+	}
+	_BuildPending();
 }
 
 void TabView::__TABV_reserved1__()

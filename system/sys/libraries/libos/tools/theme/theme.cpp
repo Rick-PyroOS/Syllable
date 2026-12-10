@@ -13,6 +13,8 @@
  *  theme --list           list the installed themes
  *  theme --compositing [on|off]
  *                         show or switch blended (antialiased) window edges
+ *  theme --motion [full|reduced|off]
+ *                         show or switch how much the interface animates
  */
 
 #include <stdio.h>
@@ -52,7 +54,7 @@ int main( int argc, char** argv )
 {
 	if( argc > 1 && ( strcmp( argv[1], "--help" ) == 0 || strcmp( argv[1], "-h" ) == 0 ) )
 	{
-		printf( "Usage: theme [light|dark]\n       theme NAME [light|dark]\n       theme --list\n       theme --gradients\n       theme --compositing [on|off]\n" );
+		printf( "Usage: theme [light|dark]\n       theme NAME [light|dark]\n       theme --list\n       theme --gradients\n       theme --compositing [on|off]\n       theme --motion [full|reduced|off]\n" );
 		return 0;
 	}
 	if( argc > 1 && strcmp( argv[1], "--list" ) == 0 )
@@ -86,6 +88,37 @@ int main( int argc, char** argv )
 				{
 					fprintf( stderr, "theme: could not send the setting to the appserver\n" );
 					nResult = 1;
+				}
+			}
+		}
+		else if( argc > 1 && strcmp( argv[1], "--motion" ) == 0 )
+		{
+			// os::animate's motion level (os::motion: full, reduced, off)
+			static const char* const apzLevels[] = { "full", "reduced", "off" };
+			if( argc == 2 )
+			{
+				const int nLevel = cConfig.GetMotion();
+				printf( "motion %s\n", nLevel >= 0 && nLevel <= 2 ? apzLevels[nLevel] : "full" );
+			}
+			else
+			{
+				int nLevel = -1;
+				for( int i = 0; i < 3; ++i )
+					if( strcmp( argv[2], apzLevels[i] ) == 0 )
+						nLevel = i;
+				if( nLevel < 0 )
+				{
+					fprintf( stderr, "theme: motion is full, reduced or off, not %s\n", argv[2] );
+					nResult = 1;
+				}
+				else
+				{
+					cConfig.SetMotion( nLevel );
+					if( cConfig.Commit() != 0 )
+					{
+						fprintf( stderr, "theme: could not send the setting to the appserver\n" );
+						nResult = 1;
+					}
 				}
 			}
 		}

@@ -14,6 +14,8 @@
 
 #include <string.h>
 #include <gui/textfield.h>
+#include <gui/animate.h>
+#include <gui/statefader.h>
 #include <gui/bitmap.h>
 #include <gui/menu.h>
 #include <gui/scrollbar.h>
@@ -96,6 +98,7 @@ static graphics::Colour mix( const graphics::Colour& a, const graphics::Colour& 
 class TextField::Private
 {
 public:
+	StateFader* pcFader = nullptr;	// Hover and focus fades
 	TextEngine cEngine;
 	std::unique_ptr<TextEngine> pcPlaceholder;
 	String cPlaceholder;
@@ -299,6 +302,7 @@ TextField::TextField( const Rect& cFrame, const String& cName, const String& cTe
 	: Control( cFrame, cName, "", pcMessage, nResizeMask, nFlags )
 {
 	m = new Private();
+	m->pcFader = new StateFader( this );
 	m->cEngine.SetText( cText.c_str() );
 	m->cEngine.ClearUndo();
 	m->nLastGen = m->cEngine.GetGeneration();
@@ -308,6 +312,7 @@ TextField::~TextField()
 {
 	if( m->nBlinkTimer > 0 )
 		remove_timer( m->nBlinkTimer );
+	delete m->pcFader;
 	delete m;
 }
 
@@ -1058,6 +1063,7 @@ void TextField::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {
 	ControlLook* pcLook = ControlLook::Get();
 	uint32 nState = GetLookState();
+	m->pcFader->Update( nState );
 	Geometry sGeo;
 	_GetGeometry( &sGeo );
 
@@ -1256,6 +1262,12 @@ void TextField::FrameSized( const Point& cDelta )
 		if( cDelta.y > 0.0f )
 			vScroll -= cDelta.y;
 		_SetScrollY( vScroll );	// clamped
+		// The same sideways: laid out with no width first, keeping the
+		// caret in view scrolled far right, and the text was off view
+		double vScrollX = m->vScrollX;
+		if( cDelta.x > 0.0f )
+			vScrollX -= cDelta.x;
+		_SetScrollX( vScrollX );	// clamped
 	}
 	else
 		_EnsureCaretVisible();
@@ -1858,6 +1870,9 @@ void TextField::KeyDown( const char* pzString, const char* pzRawString, uint32 n
 					}
 					return;
 				}
+				// Enter on a value marked wrong: the field shakes its head
+				if( m->eValidation == VALID_ERROR )
+					animate( this ).shake();
 				Commit();
 				return;
 			case VK_ESCAPE:

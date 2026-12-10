@@ -21,7 +21,8 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <gui/stringview.h>
-#include <gui/treeview.h>
+#include <gui/itemlist.h>
+#include <gui/image.h>
 #include <gui/button.h>
 #include <gui/layoutview.h>
 #include <gui/imageview.h>
@@ -34,6 +35,7 @@
 #include <appserver/protocol.h>
 //#include <iostream>
 #include <unistd.h>
+#include "../gui/sizeditemlist.h"
 
 using namespace os;
 
@@ -860,11 +862,11 @@ public:
 		pcHNode->AddChild( m_pcText );
 		
 		/* Create handler list */
-		m_pcHandlerList = new os::TreeView( os::Rect(), "handler_list", os::ListView::F_RENDER_BORDER | os::ListView::F_NO_HEADER,
-									os::CF_FOLLOW_ALL, os::WID_FULL_UPDATE_ON_RESIZE );
-		m_pcHandlerList->InsertColumn( "Handler", 1000 );
-		m_pcHandlerList->SetSelChangeMsg( new os::Message( 0 ) );
-		m_pcHandlerList->SetInvokeMsg( new os::Message( 1 ) );
+		m_pcHandlerList = new os::SizedItemList( os::Rect(), "handler_list", &m_cHandlers, os::Point( 0, 0 ) );
+		m_pcHandlerList->AddColumn( "Handler", 100, graphics::TEXTLAYOUT_ALIGN_LEFT, false );	// one line a row
+		m_pcHandlerList->SetHeaderVisible( false );
+		m_pcHandlerList->SetSelectionMessage( new os::Message( 0 ) );
+		m_pcHandlerList->SetMessage( new os::Message( 1 ) );
 		m_pcHandlerList->SetTarget( this );
 		
 		int32 nHandlerCount;
@@ -889,15 +891,20 @@ public:
 				if( !bValid )
 					zListEntry += os::String( " (invalid)" );
 				
-				os::TreeViewStringNode* pcNode = new os::TreeViewStringNode();
-				pcNode->AppendString( zListEntry );
+				os::ItemData sItem;
+				sItem.cTitle = zListEntry;
 				/* Try to get an icon for the handler */
 				String zTemp;
 				Image* pcImage = NULL;
 				if( pcManager->GetTypeAndIcon( zHandler, os::Point( 24, 24 ), &zTemp, &pcImage ) == 0 
 					&& pcImage )
-					pcNode->SetIcon( pcImage );
-				m_pcHandlerList->InsertNode( pcNode, false );
+				{
+					m_apcIcons.push_back( pcImage );
+					os::BitmapImage* pcBitmapImage = dynamic_cast<os::BitmapImage*>( pcImage );
+					if( pcBitmapImage != NULL )
+						sItem.pcIcon = pcBitmapImage->LockBitmap();
+				}
+				m_cHandlers.Add( sItem );
 				
 				
 				if( ( zHandler == zDefaultHandler ) && bValid ) {
@@ -910,8 +917,6 @@ public:
 			}
 		}
 		pcManager->Put();
-		
-		m_pcHandlerList->RefreshLayout();
 	
 	
 		os::HLayoutNode* pcHButtons = new os::HLayoutNode( "h_buttons", 0.0f );
@@ -952,7 +957,10 @@ public:
 		os::Image* pcImage = m_pcIconView->GetImage();
 		m_pcIconView->SetImage( NULL );
 		delete( pcImage );
-		m_pcHandlerList->Clear();
+		m_cHandlers.Clear();
+		for( uint i = 0; i < m_apcIcons.size(); i++ )
+			delete( m_apcIcons[i] );
+		m_apcIcons.clear();
 		return( true );
 	}
 	
@@ -963,8 +971,8 @@ public:
 			case 0:
 			{
 				/* Another handler has been selected */
-				int nSelected = m_pcHandlerList->GetFirstSelected();
-				if( nSelected >= 0 && nSelected < (int)m_pcHandlerList->GetRowCount() )
+				int nSelected = m_pcHandlerList->GetSelected();
+				if( nSelected >= 0 && nSelected < m_cHandlers.GetCount() )
 				{
 					/* Check if the selected handler ist valid */
 					m_pcOpen->SetEnable( m_bHandlerValid[nSelected] );
@@ -976,8 +984,8 @@ public:
 				/* Open has been clicked */
 				if( !m_pcOpen->IsEnabled() )
 					break;
-				int nSelected = m_pcHandlerList->GetFirstSelected();
-				if( nSelected >= 0 && nSelected < (int)m_pcHandlerList->GetRowCount() )
+				int nSelected = m_pcHandlerList->GetSelected();
+				if( nSelected >= 0 && nSelected < m_cHandlers.GetCount() )
 				{
 					if( m_bHandlerValid[nSelected] ) /* Should always be true */
 					{
@@ -1011,7 +1019,9 @@ private:
 	os::LayoutView*		m_pcView;
 	os::ImageView*		m_pcIconView;	
 	os::StringView*		m_pcText;
-	os::TreeView*		m_pcHandlerList;
+	os::ItemList*		m_pcHandlerList;
+	os::VectorItemModel	m_cHandlers;
+	std::vector<os::Image*>	m_apcIcons;	// the handlers' icons (m_cHandlers points at their bitmaps)
 	os::Button*			m_pcOpen;
 	Message				m_cMessage;
 	std::vector<bool>	m_bHandlerValid;

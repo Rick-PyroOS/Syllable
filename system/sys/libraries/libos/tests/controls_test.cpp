@@ -14,6 +14,7 @@
 #include <gui/scrollbar.h>
 #include <gui/timefield.h>
 #include <gui/dropdownmenu.h>
+#include <gui/button.h>
 #include <graphics/controllook.h>
 #include <util/message.h>
 
@@ -356,4 +357,24 @@ TEST( DropdownMenu, SearchDelayDefaultsToProvider )
 	EXPECT_EQ( 150, cMenu.GetSearchDelay() );
 	cMenu.SetSearchDelay( 40 );
 	EXPECT_EQ( 40, cMenu.GetSearchDelay() );
+}
+
+TEST( Button, FrameStylesSetTheLookState )
+{
+	typedef graphics::ControlLook L;
+	const uint32 nFrameBits = L::STATE_FRAME_RECESSED | L::STATE_FRAME_FLAT | L::STATE_NO_FRAME;
+	Button cButton( Rect( 0, 0, 99, 29 ), "button", "Button", NULL );
+	EXPECT_EQ( Button::FRAME_ROUNDED, cButton.GetFrameStyle() );
+	EXPECT_EQ( 0u, cButton.GetLookState() & nFrameBits );
+	cButton.SetFrameStyle( Button::FRAME_RECESSED );
+	EXPECT_EQ( uint32( L::STATE_FRAME_RECESSED ), cButton.GetLookState() & nFrameBits );
+	cButton.SetFrameStyle( Button::FRAME_FLAT );
+	EXPECT_EQ( uint32( L::STATE_FRAME_FLAT ), cButton.GetLookState() & nFrameBits );
+	cButton.SetFrameStyle( Button::FRAME_NONE );
+	EXPECT_EQ( Button::FRAME_NONE, cButton.GetFrameStyle() );
+	EXPECT_EQ( uint32( L::STATE_NO_FRAME ), cButton.GetLookState() & nFrameBits );
+	// The style is kept apart from the frame
+	cButton.SetStyle( Button::STYLE_ACCENT );
+	EXPECT_EQ( Button::FRAME_NONE, cButton.GetFrameStyle() );
+	EXPECT_TRUE( cButton.GetLookState() & L::STATE_ACCENT );
 }

@@ -33,8 +33,10 @@ class	Resource
 public:
     Resource()	{ m_nRefCount = 1; }
 
-    void	AddRef( void )		{ m_nRefCount++;	}
-    void	Release( void )		{ if ( --m_nRefCount == 0 ) delete this; }
+    // Atomic: several threads (an application's, its windows') take and drop
+    // references; only the Release() whose own decrement reaches 0 deletes
+    void	AddRef( void )		{ __sync_fetch_and_add( &m_nRefCount, 1 );	}
+    void	Release( void )		{ if ( __sync_sub_and_fetch( &m_nRefCount, 1 ) == 0 ) delete this; }
     int		GetRefCount( void ) const 	{ return( m_nRefCount ); }
 
 protected:

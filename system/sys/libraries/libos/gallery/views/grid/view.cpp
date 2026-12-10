@@ -49,11 +49,11 @@ GridLayoutView::~GridLayoutView() {
 }
 
 void GridLayoutView::layout() {
-	g_apcIcons[0] = big_icon("icon.png");
-	g_apcIcons[1] = big_icon("align_left.png");
-	g_apcIcons[2] = big_icon("align_center.png");
-	g_apcIcons[3] = big_icon("align_right.png");
-	g_apcIcons[4] = big_icon("toggle_on.png");
+	g_apcIcons[0] = big_icon("icon.svg");
+	g_apcIcons[1] = big_icon("align_left.svg");
+	g_apcIcons[2] = big_icon("align_center.svg");
+	g_apcIcons[3] = big_icon("align_right.svg");
+	g_apcIcons[4] = big_icon("toggle_on.svg");
 
 	os::VLayoutNode* root = new os::VLayoutNode("");
 	root->SetVAlignment(os::ALIGN_TOP);

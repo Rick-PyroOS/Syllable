@@ -21,6 +21,8 @@ class ColorWheel : public Control
 	~ColorWheel();
 
 	virtual void Paint( const Rect& cUpdateRect );
+	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
+	virtual void Activated( bool bIsActive );
 	virtual void MouseDown( const Point& cPosition, uint32 nButtons );
 	virtual void MouseUp( const Point& cPosition, uint32 nButtons, Message * pcData );
 	virtual void MouseMove( const Point & cPosition, int nCode, uint32 nButtons, Message * pcData );
@@ -57,7 +59,7 @@ class ColorWheel : public Control
 	inline bool _CalcWheelColor( int32 x, int32 y, uint32* col, bool bMargin );
 	bool _CalcWheelHSB( int32 x, int32 y, uint32* col );
 	uint32 _CalcColor32Val();
-	void _RenderKnob();
+	void _RenderKnob( graphics::Graphics& cGraphics );
 	Point _CalcKnobPos();
 	void _RenderWheel();
 	void _MakeWheelBuffer();

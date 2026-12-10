@@ -59,6 +59,11 @@ public:
     void	SetCompositing( bool bCompositing );
     bool	GetCompositing() const { return( m_bCompositing ); }
 
+      // Motion: how much the GUI animates, 0 everything, 1 short fades
+      // only, 2 nothing (os::get_motion()).  The applications read it.
+    void	SetMotion( int nMotion );
+    int		GetMotion() const { return( m_nMotion ); }
+
       // Font configuration:
 
     void		       GetDefaultFontNames( os::Message* pcArchive );
@@ -106,6 +111,7 @@ private:
     std::string	m_cWindowDecoratorPath;
     bigtime_t	m_nDoubleClickDelay;
     bool		m_bCompositing;		// SetCompositing()
+    int			m_nMotion;		// SetMotion()
     bool		m_bPopupSelectedWindows;	// Move window to front on "single-click"
     std::map<std::string,os::font_properties> m_cFontSettings;
     std::string	m_cTheme;		// "" when the colours are the user's own

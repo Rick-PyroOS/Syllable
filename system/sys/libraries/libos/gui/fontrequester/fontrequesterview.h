@@ -3,7 +3,7 @@
 
 #include <gui/layoutview.h>
 #include <gui/font.h>
-#include <gui/listview.h>
+#include <gui/itemlist.h>
 #include <gui/window.h>
 #include <gui/spinner.h>
 #include <gui/checkbox.h>
@@ -51,9 +51,15 @@ private:
 		M_FONT_SHEAR_CHANGED,
 	};
 	
-	ListView* pcFontListView;
-	ListView* pcFontFaceListView;
-	ListView* pcFontSizeListView;
+	/** The selected row's text, or "" */
+	static String SelectedText( ItemList* pcList, VectorItemModel* pcModel );
+
+	ItemList* pcFamilyList;
+	ItemList* pcFaceList;
+	ItemList* pcSizeList;
+	VectorItemModel cFamilies;
+	VectorItemModel cFaces;
+	VectorItemModel cSizes;
 	
 	CheckBox* pcAntiCheck;
 	

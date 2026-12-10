@@ -423,6 +423,8 @@ public:
 
 	// Unselect one row (a section, or a disabled row)
 	void Unselect( int i ) { _Set( i, false ); }
+	// Add i to the selection, leaving the rest and the current row
+	void Add( int i ) { _Set( i, true ); }
 
 	void SetCurrent( int i ) { m_nCurrent = i; }
 

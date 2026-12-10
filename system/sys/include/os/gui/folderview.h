@@ -113,8 +113,12 @@ private:
  *	icon, the name and the kind; VIEW_DETAILS a table of name, size, kind
  *	and date that sorts by any column.
  * \par
- *	This takes over from IconDirectoryView; the file operations (new
- *	folder, rename, delete, copy and paste, drag and drop) are not here yet.
+ *	SetFileOperations() adds what a file browser or a file requester
+ *	needs (it took over from IconDirectoryView): a context menu to make a
+ *	folder, open with, show the info, rename, move to the Trash, delete,
+ *	copy and paste (and mount and unmount at "/", empty the Trash),
+ *	Delete and F5, and dragging files out and dropping them in (Ctrl
+ *	copies, Alt links).
  *****************************************************************************/
 class FolderView : public ItemList
 {
@@ -138,6 +142,16 @@ public:
 	/** Launch files through the registrar on invoke when nothing handles
 	 *  on_file_invoked() (default true) */
 	void SetAutoLaunch( bool bAutoLaunch );
+	/** Open folders in the view when they are invoked, and go up with
+	 *  Backspace (default true).  When false, an invoked folder goes to
+	 *  on_file_invoked() like a file and the view stays where it is */
+	void SetOpenFolders( bool bOpen );
+
+	/** The file operations (see above); off by default */
+	void SetFileOperations( bool bEnable );
+	bool HasFileOperations() const;
+	/** Copies, moves and deletes still running: don't delete the view yet */
+	bool JobsPending() const;
 
 	FolderModel* GetFolderModel() const;
 	/** The full paths of the selected rows */
@@ -148,7 +162,7 @@ public:
 	/** A file (not a folder) was invoked */
 	HandlerId on_file_invoked( std::function<void( const String& cPath )> fnHandler );
 	bool remove_handler( HandlerId nId );
-	/** Sent, with a "path", when the folder changes (as IconDirectoryView's) */
+	/** Sent, with a "path", when the folder changes */
 	void SetDirChangeMsg( Message* pcMessage );
 
 	// From View
@@ -156,6 +170,9 @@ public:
 	virtual void DetachedFromWindow();
 	virtual void KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
 	virtual void HandleMessage( Message* pcMessage );
+	virtual void MouseDown( const Point& cPosition, uint32 nButtons );
+	virtual void MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
+	virtual void MouseMove( const Point& cPosition, int nCode, uint32 nButtons, Message* pcData );
 
 private:
 	FolderView( const FolderView& );

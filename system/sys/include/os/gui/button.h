@@ -75,6 +75,14 @@ public:
 		STYLE_DESTRUCTIVE	///< Filled with the error colour
 	};
 
+	/** The button's frame, whatever its Style. */
+	enum FrameStyle {
+		FRAME_ROUNDED,		///< Rounded and raised, with a soft gradient (the default)
+		FRAME_RECESSED,		///< Sunk into the parent: a darker fill with a shadow inside the edge
+		FRAME_FLAT,			///< A plain fill and a border: no gradient or highlight
+		FRAME_NONE			///< No frame or background: only the label and icon (a wash while pressed or on)
+	};
+
 	enum IconPosition {
 		ICON_LEFT,			///< Icon, then label (the default)
 		ICON_RIGHT,			///< Label, then icon
@@ -111,6 +119,10 @@ public:
 	/** How the button is drawn (STYLE_NORMAL by default). */
 	void SetStyle( Style eStyle );
 	Style GetStyle() const;
+
+	/** The frame drawn round the button (FRAME_ROUNDED by default). */
+	void SetFrameStyle( FrameStyle eFrame );
+	FrameStyle GetFrameStyle() const;
 
 	/** The icon; the button takes ownership (deletes it), NULL for none.
 	 *  It is drawn at its own size unless SetIconSize() says otherwise,

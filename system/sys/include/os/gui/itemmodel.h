@@ -60,7 +60,17 @@ struct ItemData
 	Expander eExpander;
 	int nIndent;		///< the depth in a tree, 0 at the top
 
-	ItemData() : pcIcon( NULL ), eKind( ROW ), bEnabled( true ), pUserData( NULL ), eExpander( EXPANDER_NONE ), nIndent( 0 ) {}
+	/** A check box before the title (the row's own, apart from its
+	 *  selection); ItemModel::SetChecked() changes it */
+	enum Check
+	{
+		CHECK_NONE,	///< no check box
+		CHECK_OFF,
+		CHECK_ON
+	};
+	Check eCheck;
+
+	ItemData() : pcIcon( NULL ), eKind( ROW ), bEnabled( true ), pUserData( NULL ), eExpander( EXPANDER_NONE ), nIndent( 0 ), eCheck( CHECK_NONE ) {}
 };
 
 /** Told about changes to an ItemModel.  ItemList is one. */
@@ -73,6 +83,9 @@ public:
 	virtual void ItemsChanged( ItemIndex nFirst, int nCount ) = 0;
 	/** Everything changed: count, rows and order */
 	virtual void ModelReset() = 0;
+	/** The model is being deleted: forget it, and don't call it again
+	 *  (not even RemoveListener()).  The default does nothing */
+	virtual void ModelDeleted() {}
 };
 
 /** \brief The data behind an ItemList.
@@ -108,6 +121,15 @@ public:
 	virtual bool SetExpanded( ItemIndex nIndex, bool bExpanded );
 	/** A tree row's parent row, or -1 (at the top, or not a tree) */
 	virtual ItemIndex GetParent( ItemIndex nIndex ) const;
+	/** Tick or clear a row's check box (ItemData::eCheck); false if the
+	 *  row has none or the model can't change it.  The default does
+	 *  nothing.  A model that changes it sends ItemsChanged() */
+	virtual bool SetChecked( ItemIndex nIndex, bool bChecked );
+	/** Sort the rows by column nColumn's text (column 0 is the title), as
+	 *  a click on a column title asks; false if the model can't.  For each
+	 *  new row, pcOldIndices (if not NULL) gets the row it was, so a list
+	 *  can keep its selection.  The default does nothing */
+	virtual bool SortRows( int nColumn, bool bAscending, std::vector<ItemIndex>* pcOldIndices );
 
 	void AddListener( ItemModelListener* pcListener );
 	void RemoveListener( ItemModelListener* pcListener );
@@ -188,6 +210,8 @@ public:
 	virtual bool IsSection( ItemIndex nIndex ) const;
 	virtual bool HasSections() const;
 	virtual String GetSearchText( ItemIndex nIndex ) const;
+	virtual bool SetChecked( ItemIndex nIndex, bool bChecked );
+	virtual bool SortRows( int nColumn, bool bAscending, std::vector<ItemIndex>* pcOldIndices );
 
 private:
 	std::vector<ItemData> m_cItems;
@@ -258,6 +282,11 @@ public:
 	/** The row a node is shown at, or -1 (a parent is collapsed) */
 	ItemIndex IndexOf( const Node* pcNode ) const;
 
+	/** Sort every node's children by column nColumn's text (column 0 is
+	 *  the title), numbers by value; the tree's shape stays.  Sends
+	 *  ModelReset() */
+	void Sort( int nColumn, bool bAscending );
+
 	// From ItemModel
 	virtual int GetCount() const;
 	virtual void GetItem( ItemIndex nIndex, ItemData* psItem ) const;
@@ -265,6 +294,8 @@ public:
 	virtual bool IsTree() const;
 	virtual bool SetExpanded( ItemIndex nIndex, bool bExpanded );
 	virtual ItemIndex GetParent( ItemIndex nIndex ) const;
+	virtual bool SetChecked( ItemIndex nIndex, bool bChecked );
+	virtual bool SortRows( int nColumn, bool bAscending, std::vector<ItemIndex>* pcOldIndices );
 
 private:
 	TreeItemModel( const TreeItemModel& );

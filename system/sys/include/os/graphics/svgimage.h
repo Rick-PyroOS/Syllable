@@ -27,6 +27,11 @@
 
 typedef struct _cairo cairo_t;		// as <cairo/cairo.h> has it
 
+namespace os
+{
+class BitmapImage;
+}
+
 namespace graphics
 {
 
@@ -95,6 +100,19 @@ public:
 	 *  pcTint may be NULL.  psCairo's state is saved and restored; unlike
 	 *  the Graphics versions, the even-odd fill rule is honoured. */
 	void Draw( cairo_t* psCairo, const os::Rect& cDst, const Colour* pcTint = NULL ) const;
+
+	/** Draw the image, fitted as Draw() fits it, into nWidth x nHeight
+	 *  pixels of B, G, R, A bytes with the alpha not premultiplied (what
+	 *  CS_RGB32 bitmaps, MPTR_RGB32 pointers and the PNG loader use), its
+	 *  rows nBytesPerRow apart.  For where only pixels will do: pointers,
+	 *  and the Image and Bitmap APIs.  pcTint may be NULL.
+	 * \return false if nothing could be drawn (a size of 0, no memory). */
+	bool Rasterise( uint8* pDst, int nWidth, int nHeight, int nBytesPerRow, const Colour* pcTint = NULL ) const;
+	/** The image drawn into a new os::BitmapImage (CS_RGB32) of cSize,
+	 *  for the calls that take an os::Image or an os::Bitmap: icons in
+	 *  menus, buttons and item lists.  The caller owns it.
+	 * \return NULL if it could not be drawn. */
+	os::BitmapImage* ToBitmapImage( const os::IPoint& cSize, const Colour* pcTint = NULL ) const;
 
 private:
 	SVGImage( void* psImage );

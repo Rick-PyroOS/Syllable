@@ -7,6 +7,8 @@
 #include <gui/radiobutton.h>
 #include <gui/slider.h>
 #include <gui/spinner.h>
+#include <gui/switch.h>
+#include <vector>
 #include <gui/guidefines.h>
 #include "../../defines.h"
 
@@ -21,6 +23,7 @@ private:
 	os::CheckBox* checkbox1;
 	os::Slider* slider1;
 	os::Spinner* spinner1;
+	std::vector<os::Switch*> m_cSwitches;	/* follow the gallery's Normal/Disabled state */
 private:
 	void layout();
 	void alignmentChanged(os::alignment);

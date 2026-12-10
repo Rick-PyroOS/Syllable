@@ -91,7 +91,7 @@ SrvBitmap::~SrvBitmap()
 		if( m_bVideoMem )
 			g_pcDispDrv->FreeMemory( m_nVideoMemOffset );
 		else
-			delete[]m_pRaster;
+			free( m_pRaster );	// calloc()'d in the constructor
 	}
 	if( m_hArea >= 0 )
 	{

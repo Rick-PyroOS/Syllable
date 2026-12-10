@@ -217,6 +217,12 @@ void ColorSelector::PostValueChange( const Variant& cNewValue )
 
 void ColorSelector::EnableStatusChanged( bool bEnabled )
 {
+	// Its own controls follow it
+	m->m_pcColorWheel->SetEnable( bEnabled );
+	m->m_pcGradientSlider->SetEnable( bEnabled );
+	m->m_pcRedGradientSlider->SetEnable( bEnabled );
+	m->m_pcGreenGradientSlider->SetEnable( bEnabled );
+	m->m_pcBlueGradientSlider->SetEnable( bEnabled );
 }
 
 /***************************************************************************************************/

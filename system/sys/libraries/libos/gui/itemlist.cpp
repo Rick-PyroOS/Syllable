@@ -25,6 +25,8 @@
 #include "itemlistcore.h"
 
 #include <algorithm>
+#include <map>
+#include <util/locker.h>
 #include <ctype.h>
 #include <math.h>
 #include <memory>
@@ -90,21 +92,67 @@ float ItemDelegate::GetSectionHeight( ItemList* pcList )
 	return text_height() + 12.0f;
 }
 
+// The layouts of the lines drawn lately, by text and alignment.  A
+// TextLayout makes its own Pango context and shapes its text when it is
+// measured; drawing the same rows again (scrolling, hover, selection)
+// reuses both.  Shared by every list in the process (the windows draw from
+// their own threads, so it is locked); emptied when it gets big
+typedef std::pair<std::string, int> LineKey;
+static const size_t MAX_CACHED_LINES = 1024;
+static os::Locker* g_pcLineLock = new os::Locker( "itemlist_lines" );
+static std::map<LineKey, graphics::TextLayout*>* g_pcLines = new std::map<LineKey, graphics::TextLayout*>;
+
 // Text in one line, cut with "..." when it doesn't fit
 static void draw_line( graphics::Graphics& cGraphics, const Rect& cRect, const String& cText, const graphics::Colour& cColour,
 		       graphics::eAlignmentMode eAlign = graphics::TEXTLAYOUT_ALIGN_LEFT )
 {
 	if( cText.empty() || cRect.Width() < 4.0f )
 		return;
-	graphics::TextLayout cLayout;
-	cLayout.SetText( cText );
-	cLayout.SetEllipsize( graphics::TEXTLAYOUT_ELLIPSIZE_END );
-	cLayout.SetSingleParagraphMode( true );
-	cLayout.SetAlignment( eAlign );
-	cLayout.SetVertAlignment( graphics::TEXTLAYOUT_ALIGN_MIDDLE );
+	os::AutoLocker cLock( g_pcLineLock );
+	LineKey cKey( cText.const_str(), ( int )eAlign );
+	std::map<LineKey, graphics::TextLayout*>::iterator i = g_pcLines->find( cKey );
+	graphics::TextLayout* pcLayout;
+	if( i != g_pcLines->end() )
+		pcLayout = i->second;
+	else
+	{
+		if( g_pcLines->size() >= MAX_CACHED_LINES )
+		{
+			for( i = g_pcLines->begin(); i != g_pcLines->end(); ++i )
+				delete i->second;
+			g_pcLines->clear();
+		}
+		pcLayout = new graphics::TextLayout();
+		pcLayout->SetText( cText );
+		pcLayout->SetEllipsize( graphics::TEXTLAYOUT_ELLIPSIZE_END );
+		pcLayout->SetSingleParagraphMode( true );
+		pcLayout->SetAlignment( eAlign );
+		pcLayout->SetVertAlignment( graphics::TEXTLAYOUT_ALIGN_MIDDLE );
+		( *g_pcLines )[cKey] = pcLayout;
+	}
 	graphics::PenStyle cPen( cColour );
 	cGraphics.SetPen( cPen );
-	cGraphics.DrawTextLayout( cRect, cLayout );
+	cGraphics.DrawTextLayout( cRect, *pcLayout );
+}
+
+// A row's check box (ItemData::eCheck): its size, and where it goes when
+// the row's content starts at vLeft
+static const float CHECK_SIZE = 14.0f;
+static Rect check_rect_at( float vLeft, const Rect& cRow )
+{
+	float vTop = floor( cRow.top + ( cRow.Height() + 1.0f - CHECK_SIZE ) / 2.0f );
+	return Rect( vLeft, vTop, vLeft + CHECK_SIZE - 1.0f, vTop + CHECK_SIZE - 1.0f );
+}
+
+// The check box's state: STATE_CHECKED when ticked, dimmed with the row
+static uint32 check_state( const ItemData& sItem, uint32 nRowState )
+{
+	uint32 nState = 0;
+	if( sItem.eCheck == ItemData::CHECK_ON )
+		nState |= ControlLook::STATE_CHECKED;
+	if( !sItem.bEnabled || ( nRowState & ControlLook::STATE_DISABLED ) )
+		nState |= ControlLook::STATE_DISABLED;
+	return nState;
 }
 
 // The expander's state: STATE_CHECKED when open, and the row's
@@ -171,6 +219,12 @@ void ItemDelegate::DrawItem( graphics::Graphics& cGraphics, ItemList* pcList, co
 						pcLook->DrawTreeExpander( cGraphics, pcList, cExpander, expander_state( sItem, nState ) );
 					cCell.left = cExpander.right + 5.0f;
 				}
+				if( sItem.eCheck != ItemData::CHECK_NONE )
+				{
+					Rect cBox = check_rect_at( cCell.left, cRect );
+					pcLook->DrawCheckBox( cGraphics, pcList, cBox, check_state( sItem, nState ) );
+					cCell.left = cBox.right + 7.0f;
+				}
 				if( sItem.pcIcon != NULL )
 				{
 					float vIcon = pcList->GetIconSize();
@@ -199,6 +253,14 @@ void ItemDelegate::DrawItem( graphics::Graphics& cGraphics, ItemList* pcList, co
 		if( sItem.eExpander != ItemData::EXPANDER_NONE )
 			pcLook->DrawTreeExpander( cGraphics, pcList, cExpander, expander_state( sItem, nState ) );
 		r.left = cExpander.right + 5.0f;
+	}
+
+	// Check box
+	if( sItem.eCheck != ItemData::CHECK_NONE )
+	{
+		Rect cBox = check_rect_at( r.left, cRect );
+		pcLook->DrawCheckBox( cGraphics, pcList, cBox, check_state( sItem, nState ) );
+		r.left = cBox.right + 7.0f;
 	}
 
 	// Icon
@@ -245,7 +307,9 @@ void ItemDelegate::DrawTile( graphics::Graphics& cGraphics, ItemList* pcList, co
 			     const ItemData& sItem, uint32 nState )
 {
 	ControlLook* pcLook = ControlLook::Get();
-	pcLook->DrawGridTile( cGraphics, pcList, cRect, nState );
+	const bool bIcons = pcList->GetGridStyle() == ItemList::GRID_ICONS;
+	if( !bIcons )
+		pcLook->DrawGridTile( cGraphics, pcList, cRect, nState );
 
 	graphics::Colour cText( graphics::Colour::COL_TEXT );
 	graphics::Colour cBackground( graphics::Colour::COL_NORMAL );
@@ -274,6 +338,25 @@ void ItemDelegate::DrawTile( graphics::Graphics& cGraphics, ItemList* pcList, co
 	if( !cInner.IsValid() )
 		return;
 	float vTextTop = cInner.bottom - 2.0f * vLine + 1.0f;
+	if( bIcons )
+	{
+		// The highlight goes round the icon and the label, not the tile;
+		// the keyboard's item gets the focus ring (STATE_ACTIVE) in a
+		// multi-select list, where it can be apart from the selection
+		float vWidth = pcList->GetIconSize();
+		vWidth = std::max( vWidth, std::min( pcList->GetStringWidth( sItem.cTitle ), cInner.Width() + 1.0f ) );
+		if( nLines == 2 )
+			vWidth = std::max( vWidth, std::min( pcList->GetStringWidth( sItem.cSubtitle ), cInner.Width() + 1.0f ) );
+		vWidth = std::min( vWidth + 12.0f, cRect.Width() + 1.0f - 4.0f );
+		float vCentre = floor( ( cRect.left + cRect.right + 1.0f ) / 2.0f );
+		Rect cHighlight( floor( vCentre - vWidth / 2.0f ), cRect.top + 3.0f, 0.0f,
+				 std::min( cRect.bottom - 2.0f, vTextTop + nLines * vLine + 2.0f ) );
+		cHighlight.right = cHighlight.left + ceil( vWidth ) - 1.0f;
+		uint32 nIconState = nState & ~ControlLook::STATE_ACTIVE;
+		if( pcList->IsMultiSelect() && nIndex == pcList->GetSelected() && ( nState & ControlLook::STATE_FOCUSED ) )
+			nIconState |= ControlLook::STATE_ACTIVE;
+		pcLook->DrawIconItem( cGraphics, pcList, cHighlight, nIconState );
+	}
 	if( sItem.pcIcon != NULL )
 	{
 		float vRoom = std::min( cInner.Width() + 1.0f, vTextTop - 6.0f - cInner.top );
@@ -309,6 +392,7 @@ public:
 	virtual void ItemsRemoved( ItemIndex nFirst, int nCount ) { m_pcList->_ModelRemoved( nFirst, nCount ); }
 	virtual void ItemsChanged( ItemIndex nFirst, int nCount ) { m_pcList->_ModelChanged( nFirst, nCount ); }
 	virtual void ModelReset() { m_pcList->_ModelReset(); }
+	virtual void ModelDeleted() { m_pcList->_ModelDeleted(); }
 private:
 	ItemList* m_pcList;
 };
@@ -348,21 +432,7 @@ private:
 };
 }
 
-// A left-right arrow pointer for resizing columns, in the appserver's
-// MPTR_MONO format (0 clear, 2 black, 3 white)
-#define RESIZE_POINTER_WIDTH  15
-#define RESIZE_POINTER_HEIGHT 9
-static uint8 g_anResizePointer[] = {
-	0,0,0,0,0,0,3,3,3,0,0,0,0,0,0,
-	0,0,0,3,0,0,3,2,3,0,0,3,0,0,0,
-	0,0,3,2,3,0,3,2,3,0,3,2,3,0,0,
-	0,3,2,2,3,3,3,2,3,3,3,2,2,3,0,
-	3,2,2,2,2,2,2,2,2,2,2,2,2,2,3,
-	0,3,2,2,3,3,3,2,3,3,3,2,2,3,0,
-	0,0,3,2,3,0,3,2,3,0,3,2,3,0,0,
-	0,0,0,3,0,0,3,2,3,0,0,3,0,0,0,
-	0,0,0,0,0,0,3,3,3,0,0,0,0,0,0,
-};
+#include "themecursor.h"
 
 static const float MIN_COLUMN_WIDTH = 24.0f;
 
@@ -393,6 +463,16 @@ public:
 	ItemIndex nHover;
 	ItemIndex nPressed;
 	bool bWindowActive;
+	bool bEnabled;
+
+	// A press that may become a drag: of the selection (pressed on a
+	// selected row), or a rectangle that selects (multi-select)
+	enum Gesture { GESTURE_NONE, GESTURE_PENDING, GESTURE_MARQUEE };
+	Gesture eGesture;
+	bool bPressOnSelected;
+	Point cPressPos;		// where the press was, in the view
+	Point cMarqueeFrom, cMarqueeTo;	// the rectangle's corners, in the content (y from the first row)
+	std::vector<ItemIndex> cMarqueeBase;	// what stays selected (Ctrl, Shift)
 
 	std::string cTyped;
 	bigtime_t nTypedTime;
@@ -403,6 +483,8 @@ public:
 	CallbackList<int, bool> cSortHandlers;
 	CallbackList<ItemIndex> cResizeHandlers;
 	CallbackList<ItemIndex, bool> cExpandHandlers;
+	CallbackList<ItemIndex, bool> cCheckHandlers;
+	std::vector<std::pair<HandlerId, std::function<bool( const Point& )> > > cDragHandlers;
 
 	std::vector<ItemListColumn> cColumns;
 	ItemListHeader* pcHeader;
@@ -411,6 +493,7 @@ public:
 	bool bSortAscending;
 
 	bool bGrid;
+	ItemList::GridStyle eGridStyle;
 	Point cTileSize;
 	mutable itemlist::GridLayout cGrid;
 	mutable bool bGridDirty;
@@ -433,6 +516,7 @@ public:
 		nSortColumn = -1;
 		bSortAscending = true;
 		bGrid = false;
+		eGridStyle = ItemList::GRID_TILES;
 		cTileSize = Point( 96.0f, 96.0f );
 		bGridDirty = true;
 		vGridWidth = -1.0f;
@@ -442,6 +526,9 @@ public:
 		nHover = -1;
 		nPressed = -1;
 		bWindowActive = true;
+		bEnabled = true;
+		eGesture = GESTURE_NONE;
+		bPressOnSelected = false;
 		nTypedTime = 0;
 		nNextId = FIRST_LIST_HANDLER;
 		pcSelectionMessage = NULL;
@@ -474,12 +561,14 @@ void ItemListHeader::SetCursor( bool bResize )
 {
 	if( bResize == m_bCursor )
 		return;
-	m_bCursor = bResize;
+	// The theme's left-right pointer over the edge between two titles
 	if( bResize )
-		Application::GetInstance()->PushCursor( MPTR_MONO, g_anResizePointer, RESIZE_POINTER_WIDTH, RESIZE_POINTER_HEIGHT,
-							IPoint( RESIZE_POINTER_WIDTH / 2, RESIZE_POINTER_HEIGHT / 2 ) );
+		m_bCursor = os_priv::push_theme_cursor( "resize-ew" );
 	else
+	{
+		m_bCursor = false;
 		Application::GetInstance()->PopCursor();
+	}
 }
 
 void ItemListHeader::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
@@ -487,9 +576,17 @@ void ItemListHeader::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphi
 	ControlLook* pcLook = ControlLook::Get();
 	Rect cBounds = GetBounds();
 	uint32 nBase = m_pcList->m->bWindowActive ? 0 : ControlLook::STATE_INACTIVE_WINDOW;
+	if( !m_pcList->IsEnabled() )
+		nBase |= ControlLook::STATE_DISABLED;
 	pcLook->DrawListHeader( cGraphics, this, cBounds, nBase );
 
 	graphics::Colour cText( graphics::Colour::COL_TEXT );
+	if( !m_pcList->IsEnabled() )
+	{
+		graphics::Colour cNormal( graphics::Colour::COL_NORMAL );
+		cText = graphics::Colour( ( cText.m_nRed + cNormal.m_nRed ) / 2.0, ( cText.m_nGreen + cNormal.m_nGreen ) / 2.0,
+					  ( cText.m_nBlue + cNormal.m_nBlue ) / 2.0 );
+	}
 	float vX = 0.0f;
 	for( int c = 0; c < m_pcList->GetColumnCount(); ++c )
 	{
@@ -531,7 +628,7 @@ void ItemListHeader::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphi
 
 void ItemListHeader::MouseDown( const Point& cPos, uint32 nButton )
 {
-	if( nButton != 1 )
+	if( nButton != 1 || !m_pcList->IsEnabled() )
 		return;
 	int nEdge = EdgeAt( cPos.x );
 	if( nEdge >= 0 )
@@ -576,7 +673,7 @@ void ItemListHeader::MouseMove( const Point& cPos, int nCode, uint32 nButtons, M
 		m_pcList->SetColumnWidth( m_nResizing, cPos.x - m_vGrab );
 		return;
 	}
-	bool bInside = ( nCode != MOUSE_EXITED && nCode != MOUSE_OUTSIDE );
+	bool bInside = ( nCode != MOUSE_EXITED && nCode != MOUSE_OUTSIDE ) && m_pcList->IsEnabled();
 	bool bEdge = bInside && EdgeAt( cPos.x ) >= 0;
 	SetCursor( bEdge && ( nButtons & 1 ) == 0 );
 	// No title is highlighted while the pointer is on an edge: a click
@@ -706,6 +803,17 @@ void ItemList::_ModelReset()
 	// SortBy() selects the same rows again and reports the change once
 	if( !cOld.empty() && !m->bSorting )
 		_SelectionChanged( cOld );
+}
+
+// The model was deleted under the list (usually as the window closes): empty
+// the list quietly, with no repaint and no selection events
+void ItemList::_ModelDeleted()
+{
+	m->pcModel = NULL;
+	m->cOffsets.Reset( 0, section_test( NULL ) );
+	m->bGridDirty = true;
+	m->cSelection.Reset( 0 );
+	m->nHover = m->nPressed = -1;
 }
 
 void ItemList::_ModelInserted( ItemIndex nFirst, int nCount )
@@ -914,6 +1022,30 @@ void ItemList::Select( ItemIndex nIndex, bool bExtend )
 	_MoveTo( nIndex, bExtend );
 }
 
+void ItemList::SetSelected( ItemIndex nIndex, bool bSelected )
+{
+	if( !_IsSelectable( nIndex ) || bSelected == m->cSelection.IsSelected( nIndex ) )
+		return;
+	if( !m->cSelection.IsMulti() )
+	{
+		if( bSelected )
+			Select( nIndex );
+		else
+			ClearSelection();
+		return;
+	}
+	std::vector<ItemIndex> cOld;
+	m->cSelection.GetSelected( &cOld );
+	if( bSelected )
+	{
+		m->cSelection.Add( nIndex );
+		m->cSelection.SetCurrent( nIndex );
+	}
+	else
+		m->cSelection.Unselect( nIndex );
+	_SelectionChanged( cOld );
+}
+
 void ItemList::ClearSelection()
 {
 	std::vector<ItemIndex> cOld;
@@ -1070,8 +1202,16 @@ bool ItemList::remove_handler( HandlerId nId )
 {
 	if( m->cSelectionHandlers.Remove( nId ) || m->cInvokeHandlers.Remove( nId ) ||
 	    m->cHoverHandlers.Remove( nId ) || m->cMenuHandlers.Remove( nId ) || m->cSortHandlers.Remove( nId ) ||
-	    m->cResizeHandlers.Remove( nId ) || m->cExpandHandlers.Remove( nId ) )
+	    m->cResizeHandlers.Remove( nId ) || m->cExpandHandlers.Remove( nId ) || m->cCheckHandlers.Remove( nId ) )
 		return true;
+	for( size_t i = 0; i < m->cDragHandlers.size(); ++i )
+	{
+		if( m->cDragHandlers[i].first == nId )
+		{
+			m->cDragHandlers.erase( m->cDragHandlers.begin() + i );
+			return true;
+		}
+	}
 	return View::remove_handler( nId );
 }
 
@@ -1096,6 +1236,9 @@ uint32 ItemList::_RowState( ItemIndex nIndex ) const
 		nState |= ControlLook::STATE_FOCUSED;
 	if( !m->bWindowActive )
 		nState |= ControlLook::STATE_INACTIVE_WINDOW;
+	if( !m->bEnabled )
+		nState = ( nState & ~( ControlLook::STATE_FOCUSED | ControlLook::STATE_HOVER | ControlLook::STATE_ACTIVE ) ) |
+			 ControlLook::STATE_DISABLED;
 	return nState;
 }
 
@@ -1112,16 +1255,13 @@ void ItemList::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 	Rect cContent( 0, cBounds.top, vWidth - 1.0f, cBounds.bottom );
 	pcLook->DrawBackground( cGraphics, this, cContent & cUpdateRect, 0 );
 
-	if( m->pcModel == NULL || m->Count() == 0 )
-		return;
 	ItemDelegate* pcDelegate = m->Delegate();
 	const float vRowsTop = _RowsTop();
 	float vTop = std::max( cUpdateRect.top, vRowsTop ) - vRowsTop + m->vScroll;
 	float vBottom = std::min( cUpdateRect.bottom, cBounds.bottom ) - vRowsTop + m->vScroll;
-	if( vBottom < vTop )
-		return;
+	const int nCount = ( m->pcModel == NULL || vBottom < vTop ) ? 0 : m->Count();
 	ItemData sItem;
-	for( int i = _FirstAt( vTop ); i >= 0 && i < m->Count(); ++i )
+	for( int i = nCount > 0 ? _FirstAt( vTop ) : -1; i >= 0 && i < nCount; ++i )
 	{
 		float vY = _Offset( i );
 		if( vY > vBottom )
@@ -1139,6 +1279,8 @@ void ItemList::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 		else
 			pcDelegate->DrawItem( cGraphics, this, cRow, i, sItem, nState );
 	}
+	if( m->eGesture == Private::GESTURE_MARQUEE )
+		pcLook->DrawSelectionMarquee( cGraphics, this, _MarqueeRect(), ControlLook::STATE_FOCUSED );
 }
 
 void ItemList::AttachedToWindow()
@@ -1202,6 +1344,8 @@ Point ItemList::GetPreferredSize( bool bLargest ) const
 
 void ItemList::MouseDown( const Point& cPosition, uint32 nButton )
 {
+	if( !m->bEnabled )
+		return;
 	MakeFocus( true );
 	ItemIndex n = IndexAt( cPosition );
 	Message* pcMsg = GetLooper() != NULL ? GetLooper()->GetCurrentMessage() : NULL;
@@ -1222,8 +1366,26 @@ void ItemList::MouseDown( const Point& cPosition, uint32 nButton )
 			return;
 		}
 	}
-	if( !_IsSelectable( n ) )
+	// So does a click on its check box
+	if( nButton == 1 && n >= 0 && GetCheckRect( n ).DoIntersect( cPosition ) )
+	{
+		_ToggleCheck( n );
 		return;
+	}
+	if( !_IsSelectable( n ) )
+	{
+		// Empty space: a click there clears the selection, and a drag
+		// from there selects with a rectangle (multi-select)
+		if( nButton == 1 && m->cSelection.IsMulti() )
+		{
+			if( !( nQualifiers & ( QUAL_CTRL | QUAL_SHIFT ) ) )
+				ClearSelection();
+			m->eGesture = Private::GESTURE_PENDING;
+			m->bPressOnSelected = false;
+			m->cPressPos = cPosition;
+		}
+		return;
+	}
 
 	if( nButton == 2 )
 	{
@@ -1236,6 +1398,7 @@ void ItemList::MouseDown( const Point& cPosition, uint32 nButton )
 		return;
 
 	m->nPressed = n;
+	const bool bWasSelected = m->cSelection.IsSelected( n );
 	if( ( nQualifiers & QUAL_CTRL ) && m->cSelection.IsMulti() )
 	{
 		std::vector<ItemIndex> cOld;
@@ -1243,14 +1406,41 @@ void ItemList::MouseDown( const Point& cPosition, uint32 nButton )
 		m->cSelection.Toggle( n );
 		_SelectionChanged( cOld );
 	}
+	else if( bWasSelected && m->cSelection.IsMulti() && !( nQualifiers & QUAL_SHIFT ) && m->cSelection.SelectedCount() > 1 )
+	{
+		// Pressed on one of several selected rows: they stay selected, so
+		// a drag takes them all; a click without a drag selects just this
+		// one (in MouseUp())
+		m->cSelection.SetCurrent( n );
+	}
 	else
 		_MoveTo( n, ( nQualifiers & QUAL_SHIFT ) != 0 );
+	m->eGesture = Private::GESTURE_PENDING;
+	m->bPressOnSelected = bWasSelected && !( nQualifiers & ( QUAL_CTRL | QUAL_SHIFT ) );
+	m->cPressPos = cPosition;
 	if( nClicks == 2 && m->cSelection.IsSelected( n ) )
+	{
+		m->eGesture = Private::GESTURE_NONE;
 		InvokeSelected();
+	}
 }
 
 void ItemList::MouseUp( const Point& cPosition, uint32 nButton, Message* pcData )
 {
+	if( m->eGesture == Private::GESTURE_MARQUEE )
+	{
+		Invalidate( _MarqueeRect().Resize( -2.0f, -2.0f, 2.0f, 2.0f ) );
+		m->eGesture = Private::GESTURE_NONE;
+		m->cMarqueeBase.clear();
+		Flush();
+	}
+	else if( m->eGesture == Private::GESTURE_PENDING && m->bPressOnSelected && m->nPressed >= 0 &&
+		 m->cSelection.SelectedCount() > 1 && IndexAt( cPosition ) == m->nPressed )
+	{
+		// A click (no drag) on one of several selected rows
+		_MoveTo( m->nPressed, false );
+	}
+	m->eGesture = Private::GESTURE_NONE;
 	if( m->nPressed >= 0 )
 	{
 		InvalidateItem( m->nPressed );
@@ -1263,6 +1453,49 @@ void ItemList::MouseUp( const Point& cPosition, uint32 nButton, Message* pcData 
 
 void ItemList::MouseMove( const Point& cPosition, int nCode, uint32 nButtons, Message* pcData )
 {
+	if( !m->bEnabled )
+	{
+		_SetHover( -1 );
+		return;
+	}
+	if( m->eGesture == Private::GESTURE_MARQUEE && ( nButtons & 1 ) )
+	{
+		_UpdateMarquee( cPosition );
+		return;
+	}
+	if( m->eGesture == Private::GESTURE_PENDING && ( nButtons & 1 ) &&
+	    ( fabs( cPosition.x - m->cPressPos.x ) > 4.0f || fabs( cPosition.y - m->cPressPos.y ) > 4.0f ) )
+	{
+		// Pressed on the selection and moved: the app drags it
+		if( m->bPressOnSelected && !m->cDragHandlers.empty() )
+		{
+			m->eGesture = Private::GESTURE_NONE;
+			if( m->nPressed >= 0 )
+				InvalidateItem( m->nPressed );
+			m->nPressed = -1;
+			std::shared_ptr<bool> pbAlive = m->pbAlive;
+			std::vector<std::pair<HandlerId, std::function<bool( const Point& )> > > cHandlers = m->cDragHandlers;
+			for( size_t i = 0; i < cHandlers.size() && *pbAlive; ++i )
+				if( cHandlers[i].second( m->cPressPos ) )
+					return;
+			return;
+		}
+		// Otherwise, in a multi-select list, a rectangle selects
+		if( m->cSelection.IsMulti() )
+		{
+			m->eGesture = Private::GESTURE_MARQUEE;
+			if( m->nPressed >= 0 )
+				InvalidateItem( m->nPressed );
+			m->nPressed = -1;
+			m->cSelection.GetSelected( &m->cMarqueeBase );
+			m->cMarqueeFrom = Point( std::max( 0.0f, std::min( m->cPressPos.x, _ContentWidth() - 1.0f ) ),
+						 m->cPressPos.y - _RowsTop() + m->vScroll );
+			m->cMarqueeTo = m->cMarqueeFrom;
+			_UpdateMarquee( cPosition );
+			return;
+		}
+		m->eGesture = Private::GESTURE_NONE;
+	}
 	bool bInside = ( nCode != MOUSE_EXITED && nCode != MOUSE_OUTSIDE );
 	ItemIndex n = bInside ? IndexAt( cPosition ) : -1;
 	if( !_IsSelectable( n ) )
@@ -1275,6 +1508,126 @@ void ItemList::MouseMove( const Point& cPosition, int nCode, uint32 nButtons, Me
 		m->nPressed = n;
 		_MoveTo( n, false );
 	}
+}
+
+// The selection rectangle, in the view
+Rect ItemList::_MarqueeRect() const
+{
+	const float vOffset = _RowsTop() - m->vScroll;
+	Rect cRect( std::min( m->cMarqueeFrom.x, m->cMarqueeTo.x ), std::min( m->cMarqueeFrom.y, m->cMarqueeTo.y ) + vOffset,
+		    std::max( m->cMarqueeFrom.x, m->cMarqueeTo.x ), std::max( m->cMarqueeFrom.y, m->cMarqueeTo.y ) + vOffset );
+	return cRect;
+}
+
+// The rectangle's far corner moved to cPos: scroll when it is past the
+// top or the bottom, and select what it covers (and what was selected
+// when it started)
+void ItemList::_UpdateMarquee( const Point& cPos )
+{
+	Rect cOldRect = _MarqueeRect();
+	const float vRowsTop = _RowsTop();
+	if( cPos.y < vRowsTop )
+		_SetScroll( m->vScroll - ( vRowsTop - cPos.y ) );
+	else if( cPos.y > GetBounds().bottom )
+		_SetScroll( m->vScroll + ( cPos.y - GetBounds().bottom ) );
+	const float vBottom = std::max( 0.0f, ( float )_Total() - 1.0f );
+	m->cMarqueeTo = Point( std::max( 0.0f, std::min( cPos.x, _ContentWidth() - 1.0f ) ),
+			       std::max( 0.0f, std::min( cPos.y - vRowsTop + m->vScroll, vBottom ) ) );
+
+	const float y0 = std::min( m->cMarqueeFrom.y, m->cMarqueeTo.y );
+	const float y1 = std::max( m->cMarqueeFrom.y, m->cMarqueeTo.y );
+	Rect cMarquee = _MarqueeRect();
+
+	std::vector<ItemIndex> cOld;
+	m->cSelection.GetSelected( &cOld );
+	m->cSelection.Clear();
+	for( size_t i = 0; i < m->cMarqueeBase.size(); ++i )
+		m->cSelection.Add( m->cMarqueeBase[i] );
+	ItemIndex nLast = -1;
+	const int nCount = m->Count();
+	for( int i = nCount > 0 ? _FirstAt( y0 ) : -1; i >= 0 && i < nCount; ++i )
+	{
+		if( _Offset( i ) > y1 )
+			break;
+		if( !_IsSelectable( i ) )
+			continue;
+		// A row is in it when the rectangle crosses it; a tile, when the
+		// rectangle touches the tile itself, not the gap around it
+		if( m->bGrid && !GetItemRect( i ).DoIntersect( cMarquee ) )
+			continue;
+		m->cSelection.Add( i );
+		nLast = i;
+	}
+	if( nLast >= 0 )
+		m->cSelection.SetCurrent( nLast );
+
+	Invalidate( Rect( cOldRect ).Resize( -2.0f, -2.0f, 2.0f, 2.0f ) );
+	Invalidate( Rect( cMarquee ).Resize( -2.0f, -2.0f, 2.0f, 2.0f ) );
+	_SelectionChanged( cOld );
+	Flush();
+}
+
+// Tick or clear a row's check box, through the model
+void ItemList::_ToggleCheck( ItemIndex nIndex )
+{
+	if( m->pcModel == NULL || nIndex < 0 || nIndex >= m->Count() )
+		return;
+	ItemData sItem;
+	m->pcModel->GetItem( nIndex, &sItem );
+	if( sItem.eCheck == ItemData::CHECK_NONE || !sItem.bEnabled )
+		return;
+	const bool bChecked = sItem.eCheck != ItemData::CHECK_ON;
+	if( !m->pcModel->SetChecked( nIndex, bChecked ) )
+		return;
+	InvalidateItem( nIndex );
+	Flush();
+	m->cCheckHandlers( nIndex, bChecked );
+}
+
+Rect ItemList::GetCheckRect( ItemIndex nIndex ) const
+{
+	if( nIndex < 0 || nIndex >= m->Count() || m->pcModel == NULL || m->bGrid )
+		return Rect();
+	ItemData sItem;
+	m->pcModel->GetItem( nIndex, &sItem );
+	if( sItem.eCheck == ItemData::CHECK_NONE )
+		return Rect();
+	Rect cRow = GetItemRect( nIndex );
+	float vLeft = ( GetColumnCount() > 0 ? GetCellRect( nIndex, 0 ).left : cRow.left ) + 12.0f;
+	if( m->pcModel->IsTree() )
+		vLeft = GetExpanderRect( nIndex ).right + 5.0f;
+	return check_rect_at( vLeft, cRow );
+}
+
+void ItemList::SetEnable( bool bEnabled )
+{
+	if( bEnabled == m->bEnabled )
+		return;
+	m->bEnabled = bEnabled;
+	m->nHover = -1;
+	m->nPressed = -1;
+	m->eGesture = Private::GESTURE_NONE;
+	if( m->pcHeader != NULL )
+		m->pcHeader->Invalidate();
+	Invalidate();
+	Flush();
+}
+
+bool ItemList::IsEnabled() const
+{
+	return m->bEnabled;
+}
+
+HandlerId ItemList::on_check( std::function<void( ItemIndex nIndex, bool bChecked )> fnHandler )
+{
+	return m->cCheckHandlers.Add( std::move( fnHandler ), m->nNextId++ );
+}
+
+HandlerId ItemList::on_drag( std::function<bool( const Point& cPos )> fnHandler )
+{
+	HandlerId nId = m->nNextId++;
+	m->cDragHandlers.push_back( std::make_pair( nId, std::move( fnHandler ) ) );
+	return nId;
 }
 
 void ItemList::WheelMoved( const Point& cDelta )
@@ -1290,6 +1643,11 @@ void ItemList::WheelMoved( const Point& cDelta )
 
 void ItemList::KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers )
 {
+	if( !m->bEnabled )
+	{
+		View::KeyDown( pzString, pzRawString, nQualifiers );
+		return;
+	}
 	bool bShift = ( nQualifiers & QUAL_SHIFT ) != 0 && m->cSelection.IsMulti();
 	bool bCtrl = ( nQualifiers & QUAL_CTRL ) != 0;
 	int nCount = m->Count();
@@ -1406,6 +1764,17 @@ void ItemList::KeyDown( const char* pzString, const char* pzRawString, uint32 nQ
 				InvokeSelected();
 				return;
 			case ' ':
+				// Space ticks the current row's check box, if it has one
+				if( nCurrent >= 0 && m->cTyped.empty() && m->pcModel != NULL )
+				{
+					ItemData sItem;
+					m->pcModel->GetItem( nCurrent, &sItem );
+					if( sItem.eCheck != ItemData::CHECK_NONE )
+					{
+						_ToggleCheck( nCurrent );
+						return;
+					}
+				}
 				if( m->cSelection.IsMulti() && nCurrent >= 0 && m->cTyped.empty() )
 				{
 					std::vector<ItemIndex> cOld;
@@ -1701,11 +2070,14 @@ float ItemList::GetHeaderHeight() const
 
 void ItemList::SortBy( int nColumn, bool bAscending )
 {
-	if( nColumn >= GetColumnCount() )
+	// A list without columns (a grid, plain rows) sorts by the model's
+	// columns all the same: 0 is the title
+	if( GetColumnCount() > 0 && nColumn >= GetColumnCount() )
 		return;
 	m->nSortColumn = nColumn;
 	m->bSortAscending = bAscending;
-	m->pcHeader->Invalidate();
+	if( m->pcHeader != NULL )
+		m->pcHeader->Invalidate();
 	Flush();
 	if( nColumn < 0 )
 		return;
@@ -1714,8 +2086,7 @@ void ItemList::SortBy( int nColumn, bool bAscending )
 		m->cSortHandlers( nColumn, bAscending );
 		return;
 	}
-	VectorItemModel* pcVector = dynamic_cast<VectorItemModel*>( m->pcModel );
-	if( pcVector == NULL )
+	if( m->pcModel == NULL )
 		return;
 
 	// Sort, then select the same rows at their new places
@@ -1724,8 +2095,10 @@ void ItemList::SortBy( int nColumn, bool bAscending )
 	ItemIndex nCurrent = m->cSelection.Current();
 	std::vector<ItemIndex> cOld;
 	m->bSorting = true;
-	pcVector->Sort( nColumn, bAscending, &cOld );
+	bool bSorted = m->pcModel->SortRows( nColumn, bAscending, &cOld );
 	m->bSorting = false;
+	if( !bSorted )
+		return;
 	if( cSelected.empty() )
 		return;
 	std::vector<ItemIndex> cNewOf( cOld.size(), -1 );
@@ -1803,6 +2176,23 @@ void ItemList::SetTileSize( const Point& cSize )
 Point ItemList::GetTileSize() const
 {
 	return m->cTileSize;
+}
+
+void ItemList::SetGridStyle( GridStyle eStyle )
+{
+	if( eStyle == m->eGridStyle )
+		return;
+	m->eGridStyle = eStyle;
+	if( m->bGrid )
+	{
+		Invalidate();
+		Flush();
+	}
+}
+
+ItemList::GridStyle ItemList::GetGridStyle() const
+{
+	return m->eGridStyle;
 }
 
 int ItemList::GetGridColumns() const

@@ -7,6 +7,9 @@
 #include <math.h>
 
 #include "colorview.h"
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
+#include <graphics/textlayout.h>
 
 using namespace os;
 
@@ -60,32 +63,36 @@ Point ColorView::GetPreferredSize( bool bLargest ) const
 
 void ColorView::Paint( const Rect& cUpdateRect )
 {
-	Rect cBounds = GetBounds();
+	// Drawn in Paint( const Rect&, graphics::Graphics& ), with the control look
+}
 
+void ColorView::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
+{
+	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
+	Rect cBounds = GetBounds();
+	pcLook->DrawBackground( cGraphics, this, cBounds, 0 );
+
+	// The values above the sample, when there is room
 	Rect cTextBox = cBounds;
-	Point cTextSize = GetTextExtent( m->m_cText );
-	cTextBox.bottom = cTextSize.y + 5;
+	cTextBox.bottom = m->m_cTextSize.y + 5;
 	Rect cColorBox = cBounds;
-	cColorBox.top = cTextBox.bottom;
+	cColorBox.top = cTextBox.bottom + 4;
 
 	if( cColorBox.top < cColorBox.bottom - 10 ) {
-		SetFgColor( get_default_color( COL_NORMAL ) );
-		SetBgColor( get_default_color( COL_NORMAL ) );
-		FillRect( cTextBox );
-		SetFgColor( 0 );
-		DrawText( cTextBox, m->m_cText, DTF_UNDERLINES );
+		graphics::TextLayout cLayout;
+		cLayout.SetText( m->m_cText );
+		cLayout.SetAlignment( graphics::TEXTLAYOUT_ALIGN_LEFT );
+		cLayout.SetVertAlignment( graphics::TEXTLAYOUT_ALIGN_TOP );
+		graphics::PenStyle cPen( graphics::Colour( graphics::Colour::COL_TEXT ) );
+		cGraphics.SetPen( cPen );
+		cGraphics.DrawTextLayout( cTextBox, cLayout );
 	} else {
 		cColorBox = cBounds;
 	}
 
-	DrawFrame( cColorBox, FRAME_RECESSED | FRAME_TRANSPARENT );
-
-	cColorBox.Resize( 2, 2, -2, -2 );
-
-	SetFgColor( m->m_cColor );
-
-	FillRect( cColorBox );
-
+	const Color32_s& c = m->m_cColor;
+	pcLook->DrawColourSwatch( cGraphics, this, cColorBox,
+		graphics::Colour( c.red / 255.0, c.green / 255.0, c.blue / 255.0 ), 0 );
 }
 
 /***************************************************************************************************/

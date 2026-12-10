@@ -454,9 +454,11 @@ void SrvApplication::CloneBitmap( port_id hReply, int hHandle )
 	}
 	
 	__assertw( pcBitmap != NULL );
-	pcBitmap->AddRef();
-
-	m_cBitmaps.insert( pcBitmap );
+	// One reference per bitmap in m_cBitmaps (released once in DeleteBitmap()
+	// or ~SrvApplication()): cloning one this application already holds
+	// takes no second one, which nothing would release
+	if( m_cBitmaps.insert( pcBitmap ).second )
+		pcBitmap->AddRef();
 	AR_CloneBitmapReply_s sReply;
 	sReply.m_hHandle = pcBitmap->GetToken();
 	sReply.m_hArea = pcBitmap->m_hArea;

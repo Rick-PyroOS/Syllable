@@ -79,6 +79,17 @@ public:
     virtual void SetBorders( const Rect& cBorder );
     virtual Rect GetBorders() const;
 
+    /** Use the control look's borders (graphics::ControlLook::GetLayoutBorders()),
+     *  so they follow the theme.  SetBorders() goes back to fixed ones. */
+    void SetLookBorders();
+    /** SetSpacing()'s value for the look's spacing (graphics::ControlLook::GetLayoutSpacing()) */
+    static const float LOOK_SPACING;
+    /** Space between this node's children (an HLayoutNode's or VLayoutNode's),
+     *  or LOOK_SPACING.  The default is none, as it always was. */
+    void SetSpacing( float vSpacing );
+    /** The space between the children, LOOK_SPACING worked out */
+    float GetSpacing() const;
+
     void ExtendMinSize( const Point& cMinSize );
     void LimitMaxSize( const Point& cMaxSize );
     void ExtendMaxSize( const Point& cMaxSize );

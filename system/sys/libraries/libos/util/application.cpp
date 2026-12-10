@@ -1128,6 +1128,8 @@ void Application::HandleMessage( Message * pcMessage )
 			// The control look drops what it cached about the theme first
 			// (the mode can change even when no colour does)
 			graphics::ControlLook::Get()->ColorConfigChanged();
+			// The motion setting may have changed with them
+			os_priv::animations_settings_changed();
 
 			// Every window moves its views' system colours to the new ones
 			// and repaints (Window::DispatchMessage())

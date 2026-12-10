@@ -97,6 +97,7 @@ void Layer::Init()
 	m_bFontPalletteValid = false;
 	m_hHandle = g_pcLayers->Insert( this );
 	m_bBackdrop = false;
+	m_bFrontmost = false;
 
 	m_bNeedsRedraw = false;	
 	m_pcBackbuffer = NULL;
@@ -218,7 +219,7 @@ void Layer::Show( bool bFlag )
 	m_cDeltaSize = IPoint( 0, 0 );
 	m_cDeltaMove = IPoint( 0, 0 );
 	
-	m_pcParent->m_bHasInvalidRegs = true;
+	SetParentRegsDirty();
 	SetDirtyRegFlags();
 
 	Layer *pcSibling;
@@ -269,7 +270,25 @@ void Layer::AddChild( Layer * pcChild, bool bTopmost )
 	}
 	else
 	{
-		if( bTopmost )
+		// A child that isn't frontmost goes under the frontmost ones (windows
+		// with WND_FRONTMOST: toasts stay over the window brought forward)
+		Layer *pcFront = NULL;
+		if( bTopmost && pcChild->m_bBackdrop == false && pcChild->m_bFrontmost == false )
+		{
+			for( Layer *pcTmp = m_pcTopChild; pcTmp != NULL && pcTmp->m_bFrontmost; pcTmp = pcTmp->m_pcLowerSibling )
+				pcFront = pcTmp;
+		}
+		if( pcFront != NULL )
+		{
+			pcChild->m_pcHigherSibling = pcFront;
+			pcChild->m_pcLowerSibling = pcFront->m_pcLowerSibling;
+			pcFront->m_pcLowerSibling = pcChild;
+			if( pcChild->m_pcLowerSibling != NULL )
+				pcChild->m_pcLowerSibling->m_pcHigherSibling = pcChild;
+			else
+				m_pcBottomChild = pcChild;
+		}
+		else if( bTopmost )
 		{
 			if( pcChild->m_bBackdrop == false )
 			{
@@ -621,7 +640,7 @@ int Layer::ToggleDepth()
 			pcParent->AddChild( this, true );
 		}
 
-		m_pcParent->m_bHasInvalidRegs = true;
+		SetParentRegsDirty();
 		SetDirtyRegFlags();
 
 		Layer *pcSibling;
@@ -653,7 +672,7 @@ void Layer::MoveToFront()
 	pcParent->AddChild( this, true );
 
 
-	m_pcParent->m_bHasInvalidRegs = true;
+	SetParentRegsDirty();
 	SetDirtyRegFlags();
 
 	Layer *pcSibling;
@@ -683,7 +702,7 @@ void Layer::MoveToBack()
 	pcParent->AddChild( this, false );
 
 
-	m_pcParent->m_bHasInvalidRegs = true;
+	SetParentRegsDirty();
 	SetDirtyRegFlags();
 
 	Layer *pcSibling;
@@ -959,7 +978,7 @@ void Layer::SetFrame( const Rect & cRect )
 
 		if( m_pcParent != NULL )
 		{
-			m_pcParent->m_bHasInvalidRegs = true;
+			SetParentRegsDirty();
 		}
 
 		SetDirtyRegFlags();
@@ -1019,7 +1038,7 @@ void Layer::_MarkShapeChanged()
 	{
 		if( m_pcParent != NULL )
 		{
-			m_pcParent->m_bHasInvalidRegs = true;
+			SetParentRegsDirty();
 		}
 		SetDirtyRegFlags();
 		Layer *pcSibling;
@@ -1342,6 +1361,49 @@ void Layer::ScreenModeChanged()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
+//----------------------------------------------------------------------------
+// NAME:
+// DESC:
+//		Damage, in every visible transparent child (and through it, its own
+//		transparent children), what of cDamage (in our coordinates) it
+//		covers: when we paint an area, what is transparent over it must be
+//		painted again after us, else our drawing is left over it.
+// NOTE:
+// SEE ALSO:
+//----------------------------------------------------------------------------
+
+void Layer::InvalidateTransparentChildren( const Region& cDamage )
+{
+	for( Layer* pcChild = m_pcBottomChild; NULL != pcChild; pcChild = pcChild->m_pcHigherSibling )
+	{
+		if( pcChild->m_nHideCount > 0 || ( pcChild->m_nFlags & WID_TRANSPARENT ) == 0 )
+		{
+			continue;
+		}
+		const IRect& cFrame = pcChild->m_cIFrame;
+		Region cChildDamage;
+		ClipRect* pcClip;
+
+		ENUMCLIPLIST( &cDamage.m_cRects, pcClip )
+		{
+			const IRect cRect = pcClip->m_cBounds & cFrame;
+			if( cRect.IsValid() )
+			{
+				cChildDamage.Include( cRect - cFrame.LeftTop() );
+			}
+		}
+		if( cChildDamage.IsEmpty() )
+		{
+			continue;
+		}
+		ENUMCLIPLIST( &cChildDamage.m_cRects, pcClip )
+		{
+			pcChild->Invalidate( pcClip->m_cBounds, false );
+		}
+		pcChild->InvalidateTransparentChildren( cChildDamage );
+	}
+}
+
 void Layer::InvalidateNewAreas( void )
 {
 	Region *pcRegion;
@@ -1360,6 +1422,7 @@ void Layer::InvalidateNewAreas( void )
 		if( ( ( m_nFlags & WID_FULL_UPDATE_ON_H_RESIZE ) && m_cDeltaSize.x != 0 ) || ( ( m_nFlags & WID_FULL_UPDATE_ON_V_RESIZE ) && m_cDeltaSize.y != 0 ) )
 		{
 			Invalidate( false );
+			InvalidateTransparentChildren( Region( GetIBounds() ) );
 		}
 		else
 		{
@@ -1374,6 +1437,8 @@ void Layer::InvalidateNewAreas( void )
 					{
 						pcRegion->Exclude( *m_pcPrevBitmapReg );
 					}
+					// We paint the new area under what is transparent in it
+					InvalidateTransparentChildren( *pcRegion );
 					if( m_pcDamageReg == NULL )
 					{
 						if( pcRegion->IsEmpty() == false )
@@ -1533,6 +1598,77 @@ void Layer::MoveChilds()
 }
 
 
+//----------------------------------------------------------------------------
+// NAME:
+// DESC:
+//		Mark our parent's clipping region modified, and, through transparent
+//		parents, each layer above whose region we cut (see
+//		ExcludeOpaqueChildren()), up to the first one that isn't transparent.
+// NOTE:
+// SEE ALSO:
+//----------------------------------------------------------------------------
+
+void Layer::SetParentRegsDirty()
+{
+	for( Layer* pcParent = m_pcParent; pcParent != NULL; pcParent = pcParent->m_pcParent )
+	{
+		pcParent->m_bHasInvalidRegs = true;
+		if( ( pcParent->m_nFlags & WID_TRANSPARENT ) == 0 )
+		{
+			break;
+		}
+	}
+}
+
+//----------------------------------------------------------------------------
+// NAME:
+// DESC:
+//		Remove from pcReg (in this layer's coordinates, cOffset being where
+//		this layer's own origin is in them) every visible child that draws
+//		all of its frame: those that are not transparent.  A transparent
+//		child draws on top of us, so it stays in the region, but what it
+//		holds that is not transparent is looked for in turn: else a view
+//		that isn't transparent, under a transparent one, would be painted
+//		over by this layer whenever this layer paints after it (as when it
+//		is added after the window has opened).  cClip is the part of pcReg
+//		the children can show in: a child shows only inside its parent.
+// NOTE:
+// SEE ALSO:
+//----------------------------------------------------------------------------
+
+void Layer::ExcludeOpaqueChildren( Region* pcReg, const IPoint& cOffset, const IRect& cClip )
+{
+	for( Layer* pcChild = m_pcBottomChild; NULL != pcChild; pcChild = pcChild->m_pcHigherSibling )
+	{
+		if( pcChild->m_nHideCount > 0 )
+		{
+			continue;
+		}
+		const IRect cFrame = pcChild->m_cIFrame + cOffset;
+		if( ( pcChild->m_nFlags & WID_TRANSPARENT ) == 0 )
+		{
+			if( pcChild->m_pcShapeConstrainReg == NULL )
+			{
+				const IRect cShown = cFrame & cClip;
+				if( cShown.IsValid() )
+				{
+					pcReg->Exclude( cShown );
+				}
+			}
+			else
+			{
+				pcReg->Exclude( *pcChild->m_pcShapeConstrainReg, cFrame.LeftTop() );
+			}
+		}
+		else if( pcChild->m_pcBottomChild != NULL && pcChild->m_pcBackbuffer == NULL && cFrame.DoIntersect( cClip ) )
+		{
+			// (A child with its own backbuffer: what is in it draws there,
+			// not in our bitmap)
+			pcChild->ExcludeOpaqueChildren( pcReg, cFrame.LeftTop(), cFrame & cClip );
+		}
+	}
+}
+
 void Layer::RebuildRegion( bool bForce )
 {
 	Layer *pcSibling;
@@ -1628,22 +1764,7 @@ void Layer::RebuildRegion( bool bForce )
 		if( ( m_nFlags & WID_DRAW_ON_CHILDREN ) == 0 )
 		{
 		
-			for( pcChild = m_pcBottomChild; NULL != pcChild; pcChild = pcChild->m_pcHigherSibling )
-			{
-				/***	Remove children from region	***/
-				if( pcChild->m_nHideCount == 0 && ( pcChild->m_nFlags & WID_TRANSPARENT ) == 0 )
-				{
-					if( pcChild->m_pcShapeConstrainReg == NULL )
-					{
-						m_pcBitmapReg->Exclude( pcChild->m_cIFrame );
-					}
-					else
-					{
-						m_pcBitmapReg->Exclude( *pcChild->m_pcShapeConstrainReg, pcChild->m_cIFrame.LeftTop() );
-					}
-					
-				}
-			}
+			ExcludeOpaqueChildren( m_pcBitmapReg, IPoint( 0, 0 ), GetIBounds() );
 			m_pcBitmapReg->Optimize();
 		}
 	}

@@ -25,6 +25,7 @@
 #include <gui/font.h>
 #include <gui/window.h>
 
+#include <gui/statefader.h>
 #include "indicatorcontrol.h"
 
 #include <macros.h>
@@ -36,6 +37,7 @@ static const HandlerId FIRST_CHECKBOX_HANDLER = 0x50000000;
 class CheckBox::Private {
 	public:
 	Private() : m_bHover( false ), m_bPressed( false ), m_bPartial( false ), m_nNextId( FIRST_CHECKBOX_HANDLER ) {}
+	StateFader* m_pcFader = nullptr;	// Hover, check, focus and enable fades
 	bool m_bHover;
 	bool m_bPressed;
 	bool m_bPartial;
@@ -47,10 +49,12 @@ CheckBox::CheckBox( Rect cFrame, const String& cName, const String& cLabel, Mess
 	: Control( cFrame, cName, cLabel, pcMessage, nResizeMask, indicator::flags( nFlags ) )
 {
 	m = new Private;
+	m->m_pcFader = new StateFader( this );
 }
 
 CheckBox::~CheckBox()
 {
+	delete m->m_pcFader;
 	delete m;
 }
 
@@ -207,6 +211,7 @@ void CheckBox::Paint( const Rect & cUpdateRect )
 void CheckBox::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {
 	const uint32 nState = GetLookState();
+	m->m_pcFader->Update( nState );
 	const Rect cIndicator = indicator::indicator_rect( this );
 	graphics::ControlLook::Get()->DrawCheckBox( cGraphics, this, cIndicator, nState );
 	indicator::paint_label( cGraphics, this, cIndicator, nState );

@@ -17,13 +17,51 @@
 
 #include "pangosupport.h"
 
+#include <util/locker.h>
+#include <map>
+#include <string>
+#include <tuple>
+
 using namespace os;
 using namespace graphics;
 
 // As Graphics::DrawText() (graphics_base.cpp)
 #define ACCEL_INDICATOR "_"
 
+// A measure depends only on the text, the font and the width, and making a
+// Pango layout (or a context, for the metrics) for each costs milliseconds:
+// layouts measure every label on each pass.  So the answers are kept, a few
+// thousand of them, emptied when full.
+namespace
+{
+typedef std::tuple<std::string, std::string, bool, double> MeasureKey;
+const size_t MAX_CACHED = 4096;
+os::Locker g_cCacheLock( "text_metrics_cache" );
+std::map<MeasureKey, os::Point> g_cMeasures;
+std::map<std::string, os::font_height> g_cHeights;
+}
+
+static Point _MeasureText( const String& cText, const GFont& cFont, bool bDisplayAccel, double nWidth );
+static void _GetFontHeight( const GFont& cFont, font_height* psHeight );
+
 Point graphics::MeasureText( const String& cText, const GFont& cFont, bool bDisplayAccel, double nWidth )
+{
+	const MeasureKey cKey( cText.const_str(), cFont.GetDescription().const_str(), bDisplayAccel, nWidth >= 0.0 ? nWidth : -1.0 );
+	{
+		os::AutoLocker cCacheLock( &g_cCacheLock );
+		std::map<MeasureKey, os::Point>::const_iterator i = g_cMeasures.find( cKey );
+		if( i != g_cMeasures.end() )
+			return i->second;
+	}
+	const Point cSize = _MeasureText( cText, cFont, bDisplayAccel, nWidth );
+	os::AutoLocker cCacheLock( &g_cCacheLock );
+	if( g_cMeasures.size() >= MAX_CACHED )
+		g_cMeasures.clear();
+	g_cMeasures[cKey] = cSize;
+	return cSize;
+}
+
+static Point _MeasureText( const String& cText, const GFont& cFont, bool bDisplayAccel, double nWidth )
 {
 	TextLayout cLayout;
 
@@ -55,6 +93,25 @@ Point graphics::MeasureText( const String& cText, bool bDisplayAccel, double nWi
 }
 
 void graphics::GetFontHeight( const GFont& cFont, font_height* psHeight )
+{
+	const std::string cKey = cFont.GetDescription().const_str();
+	{
+		os::AutoLocker cCacheLock( &g_cCacheLock );
+		std::map<std::string, os::font_height>::const_iterator i = g_cHeights.find( cKey );
+		if( i != g_cHeights.end() )
+		{
+			*psHeight = i->second;
+			return;
+		}
+	}
+	_GetFontHeight( cFont, psHeight );
+	os::AutoLocker cCacheLock( &g_cCacheLock );
+	if( g_cHeights.size() >= MAX_CACHED )
+		g_cHeights.clear();
+	g_cHeights[cKey] = *psHeight;
+}
+
+static void _GetFontHeight( const GFont& cFont, font_height* psHeight )
 {
 	PangoLocker cLock;
 

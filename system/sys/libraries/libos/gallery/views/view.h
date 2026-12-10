@@ -10,6 +10,7 @@
 #include <gui/layoutview.h>
 #include <gui/layoutview.h>
 #include <gui/radiomenu.h>
+#include <gui/checkmenu.h>
 #include <gui/splash.h>
 
 #include "../defines.h"
@@ -22,13 +23,19 @@
 #include "fields/view.h"
 #include "folder/view.h"
 #include "grid/view.h"
+#include "icons/view.h"
 #include "itemlist/view.h"
 #include "table/view.h"
 #include "label/view.h"
 #include "lists/view.h"
 #include "menus/view.h"
+#include "notifications/view.h"
+#include "splitters/view.h"
+#include "animation/view.h"
+#include "charts/view.h"
 #include "richtext/view.h"
 #include "textview/view.h"
+#include "tooltips/view.h"
 #include "tree/view.h"
 #include "views/view.h"
 
@@ -73,6 +80,12 @@ private:
 	FolderLayoutView* folderView;
 	RichTextLayoutView* richTextView;
 	CodeLayoutView* codeView;
+	ToolTipsLayoutView* toolTipsView;
+	NotificationsLayoutView* notificationsView;
+	SplittersLayoutView* splittersView;
+	AnimationLayoutView* animationView;
+	ChartsLayoutView* chartsView;
+	IconsLayoutView* iconsView;
 	os::LayoutView* m_pcLayoutView;
 	os::VLayoutNode* m_pcRootNode;
 };

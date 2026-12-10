@@ -11,6 +11,7 @@
 #include "itemlistcore.h"
 
 #include <algorithm>
+#include <map>
 #include <ctype.h>
 
 using namespace os;
@@ -21,6 +22,12 @@ ItemModel::ItemModel()
 
 ItemModel::~ItemModel()
 {
+	// A model that dies before its lists (a member of the view or window
+	// that holds them) leaves them nothing to call
+	std::vector<ItemModelListener*> cListeners;
+	cListeners.swap( m_cListeners );
+	for( size_t i = 0; i < cListeners.size(); ++i )
+		cListeners[i]->ModelDeleted();
 }
 
 bool ItemModel::IsSection( ItemIndex nIndex ) const
@@ -55,6 +62,16 @@ bool ItemModel::SetExpanded( ItemIndex nIndex, bool bExpanded )
 ItemIndex ItemModel::GetParent( ItemIndex nIndex ) const
 {
 	return -1;
+}
+
+bool ItemModel::SetChecked( ItemIndex nIndex, bool bChecked )
+{
+	return false;
+}
+
+bool ItemModel::SortRows( int nColumn, bool bAscending, std::vector<ItemIndex>* pcOldIndices )
+{
+	return false;
 }
 
 void ItemModel::AddListener( ItemModelListener* pcListener )
@@ -283,6 +300,21 @@ void VectorItemModel::Sort( int nColumn, bool bAscending, std::vector<ItemIndex>
 	NotifyReset();
 }
 
+bool VectorItemModel::SortRows( int nColumn, bool bAscending, std::vector<ItemIndex>* pcOldIndices )
+{
+	Sort( nColumn, bAscending, pcOldIndices );
+	return true;
+}
+
+bool VectorItemModel::SetChecked( ItemIndex nIndex, bool bChecked )
+{
+	if( nIndex < 0 || nIndex >= ( int )m_cItems.size() || m_cItems[nIndex].eCheck == ItemData::CHECK_NONE )
+		return false;
+	m_cItems[nIndex].eCheck = bChecked ? ItemData::CHECK_ON : ItemData::CHECK_OFF;
+	NotifyChanged( nIndex, 1 );
+	return true;
+}
+
 // ===========================================================================
 // TreeItemModel
 
@@ -312,8 +344,10 @@ public:
 	std::vector<Node*> cVisible;	// the rows, in order
 	PopulateFunction fnPopulate;
 	int nUpdateDepth;
+	int nSortColumn;		// the last Sort(), for children read later; -1: none
+	bool bSortAscending;
 
-	Private() : nUpdateDepth( 0 )
+	Private() : nUpdateDepth( 0 ), nSortColumn( -1 ), bSortAscending( true )
 	{
 		cRoot.nDepth = -1;
 		cRoot.bExpanded = true;
@@ -440,6 +474,8 @@ void TreeItemModel::Clear()
 		NotifyReset();
 }
 
+static void sort_children( TreeItemModel::Node* pcNode, int nColumn, bool bAscending );
+
 void TreeItemModel::SetExpanded( Node* pcNode, bool bExpanded )
 {
 	if( pcNode == NULL || pcNode == &m->cRoot || pcNode->bExpanded == bExpanded )
@@ -451,6 +487,9 @@ void TreeItemModel::SetExpanded( Node* pcNode, bool bExpanded )
 		m->nUpdateDepth++;
 		m->fnPopulate( *this, pcNode );
 		m->nUpdateDepth--;
+		// Children read after a Sort() go in its order too
+		if( m->nSortColumn >= 0 )
+			sort_children( pcNode, m->nSortColumn, m->bSortAscending );
 	}
 	pcNode->bPopulated = true;
 	int nIndex = ( m->nUpdateDepth == 0 && m->IsShown( pcNode ) ) ? m->Find( pcNode ) : -1;
@@ -614,4 +653,50 @@ ItemIndex TreeItemModel::GetParent( ItemIndex nIndex ) const
 		if( m->cVisible[i]->nDepth < nDepth )
 			return i;
 	return -1;
+}
+
+bool TreeItemModel::SetChecked( ItemIndex nIndex, bool bChecked )
+{
+	Node* pcNode = GetNode( nIndex );
+	if( pcNode == NULL || pcNode->sData.eCheck == ItemData::CHECK_NONE )
+		return false;
+	pcNode->sData.eCheck = bChecked ? ItemData::CHECK_ON : ItemData::CHECK_OFF;
+	NotifyChanged( nIndex, 1 );
+	return true;
+}
+
+static void sort_children( TreeItemModel::Node* pcNode, int nColumn, bool bAscending )
+{
+	std::stable_sort( pcNode->cChildren.begin(), pcNode->cChildren.end(), [&]( TreeItemModel::Node* a, TreeItemModel::Node* b ) {
+		int n = itemlist::natural_compare( column_text( a->sData, nColumn ).c_str(), column_text( b->sData, nColumn ).c_str() );
+		return bAscending ? n < 0 : n > 0;
+	} );
+	for( size_t i = 0; i < pcNode->cChildren.size(); ++i )
+		sort_children( pcNode->cChildren[i], nColumn, bAscending );
+}
+
+void TreeItemModel::Sort( int nColumn, bool bAscending )
+{
+	SortRows( nColumn, bAscending, NULL );
+}
+
+bool TreeItemModel::SortRows( int nColumn, bool bAscending, std::vector<ItemIndex>* pcOldIndices )
+{
+	std::vector<Node*> cBefore = m->cVisible;
+	m->nSortColumn = nColumn;
+	m->bSortAscending = bAscending;
+	sort_children( &m->cRoot, nColumn, bAscending );
+	m->Rebuild();
+	if( pcOldIndices != NULL )
+	{
+		std::map<const Node*, ItemIndex> cWas;
+		for( size_t i = 0; i < cBefore.size(); ++i )
+			cWas[cBefore[i]] = i;
+		pcOldIndices->resize( m->cVisible.size() );
+		for( size_t i = 0; i < m->cVisible.size(); ++i )
+			( *pcOldIndices )[i] = cWas[m->cVisible[i]];
+	}
+	if( m->nUpdateDepth == 0 )
+		NotifyReset();
+	return true;
 }

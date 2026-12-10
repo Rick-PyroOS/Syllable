@@ -24,8 +24,11 @@
 #include <graphics/penstyle.h>
 #include <graphics/shape.h>
 #include <graphics/svgimage.h>
+#include <graphics/gfont.h>
+#include <graphics/textlayout.h>
 #include <graphics/textmetrics.h>
 #include <gui/view.h>
+#include <gui/statefader.h>
 #include <util/appserverconfig.h>
 #include <util/json.h>
 #include <util/locker.h>
@@ -79,6 +82,7 @@ public:
 	void LoadControls()
 	{
 		m_cControlColours.clear();
+		m_cControlValues.clear();
 		m_vCaretWidth = 0.0f;
 
 		// A theme name is a file name in THEMES_DIR, never a path
@@ -99,12 +103,26 @@ public:
 			return;
 		os::JSON cControls = cColours.GetObject( "controls" );
 
-		static const char* const apzColours[] = { "warning", "error", "caret", "selection_inactive", "selection_inactive_text" };
+		static const char* const apzColours[] = { "warning", "error", "caret", "selection_inactive", "selection_inactive_text",
+			"button", "button_hover", "button_pressed", "button_border", "highlight" };
 		const os::Color32_s sNone( 0, 0, 0, 0 );
 		for( size_t i = 0; i < sizeof( apzColours ) / sizeof( apzColours[0] ); ++i )
 		{
 			if( cControls.HasValue( apzColours[i] ) )
 				m_cControlColours[apzColours[i]] = cControls.GetColor32( apzColours[i], sNone );
+		}
+		// The shading and motion values, each kept to a sane range
+		static const struct { const char* pzName; float vMin, vMax; } asValues[] = {
+			{ "gradient", 0.0f, 0.2f }, { "highlight_alpha", 0.0f, 1.0f }, { "inset_alpha", 0.0f, 1.0f },
+			{ "focus_ring_width", 1.0f, 4.0f }, { "disabled_opacity", 0.1f, 1.0f }, { "motion_scale", 0.0f, 4.0f }
+		};
+		for( size_t i = 0; i < sizeof( asValues ) / sizeof( asValues[0] ); ++i )
+		{
+			if( !cControls.HasValue( asValues[i].pzName ) )
+				continue;
+			const float v = cControls.GetFloat( asValues[i].pzName, -1.0f );
+			if( v >= asValues[i].vMin && v <= asValues[i].vMax )
+				m_cControlValues[asValues[i].pzName] = v;
 		}
 		m_vCaretWidth = cControls.GetFloat( "caret_width", 0.0f );
 		if( m_vCaretWidth < 0.0f || m_vCaretWidth > 8.0f )
@@ -120,6 +138,7 @@ public:
 	os::String	m_cMode;		// the appserver's theme mode ("light", "dark")
 	os::String	m_cTheme;		// the appserver's theme, "" for none
 	std::map<std::string, os::Color32_s> m_cControlColours;	// the mode's "controls" colours
+	std::map<std::string, float> m_cControlValues;	// its shading and motion numbers
 	float		m_vCaretWidth;	// its "caret_width", 0 if not set
 };
 
@@ -229,10 +248,13 @@ void DefaultControlLook::DrawLabel( Graphics& cGraphics, os::View* pcView, const
 	if( nState & STATE_ON_ACCENT )
 		cText = Colour( Colour::COL_SELECTION_TEXT );
 
-	if( nState & STATE_DISABLED )
+	// Disabled: disabled_opacity (40%) of the text shows, fading back
+	// as the control comes alive
+	const float vDisabled = StateLevel( pcView, nState, STATE_DISABLED );
+	if( vDisabled > 0.0f )
 	{
 		Colour cNormal( Colour::COL_NORMAL );
-		Blend( cText, cText, cNormal, 0.55 );
+		Blend( cText, cText, cNormal, ( 1.0 - GetThemeControlValue( "disabled_opacity", 0.4f ) ) * vDisabled );
 	}
 	PenStyle cPen( cText );
 	cGraphics.SetPen( cPen );
@@ -244,20 +266,32 @@ void DefaultControlLook::DrawFocusRing( Graphics& cGraphics, os::View* pcView, c
 	if( nState & STATE_DISABLED )
 		return;
 
-	int nRadius = GetCornerRadius( pcView ) - 1;
-	os::Rect cRing = cRect;
-	cRing.Resize( 2.5f, 2.5f, -2.5f, -2.5f );
+	// A solid ring in the focus colour, focus_ring_width (2) wide, 1px in
+	// from cRect (where the old dotted ring was); it fades in with the
+	// control's os::StateFader.  A button passes its bounds grown by 1, so
+	// the ring covers its own border
+	const float vLevel = StateLevel( pcView, nState, STATE_FOCUSED );
+	if( vLevel <= 0.01f )
+		return;
+	const float vWidth = GetThemeControlValue( "focus_ring_width", 2.0f );
+	// The stroke's centre line, the same distance in on all four sides
+	const float vInset = 1.0f + vWidth / 2.0f;
+	os::Rect cRing( cRect.left + vInset, cRect.top + vInset, cRect.right - vInset, cRect.bottom - vInset );
 	if( !cRing.IsValid() )
 		return;
 
+	const float vRadius = std::max( 1.0f, float( GetCornerRadius( pcView ) ) - 0.5f );
 	Colour cFocus( Colour::COL_FOCUS );
-	PenStyle cPen( cFocus, 1.0 );
-	cPen.SetDashes( "dotted" );
+	cFocus.m_nAlpha = vLevel * ( ( nState & STATE_INACTIVE_WINDOW ) ? 0.5 : 1.0 );
+	PenStyle cPen( cFocus, vWidth );
 
 	Shape cShape;
-	cShape.RoundRectangle( cRing, nRadius > 0 ? nRadius : 0 );
+	cShape.RoundRectangle( cRing, vRadius );
+	cGraphics.PushState();
+	cGraphics.SetOperator( OPERATOR_OVER );
 	cGraphics.SetPen( cPen );
 	cGraphics.DrawShape( cShape );
+	cGraphics.PopState();
 }
 
 void DefaultControlLook::DrawArrow( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, ArrowDirection eDirection, uint32 nState )
@@ -334,22 +368,100 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 	Colour cShadow( Colour::COL_SHADOW );
 
 	Shape cOuter;
+	cOuter.RoundRectangle( cBox, nRadius );
 
-	if (bDrawFrame){
-		cOuter.RoundRectangle( cBox, nRadius );
+	// No frame: nothing at all, but a light wash while pressed or on, so a
+	// click and a toggle still show
+	if( nState & STATE_NO_FRAME )
+	{
+		if( bDisabled || !bPressed )
+			return;
+		Colour cText( Colour::COL_TEXT );
+		Colour cWash;
+		Blend( cWash, cBase, cText, 0.12 );
+		FillStyleSolid cWashFill( cWash );
+		cGraphics.SetFillStyle( cWashFill );
+		cGraphics.FillShape( cOuter );
+		return;
 	}
+
 	// Flat (toolbar and icon buttons): nothing until the mouse is over it,
 	// then a soft wash of the text colour; pressed or on, a deeper one
 	if( ( nState & STATE_FLAT ) && !( nState & ( STATE_ACCENT | STATE_DESTRUCTIVE ) ) )
 	{
-		if( bDisabled || ( !bHover && !bPressed ) )
+		// The wash fades in and out with the button's os::StateFader
+		const float vHoverWash = bDisabled ? 0.0f : StateLevel( pcView, nState, STATE_HOVER );
+		const float vPressWash = bDisabled ? 0.0f : std::max( StateLevel( pcView, nState, STATE_ACTIVE ), StateLevel( pcView, nState, STATE_CHECKED ) );
+		const double vWash = std::max( 0.07 * vHoverWash, 0.14 * vPressWash );
+		if( vWash < 0.002 )
 			return;
 		Colour cText( Colour::COL_TEXT );
 		Colour cWash;
-		Blend( cWash, cBase, cText, bPressed ? 0.14 : 0.07 );
+		Blend( cWash, cBase, cText, vWash );
 		FillStyleSolid cFlatFill( cWash );
 		cGraphics.SetFillStyle( cFlatFill );
 		cGraphics.FillShape( cOuter );
+		return;
+	}
+
+	// Flat and recessed frames: one solid colour, no gradient or raised
+	// highlight; recessed is a little darker with a shadow inside its edge
+	if( nState & ( STATE_FRAME_FLAT | STATE_FRAME_RECESSED ) )
+	{
+		const bool bRecessed = ( nState & STATE_FRAME_RECESSED ) != 0;
+		const bool bFilled = ( nState & ( STATE_ACCENT | STATE_DESTRUCTIVE ) ) != 0;
+		Colour cFillColour, cOn;
+		if( nState & STATE_DESTRUCTIVE )
+		{
+			GetErrorColour( cFillColour );
+			if( bDisabled )
+				Blend( cFillColour, cFillColour, cBase, 0.55 );
+		}
+		else if( bFilled )
+			GetAccentColours( nState, cFillColour, cOn );
+		else
+			Shade( cFillColour, cBase, bRecessed ? 0.93 : 1.04 );
+		if( !bDisabled )
+		{
+			if( bPressed )
+				Shade( cFillColour, cFillColour, bFilled ? 0.85 : 0.9 );
+			else if( bHover )
+				Shade( cFillColour, cFillColour, bFilled ? 1.1 : 1.04 );
+		}
+		FillStyleSolid cPlainFill( cFillColour );
+		cGraphics.SetFillStyle( cPlainFill );
+		cGraphics.FillShape( cOuter );
+
+		if( bRecessed && !bDisabled )
+		{
+			os::Rect cInnerBox = cBox;
+			cInnerBox.Resize( 1.0f, 1.0f, -1.0f, -1.0f );
+			if( cInnerBox.IsValid() )
+			{
+				Colour cInnerShadow = cShadow;
+				cInnerShadow.m_nAlpha = bPressed ? 0.55 : 0.35;
+				Shape cInner;
+				cInner.RoundRectangle( cInnerBox, nRadius > 1 ? nRadius - 1 : 0 );
+				PenStyle cInnerPen( cInnerShadow, 1.0 );
+				cGraphics.SetPen( cInnerPen );
+				cGraphics.DrawShape( cInner );
+			}
+		}
+
+		Colour cBorder;
+		if( bFilled )
+			Shade( cBorder, cFillColour, 0.8 );
+		else if( bDisabled )
+			Blend( cBorder, cShadow, cBase, 0.5 );
+		else if( nState & STATE_DEFAULT )
+			Shade( cBorder, Colour( Colour::COL_FOCUS ), 0.85 );
+		else if( bHover && !bRecessed )
+			cBorder = Colour( Colour::COL_ICON_SELECTED );
+		else
+			cBorder = cShadow;
+		PenStyle cBorderPen( cBorder, ( nState & STATE_DEFAULT ) && !bDisabled ? 1.5 : 1.0 );
+		cGraphics.SetPen( cBorderPen );
+		cGraphics.DrawShape( cOuter );
 		return;
 	}
 
@@ -368,10 +480,11 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 			GetAccentColours( nState, cFillColour, cOn );
 		if( !bDisabled )
 		{
-			if( bPressed )
-				Shade( cFillColour, cFillColour, 0.85 );
-			else if( bHover )
-				Shade( cFillColour, cFillColour, 1.1 );
+			// Lighter on hover and deeper pressed, fading as the
+			// button's os::StateFader says
+			const float vHoverLevel = StateLevel( pcView, nState, STATE_HOVER );
+			const float vPressLevel = std::max( StateLevel( pcView, nState, STATE_ACTIVE ), StateLevel( pcView, nState, STATE_CHECKED ) );
+			Shade( cFillColour, cFillColour, ( 1.0 + 0.1 * vHoverLevel * ( 1.0 - vPressLevel ) ) * ( 1.0 - 0.15 * vPressLevel ) );
 		}
 		Colour cTop, cBottom;
 		Shade( cTop, cFillColour, bPressed ? 0.97 : 1.05 );
@@ -390,61 +503,91 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 		return;
 	}
 
-	// The fill: a soft vertical gradient, lighter on hover, darker and
-	// reversed while pressed
+	// The contrast ladder: one step above the window, another on hover,
+	// below the window while pressed.  The levels (0 to 1) come from the
+	// button's os::StateFader, so hover and release fade; without one they
+	// are the flags
+	const float vDisabled = StateLevel( pcView, nState, STATE_DISABLED );
+	const float vHover = StateLevel( pcView, nState, STATE_HOVER ) * ( 1.0f - vDisabled );
+	const float vPressed = std::max( StateLevel( pcView, nState, STATE_ACTIVE ), StateLevel( pcView, nState, STATE_CHECKED ) );
+
+	Colour cRaised, cHoverFill, cPressedFill, cEdge;
+	GetButtonLadder( cRaised, cHoverFill, cPressedFill, cEdge );
+	Colour cFillColour;
+	Blend( cFillColour, cRaised, cHoverFill, vHover );
+	Blend( cFillColour, cFillColour, cPressedFill, vPressed );
+	// Disabled: flat, part way back to the window
+	Blend( cFillColour, cFillColour, cBase, 0.6 * vDisabled );
+
+	// A slight vertical gradient, lighter at the top; it turns over as the
+	// button goes down, and flattens when disabled
+	const double vGradient = GetThemeControlValue( "gradient", 0.04f ) * ( 1.0 - 2.0 * vPressed ) * ( 1.0 - vDisabled );
 	Colour cTop, cBottom;
-	if( bPressed )
-	{
-		Shade( cTop, cBase, 0.82 );
-		Shade( cBottom, cBase, 0.92 );
-	}
-	else
-	{
-		Shade( cTop, cBase, bHover ? 1.18 : 1.10 );
-		Shade( cBottom, cBase, bHover ? 1.00 : 0.93 );
-	}
+	Shade( cTop, cFillColour, 1.0 + vGradient );
+	Shade( cBottom, cFillColour, 1.0 - vGradient );
 
-	FillStyleLinear cFill( os::Point( 0.0f, cBox.top ), os::Point( 0.0f, cBox.bottom ) );
-	cFill.AddColourStop( 0.0, cTop );
-	cFill.AddColourStop( 1.0, cBottom );
-	cGraphics.SetFillStyle( cFill );
-	cGraphics.FillShape( cOuter );
-
-	// A light inner edge, so the button looks raised (not while pressed)
-	if( !bPressed && !bDisabled )
-	{
-		os::Rect cInnerBox = cBox;
-		cInnerBox.Resize( 1.0f, 1.0f, -1.0f, -1.0f );
-		if( cInnerBox.IsValid() )
-		{
-			Colour cHighlight;
-			cHighlight = cShine;
-			cHighlight.m_nAlpha = 0.6;
-
-			Shape cInner;
-			cInner.RoundRectangle( cInnerBox, nRadius > 1 ? nRadius - 1 : 0 );
-			PenStyle cHighlightPen( cHighlight, 1.0 );
-			cGraphics.SetPen( cHighlightPen );
-			cGraphics.DrawShape( cInner );
-		}
-	}
-
-	// The border: the focus colour for the default button and on hover,
-	// faded when disabled
-
+	// The border: the whole button filled with it, darker towards the bottom
+	// so the button sits on the window (not while pressed), with the fill on
+	// top, 1px in.  On a light window it's a little stronger on hover; on a
+	// dark one that would lose it in the hover fill
 	Colour cBorder;
-	if( bDisabled )
-		Blend( cBorder, cShadow, cBase, 0.5 );
-	else if( nState & STATE_DEFAULT )
-		Shade( cBorder, Colour( Colour::COL_FOCUS ), 0.85 );
-	else if( bHover )
-		cBorder = Colour( Colour::COL_ICON_SELECTED );
-	else
-		cBorder = cShadow;
+	Blend( cBorder, cEdge, cBase, 0.5 * vDisabled );
+	if( !IsDarkMode() )
+		Blend( cBorder, cBorder, Colour( Colour::COL_TEXT ), 0.22 * vHover );
+	Colour cBorderBottom;
+	Shade( cBorderBottom, cBorder, IsDarkMode() ? 0.7 : 0.8 );
+	Blend( cBorderBottom, cBorder, cBorderBottom, 1.0 - vPressed );
 
-	PenStyle cBorderPen( cBorder, ( nState & STATE_DEFAULT ) && !bDisabled ? 1.5 : 1.0 );
-	cGraphics.SetPen( cBorderPen );
-	cGraphics.DrawShape( cOuter );
+	FillStyleLinear cBorderFill( os::Point( 0.0f, cRect.top ), os::Point( 0.0f, cRect.bottom ) );
+	cBorderFill.AddColourStop( 0.0, cBorder );
+	cBorderFill.AddColourStop( 1.0, cBorderBottom );
+	Shape cRing;
+	cRing.RoundRectangle( cRect, nRadius + 0.5 );
+	cGraphics.SetFillStyle( cBorderFill );
+	cGraphics.FillShape( cRing );
+
+	os::Rect cInside = cRect;
+	cInside.Resize( 1.0f, 1.0f, -1.0f, -1.0f );
+	if( cInside.IsValid() )
+	{
+		FillStyleLinear cFill( os::Point( 0.0f, cInside.top ), os::Point( 0.0f, cInside.bottom ) );
+		cFill.AddColourStop( 0.0, cTop );
+		cFill.AddColourStop( 1.0, cBottom );
+		Shape cInsideShape;
+		cInsideShape.RoundRectangle( cInside, std::max( 0.0, nRadius - 0.5 ) );
+		cGraphics.SetFillStyle( cFill );
+		cGraphics.FillShape( cInsideShape );
+	}
+
+	// A 1px highlight along the top inside edge, so it looks raised: gone
+	// while pressed (it looks pushed in) and when disabled
+	const double vHighlight = GetThemeControlValue( "highlight_alpha", IsDarkMode() ? 0.10f : 0.8f ) * ( 1.0 - vPressed ) * ( 1.0 - vDisabled );
+	if( vHighlight > 0.01 && cInside.Width() > nRadius * 2.0f )
+	{
+		Colour cHighlight;
+		if( !GetThemeControlColour( "highlight", cHighlight ) )
+			cHighlight = cShine;
+		cHighlight.m_nAlpha = vHighlight;
+		Shape cLine;
+		cLine.MoveTo( os::Point( cInside.left + nRadius, cInside.top + 0.5f ) );
+		cLine.LineTo( os::Point( cInside.right - nRadius, cInside.top + 0.5f ) );
+		PenStyle cHighlightPen( cHighlight, 1.0 );
+		cGraphics.PushState();
+		cGraphics.SetOperator( OPERATOR_OVER );
+		cGraphics.SetPen( cHighlightPen );
+		cGraphics.DrawShape( cLine );
+		cGraphics.PopState();
+	}
+
+	// The default button: the accent over the border
+	if( ( nState & STATE_DEFAULT ) && vDisabled < 0.5f )
+	{
+		Colour cDefault;
+		Shade( cDefault, Colour( Colour::COL_FOCUS ), 0.85 );
+		PenStyle cDefaultPen( cDefault, 1.5 );
+		cGraphics.SetPen( cDefaultPen );
+		cGraphics.DrawShape( cOuter );
+	}
 }
 
 os::Rect DefaultControlLook::GetButtonPadding( os::View* pcView )
@@ -456,12 +599,14 @@ void DefaultControlLook::DrawCheckBox( Graphics& cGraphics, os::View* pcView, co
 {
 	DrawIndicatorBox( cGraphics, pcView, cRect, nState, false );
 
-	const bool bOn = ( nState & ( STATE_CHECKED | STATE_PARTIAL ) ) != 0;
-	if( !bOn )
+	// The mark fades in and out with the box's accent (os::StateFader)
+	const float vOn = ( nState & STATE_PARTIAL ) ? 1.0f : StateLevel( pcView, nState, STATE_CHECKED );
+	if( vOn <= 0.01f )
 		return;
 
 	Colour cAccent, cMark;
 	GetAccentColours( nState, cAccent, cMark );
+	cMark.m_nAlpha *= vOn;
 	const float s = std::min( cRect.Width(), cRect.Height() ) + 1.0f;
 	const float x = cRect.left + ( cRect.Width() + 1.0f - s ) / 2.0f;
 	const float y = cRect.top + ( cRect.Height() + 1.0f - s ) / 2.0f;
@@ -469,6 +614,8 @@ void DefaultControlLook::DrawCheckBox( Graphics& cGraphics, os::View* pcView, co
 	PenStyle cPen( cMark, std::max( 1.5, s / 8.0 ) );
 	cPen.SetLineCap( LINE_CAP_ROUND );
 	cPen.SetLineJoin( LINE_JOIN_ROUND );
+	cGraphics.PushState();
+	cGraphics.SetOperator( OPERATOR_OVER );
 	cGraphics.SetPen( cPen );
 	Shape cMarkShape;
 	if( nState & STATE_PARTIAL )
@@ -485,17 +632,21 @@ void DefaultControlLook::DrawCheckBox( Graphics& cGraphics, os::View* pcView, co
 		cMarkShape.LineTo( os::Point( x + s * 0.76f, y + s * 0.32f ) );
 	}
 	cGraphics.DrawShape( cMarkShape );
+	cGraphics.PopState();
 }
 
 void DefaultControlLook::DrawRadioButton( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
 {
 	DrawIndicatorBox( cGraphics, pcView, cRect, nState, true );
-	if( !( nState & STATE_CHECKED ) )
+	const float vOn = StateLevel( pcView, nState, STATE_CHECKED );
+	if( vOn <= 0.01f )
 		return;
 
-	// A dot in the selection's text colour
+	// A dot in the selection's text colour, fading in with the accent
+	// (colour only: the dot keeps its size as it fades)
 	Colour cAccent, cDot;
 	GetAccentColours( nState, cAccent, cDot );
+	cDot.m_nAlpha *= vOn;
 	const float s = std::min( cRect.Width(), cRect.Height() ) + 1.0f;
 	const float vCx = cRect.left + ( cRect.Width() + 1.0f ) / 2.0f;
 	const float vCy = cRect.top + ( cRect.Height() + 1.0f ) / 2.0f;
@@ -504,8 +655,11 @@ void DefaultControlLook::DrawRadioButton( Graphics& cGraphics, os::View* pcView,
 	cDotShape.Arc( os::Point( vCx, vCy ), r, 0.0, 2.0 * M_PI );
 	cDotShape.CloseShape();
 	FillStyleSolid cFill( cDot );
+	cGraphics.PushState();
+	cGraphics.SetOperator( OPERATOR_OVER );
 	cGraphics.SetFillStyle( cFill );
 	cGraphics.FillShape( cDotShape );
+	cGraphics.PopState();
 }
 
 os::Point DefaultControlLook::GetIndicatorSize( os::View* pcView )
@@ -848,7 +1002,13 @@ void DefaultControlLook::DrawTextField( Graphics& cGraphics, os::View* pcView, c
 	Shape cOuter;
 	cOuter.RoundRectangle( cBox, nRadius );
 
-	// The background: the text background, part way to the window's
+	// Levels from the field's os::StateFader: the focus ring fades in and
+	// hover fades both ways
+	const float vFocus = bFocused ? StateLevel( pcView, nState, STATE_FOCUSED ) : 0.0f;
+	const float vHover = bDisabled ? 0.0f : StateLevel( pcView, nState, STATE_HOVER );
+
+	// The background: the text background, one step below the window (the
+	// ladder: fields are holes, buttons bumps), part way to the window's
 	// colour when disabled
 	Colour cBackground( Colour::COL_TEXT_BACKGROUND );
 	if( bDisabled )
@@ -856,6 +1016,26 @@ void DefaultControlLook::DrawTextField( Graphics& cGraphics, os::View* pcView, c
 	FillStyleSolid cFill( cBackground );
 	cGraphics.SetFillStyle( cFill );
 	cGraphics.FillShape( cOuter );
+
+	// Sunk in: a soft shadow inside the top edge, two lines fading down
+	const double vInsetAlpha = GetThemeControlValue( "inset_alpha", bDark ? 0.35f : 0.12f ) * ( bDisabled ? 0.4 : 1.0 );
+	if( vInsetAlpha > 0.01 && cBox.Width() > nRadius * 2.0f && cBox.Height() > 4.0f )
+	{
+		cGraphics.PushState();
+		cGraphics.SetOperator( OPERATOR_OVER );
+		for( int nLine = 0; nLine < 2; ++nLine )
+		{
+			Colour cInset( 0.0, 0.0, 0.0, vInsetAlpha * ( nLine == 0 ? 1.0 : 0.4 ) );
+			const float y = cBox.top + 1.0f + nLine;
+			Shape cLine;
+			cLine.MoveTo( os::Point( cBox.left + ( nLine == 0 ? 1.0f : 1.5f ), y ) );
+			cLine.LineTo( os::Point( cBox.right - ( nLine == 0 ? 1.0f : 1.5f ), y ) );
+			PenStyle cInsetPen( cInset, 1.0 );
+			cGraphics.SetPen( cInsetPen );
+			cGraphics.DrawShape( cLine );
+		}
+		cGraphics.PopState();
+	}
 
 	// The border: as the separator, towards the shine colour on a dark
 	// theme and the shadow colour on a light one; the ring's colour when
@@ -867,22 +1047,24 @@ void DefaultControlLook::DrawTextField( Graphics& cGraphics, os::View* pcView, c
 		cTarget = Colour( Colour::COL_SHADOW );
 	Colour cBorder;
 	Blend( cBorder, cNormal, cTarget, bDisabled ? 0.45 : 0.9 );
-	if( bStrongRing )
-		cBorder = cRing;
-	else if( bRing )
-		Blend( cBorder, cBorder, cRing, 0.5 );
-	else if( ( nState & STATE_HOVER ) && !bDisabled )
+	if( vHover > 0.0f )
 	{
 		Colour cText( Colour::COL_TEXT );
-		Blend( cBorder, cBorder, cText, 0.25 );
+		Blend( cBorder, cBorder, cText, 0.25 * vHover );
 	}
+	if( bValidation && bStrongRing )
+		cBorder = cRing;
+	else if( bValidation || ( bRing && !bStrongRing ) )
+		Blend( cBorder, cBorder, cRing, 0.5 * ( bValidation ? 1.0 : vFocus ) );
+	else if( bRing )
+		Blend( cBorder, cBorder, cRing, vFocus );
 	PenStyle cBorderPen( cBorder, 1.0 );
 	cGraphics.SetPen( cBorderPen );
 	cGraphics.DrawShape( cOuter );
 
-	// The ring's inner half: a softer line just inside the border, so the
-	// ring reads as 2px without the field taking more room than a button
-	// of the same size (GetTextFieldInsets() counts both lines)
+	// The ring's inner half: a second line just inside the border, so the
+	// ring is 2px without the field taking more room than a button of the
+	// same size (GetTextFieldInsets() counts both lines)
 	if( bStrongRing )
 	{
 		os::Rect cInnerBox = cBox;
@@ -891,13 +1073,16 @@ void DefaultControlLook::DrawTextField( Graphics& cGraphics, os::View* pcView, c
 		{
 			Colour cInner;
 			cInner = cRing;
-			cInner.m_nAlpha = bFocused ? 0.55 : 0.3;
+			cInner.m_nAlpha = bValidation ? 0.4 : 0.9 * vFocus;
 
 			Shape cInnerShape;
 			cInnerShape.RoundRectangle( cInnerBox, nRadius > 1 ? nRadius - 1 : 1 );
 			PenStyle cInnerPen( cInner, 1.0 );
+			cGraphics.PushState();
+			cGraphics.SetOperator( OPERATOR_OVER );
 			cGraphics.SetPen( cInnerPen );
 			cGraphics.DrawShape( cInnerShape );
+			cGraphics.PopState();
 		}
 	}
 }
@@ -1074,8 +1259,8 @@ void DefaultControlLook::DrawMenuBar( Graphics& cGraphics, os::View* pcView, con
 
 void DefaultControlLook::DrawMenuBackground( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
 {
-	// A popup: the menu colour with a 1px border (the window is square, so
-	// the corners stay square too)
+	// A popup: the menu colour with a 1px edge, its corners rounded as the
+	// window is cut (GetMenuCornerRadius())
 	Colour cBackground( Colour::COL_MENU_BACKGROUND );
 	if( IsDarkMode() )
 		Shade( cBackground, cBackground, 1.12 );
@@ -1088,7 +1273,7 @@ void DefaultControlLook::DrawMenuBackground( Graphics& cGraphics, os::View* pcVi
 	os::Rect cBox = cRect;
 	cBox.Resize( 0.5f, 0.5f, -0.5f, -0.5f );	// The hairline on the last pixel row and column, inside the view
 	Shape cShape;
-	cShape.RoundRectangle( cBox, 0.0 );
+	cShape.RoundRectangle( cBox, int( GetMenuCornerRadius( pcView ) ) );
 	PenStyle cPen( cLine, 1.0 );
 	cGraphics.SetPen( cPen );
 	cGraphics.DrawShape( cShape );
@@ -1338,7 +1523,8 @@ float DefaultControlLook::GetSeparatorThickness( os::View* pcView )
 void DefaultControlLook::DrawSplitter( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState )
 {
 	// A hairline through the bar, and a short grip of three dots in the
-	// middle; the accent colour while dragged, stronger on hover
+	// middle; the accent colour while dragged, stronger on hover, the
+	// focus colour when the keys move it
 	const bool bDisabled = ( nState & STATE_DISABLED ) != 0;
 	Colour cLine;
 	GetLineColour( cLine, 0.55 );
@@ -1354,6 +1540,9 @@ void DefaultControlLook::DrawSplitter( Graphics& cGraphics, os::View* pcView, co
 		Colour cNormal( Colour::COL_NORMAL );
 		Colour cText( Colour::COL_TEXT );
 		Blend( cGrip, cNormal, cText, ( nState & STATE_HOVER ) && !bDisabled ? 0.6 : 0.35 );
+		// Focused for the keys: the grip in the focus colour
+		if( ( nState & STATE_FOCUSED ) && !bDisabled )
+			cGrip = Colour( Colour::COL_FOCUS );
 	}
 
 	const float vCx = cRect.left + ( cRect.Width() + 1.0f ) / 2.0f;
@@ -1444,6 +1633,112 @@ void DefaultControlLook::DrawToolTip( Graphics& cGraphics, os::View* pcView, con
 	cGraphics.DrawShape( cShape );
 }
 
+// A tooltip arrow: its width along the edge, and how far it sticks out
+static const float TIP_ARROW_WIDTH = 14.0f;
+static const float TIP_ARROW_DEPTH = 7.0f;
+// Room between the card's edge and the tip's content
+static const float TIP_INSET = 4.0f;
+
+void DefaultControlLook::ToolTipPath( Shape& cShape, os::View* pcView, const os::Rect& cFrame, os::tooltip_style eStyle, os::tooltip_placement eSide, float vArrowPos )
+{
+	const bool bArrow = eStyle == os::TIP_STYLE_ARROW && eSide != os::TIP_AT_POINTER;
+	// The card: the frame less the arrow, its hairline on the outer pixels
+	double l = cFrame.left + 0.5, t = cFrame.top + 0.5;
+	double r = cFrame.right + 0.5, b = cFrame.bottom + 0.5;
+	if( bArrow )
+	{
+		switch( eSide )
+		{
+			case os::TIP_ABOVE: b -= TIP_ARROW_DEPTH; break;
+			case os::TIP_BELOW: t += TIP_ARROW_DEPTH; break;
+			case os::TIP_LEFT:  r -= TIP_ARROW_DEPTH; break;
+			case os::TIP_RIGHT: l += TIP_ARROW_DEPTH; break;
+			default: break;
+		}
+	}
+	double vRadius = std::min( ( double )GetCornerRadius( pcView ), std::min( r - l, b - t ) / 2.0 );
+	const double w = TIP_ARROW_WIDTH / 2.0, d = TIP_ARROW_DEPTH;
+	const double ax = cFrame.left + vArrowPos + 0.5, ay = cFrame.top + vArrowPos + 0.5;
+
+	// One outline, clockwise from the top left corner, so the hairline runs
+	// round the arrow without a line across its base
+	cShape.MoveTo( os::Point( l + vRadius, t ) );
+	if( bArrow && eSide == os::TIP_BELOW )
+	{
+		cShape.LineTo( os::Point( ax - w, t ) );
+		cShape.LineTo( os::Point( ax, t - d ) );
+		cShape.LineTo( os::Point( ax + w, t ) );
+	}
+	cShape.LineTo( os::Point( r - vRadius, t ) );
+	cShape.Arc( os::Point( r - vRadius, t + vRadius ), vRadius, -M_PI / 2.0, 0.0 );
+	if( bArrow && eSide == os::TIP_LEFT )
+	{
+		cShape.LineTo( os::Point( r, ay - w ) );
+		cShape.LineTo( os::Point( r + d, ay ) );
+		cShape.LineTo( os::Point( r, ay + w ) );
+	}
+	cShape.LineTo( os::Point( r, b - vRadius ) );
+	cShape.Arc( os::Point( r - vRadius, b - vRadius ), vRadius, 0.0, M_PI / 2.0 );
+	if( bArrow && eSide == os::TIP_ABOVE )
+	{
+		cShape.LineTo( os::Point( ax + w, b ) );
+		cShape.LineTo( os::Point( ax, b + d ) );
+		cShape.LineTo( os::Point( ax - w, b ) );
+	}
+	cShape.LineTo( os::Point( l + vRadius, b ) );
+	cShape.Arc( os::Point( l + vRadius, b - vRadius ), vRadius, M_PI / 2.0, M_PI );
+	if( bArrow && eSide == os::TIP_RIGHT )
+	{
+		cShape.LineTo( os::Point( l, ay + w ) );
+		cShape.LineTo( os::Point( l - d, ay ) );
+		cShape.LineTo( os::Point( l, ay - w ) );
+	}
+	cShape.LineTo( os::Point( l, t + vRadius ) );
+	cShape.Arc( os::Point( l + vRadius, t + vRadius ), vRadius, M_PI, M_PI * 1.5 );
+	cShape.CloseShape();
+}
+
+void DefaultControlLook::DrawToolTip( Graphics& cGraphics, os::View* pcView, const os::Rect& cFrame, uint32 nState, os::tooltip_style eStyle, os::tooltip_placement eSide, float vArrowPos )
+{
+	// The same card as DrawToolTip( ..., nState ), and the arrow
+	Colour cNormal( Colour::COL_NORMAL );
+	Colour cText( Colour::COL_TEXT );
+	Colour cCard;
+	Blend( cCard, cNormal, cText, 0.08 );
+	Colour cLine;
+	GetLineColour( cLine, 0.8 );
+	Shape cShape;
+	ToolTipPath( cShape, pcView, cFrame, eStyle, eSide, vArrowPos );
+	FillStyleSolid cFill( cCard );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillShape( cShape );
+	PenStyle cPen( cLine, 1.0 );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawShape( cShape );
+}
+
+os::Rect DefaultControlLook::GetToolTipInsets( os::View* pcView, os::tooltip_style eStyle, os::tooltip_placement eSide )
+{
+	os::Rect cInsets( TIP_INSET, TIP_INSET, TIP_INSET, TIP_INSET );
+	if( eStyle == os::TIP_STYLE_ARROW )
+	{
+		switch( eSide )
+		{
+			case os::TIP_ABOVE: cInsets.bottom += TIP_ARROW_DEPTH; break;
+			case os::TIP_BELOW: cInsets.top += TIP_ARROW_DEPTH; break;
+			case os::TIP_LEFT:  cInsets.right += TIP_ARROW_DEPTH; break;
+			case os::TIP_RIGHT: cInsets.left += TIP_ARROW_DEPTH; break;
+			default: break;
+		}
+	}
+	return( cInsets );
+}
+
+float DefaultControlLook::GetToolTipArrowMargin( os::View* pcView )
+{
+	return( GetCornerRadius( pcView ) + TIP_ARROW_WIDTH / 2.0f + 1.0f );
+}
+
 bool DefaultControlLook::GetThemeControlColour( const char* pzName, Colour& cColour )
 {
 	os::AutoLocker cLock( &m->m_cLock );
@@ -1454,6 +1749,59 @@ bool DefaultControlLook::GetThemeControlColour( const char* pzName, Colour& cCol
 		return( false );
 	cColour = Colour( i->second.red / 255.0, i->second.green / 255.0, i->second.blue / 255.0, i->second.alpha / 255.0 );
 	return( true );
+}
+
+float DefaultControlLook::GetThemeControlValue( const char* pzName, float vDefault )
+{
+	os::AutoLocker cLock( &m->m_cLock );
+
+	m->FetchTheme();
+	std::map<std::string, float>::const_iterator i = m->m_cControlValues.find( pzName );
+	return( i != m->m_cControlValues.end() ? i->second : vDefault );
+}
+
+void DefaultControlLook::GetButtonLadder( Colour& cRaised, Colour& cHover, Colour& cPressed, Colour& cBorder )
+{
+	// Steps about 6 to 8% apart: fields below the window, buttons one step
+	// above it, hover one more.  On a light window the steps up run out of
+	// room, so they go most of the way to white
+	const Colour cNormal( Colour::COL_NORMAL );
+	const Colour cWhite( 1.0, 1.0, 1.0 );
+	const bool bDark = IsDarkMode();
+	if( !GetThemeControlColour( "button", cRaised ) )
+	{
+		if( bDark )
+			Blend( cRaised, cNormal, cWhite, 0.07 );
+		else
+			Blend( cRaised, cNormal, cWhite, 0.6 );
+	}
+	if( !GetThemeControlColour( "button_hover", cHover ) )
+	{
+		if( bDark )
+			Blend( cHover, cRaised, cWhite, 0.06 );
+		else
+			Blend( cHover, cRaised, cWhite, 0.7 );
+	}
+	if( !GetThemeControlColour( "button_pressed", cPressed ) )
+		Shade( cPressed, cNormal, bDark ? 0.82 : 0.9 );
+	if( !GetThemeControlColour( "button_border", cBorder ) )
+	{
+		if( bDark )
+			Shade( cBorder, cNormal, 0.6 );
+		else
+			cBorder = Colour( Colour::COL_SHADOW );
+	}
+}
+
+float DefaultControlLook::StateLevel( os::View* pcView, uint32 nState, uint32 nFlag )
+{
+	return( os::StateFader::Level( pcView, nFlag, nState ) );
+}
+
+int DefaultControlLook::GetAnimationDuration( os::animation_kind eKind )
+{
+	const float vScale = GetThemeControlValue( "motion_scale", 1.0f );
+	return( int( float( ControlLook::GetAnimationDuration( eKind ) ) * vScale + 0.5f ) );
 }
 
 os::Rect DefaultControlLook::GetTextFieldContentRect( os::View* pcView, const os::Rect& cFrame, uint32 nState )
@@ -1713,6 +2061,148 @@ void DefaultControlLook::DrawGridTile( Graphics& cGraphics, os::View* pcView, co
 // Controls
 // ---------------------------------------------------------------------------
 
+void DefaultControlLook::DrawIconItem( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
+{
+	// A rounded highlight round the icon and its label: the selection colour
+	// (the quieter pair without the focus), a light wash of the text colour
+	// on hover.  The keyboard's item gets the focus ring
+	const bool bSelected = ( nState & STATE_SELECTED ) != 0;
+	const bool bHover = ( nState & STATE_HOVER ) != 0 && !( nState & STATE_DISABLED );
+	const int nRadius = GetCornerRadius( pcView ) + 2;
+
+	if( bSelected || bHover )
+	{
+		Colour cFillColour;
+		if( bSelected )
+		{
+			Colour cText;
+			uint32 nSelState = nState;
+			if( !( nState & STATE_FOCUSED ) )
+				nSelState |= STATE_INACTIVE_WINDOW;
+			GetSelectionColours( pcView, nSelState, cFillColour, cText );
+			if( nState & STATE_DISABLED )
+			{
+				Colour cNormal( Colour::COL_NORMAL );
+				Blend( cFillColour, cFillColour, cNormal, 0.5 );
+			}
+			else if( bHover )
+				Shade( cFillColour, cFillColour, IsDarkMode() ? 1.08 : 0.96 );
+		}
+		else
+		{
+			Colour cNormal( Colour::COL_NORMAL );
+			Colour cText( Colour::COL_TEXT );
+			Blend( cFillColour, cNormal, cText, 0.06 );
+		}
+		Shape cShape;
+		cShape.RoundRectangle( cRect, nRadius );
+		FillStyleSolid cFill( cFillColour );
+		cGraphics.SetFillStyle( cFill );
+		cGraphics.FillShape( cShape );
+	}
+
+	if( ( nState & STATE_FOCUSED ) && ( nState & STATE_ACTIVE ) )
+	{
+		os::Rect cRing = cRect;
+		cRing.Resize( -2.0f, -2.0f, 2.0f, 2.0f );
+		DrawFocusRing( cGraphics, pcView, cRing, nState & ~STATE_ACTIVE );
+	}
+}
+
+void DefaultControlLook::DrawSelectionMarquee( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
+{
+	// The accent, see-through, with a solid edge
+	Colour cAccent, cOnAccent;
+	GetAccentColours( nState, cAccent, cOnAccent );
+	os::Rect cBox = cRect;
+	cBox.Floor();
+	if( !cBox.IsValid() )
+		return;
+
+	// See-through over what is already drawn (a Graphics starts with
+	// OPERATOR_SOURCE, which would replace it)
+	const eOperator eOld = cGraphics.GetOperator();
+	cGraphics.SetOperator( OPERATOR_OVER );
+
+	Colour cWash = cAccent;
+	cWash.m_nAlpha = 0.18;
+	Shape cFillShape;
+	cFillShape.Rectangle( cBox );
+	FillStyleSolid cFill( cWash );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillShape( cFillShape );
+
+	Colour cEdge = cAccent;
+	cEdge.m_nAlpha = 0.8;
+	os::Rect cLine = cBox;
+	cLine.Resize( 0.5f, 0.5f, -0.5f, -0.5f );
+	Shape cEdgeShape;
+	cEdgeShape.Rectangle( cLine );
+	PenStyle cPen( cEdge, 1.0 );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawShape( cEdgeShape );
+	cGraphics.SetOperator( eOld );
+}
+
+void DefaultControlLook::DrawColourSwatch( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const Colour& cColour, uint32 nState )
+{
+	// A rounded sample with a hairline edge; a see-through colour shows a
+	// checkerboard under it
+	os::Rect cBox = cRect;
+	cBox.Floor();
+	if( !cBox.IsValid() )
+		return;
+	const int nRadius = GetCornerRadius( pcView );
+	Shape cShape;
+	cShape.RoundRectangle( cBox, nRadius );
+
+	if( cColour.m_nAlpha < 1.0 )
+	{
+		FillStyleSolid cLight( Colour( 1.0, 1.0, 1.0 ) );
+		cGraphics.SetFillStyle( cLight );
+		cGraphics.FillShape( cShape );
+		FillStyleSolid cDark( Colour( 0.8, 0.8, 0.8 ) );
+		cGraphics.SetFillStyle( cDark );
+		const float vCell = 6.0f;
+		for( float y = cBox.top; y <= cBox.bottom; y += vCell )
+			for( float x = cBox.left + ( int( ( y - cBox.top ) / vCell ) % 2 ) * vCell; x <= cBox.right; x += vCell * 2.0f )
+			{
+				os::Rect cCell( x, y, std::min( x + vCell - 1.0f, cBox.right ), std::min( y + vCell - 1.0f, cBox.bottom ) );
+				Shape cCellShape;
+				cCellShape.Rectangle( cCell );
+				cGraphics.FillShape( cCellShape );
+			}
+	}
+
+	Colour cFillColour = cColour;
+	if( nState & STATE_DISABLED )
+	{
+		Colour cNormal( Colour::COL_NORMAL );
+		Blend( cFillColour, cFillColour, cNormal, 0.55 );
+		cFillColour.m_nAlpha = cColour.m_nAlpha;
+	}
+	FillStyleSolid cFill( cFillColour );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillShape( cShape );
+
+	Colour cEdge;
+	GetLineColour( cEdge, ( nState & STATE_HOVER ) ? 1.0 : 0.8 );
+	os::Rect cLine = cBox;
+	cLine.Resize( 0.5f, 0.5f, -0.5f, -0.5f );
+	Shape cEdgeShape;
+	cEdgeShape.RoundRectangle( cLine, nRadius );
+	PenStyle cPen( cEdge, 1.0 );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawShape( cEdgeShape );
+
+	if( nState & STATE_FOCUSED )
+	{
+		os::Rect cRing = cBox;
+		cRing.Resize( -3.0f, -3.0f, 3.0f, 3.0f );
+		DrawFocusRing( cGraphics, pcView, cRing, nState );
+	}
+}
+
 void DefaultControlLook::GetAccentColours( uint32 nState, Colour& cAccent, Colour& cOnAccent )
 {
 	cAccent = Colour( Colour::COL_SELECTION );
@@ -1753,8 +2243,6 @@ void DefaultControlLook::DrawIndicatorBox( Graphics& cGraphics, os::View* pcView
 	// accent colour when on; a stronger border on hover, a deeper fill
 	// while pressed
 	const bool bDisabled = ( nState & STATE_DISABLED ) != 0;
-	const bool bHover = ( nState & STATE_HOVER ) != 0 && !bDisabled;
-	const bool bOn = ( nState & ( STATE_CHECKED | STATE_PARTIAL ) ) != 0;
 
 	const float s = floor( std::min( cRect.Width(), cRect.Height() ) + 1.0f );
 	const float x = floor( cRect.left + ( cRect.Width() + 1.0f - s ) / 2.0f );
@@ -1772,39 +2260,65 @@ void DefaultControlLook::DrawIndicatorBox( Graphics& cGraphics, os::View* pcView
 	else
 		cShape.RoundRectangle( cBox, 3.0 );
 
+	// Levels from the control's os::StateFader: the accent fades in as it
+	// turns on, hover fades; pressed is at once.  A tri-state box's mixed
+	// state is on, with no fade of its own
+	const float vOn = ( nState & STATE_PARTIAL ) ? 1.0f : StateLevel( pcView, nState, STATE_CHECKED );
+	const float vHover = bDisabled ? 0.0f : StateLevel( pcView, nState, STATE_HOVER );
+	const bool bPressed = !bDisabled && ( nState & STATE_ACTIVE );
+
+	// Off: a hole like a text field, the text background with a line
+	// border, the accent border on hover
+	Colour cNormal( Colour::COL_NORMAL );
+	Colour cOffFill( Colour::COL_TEXT_BACKGROUND );
+	if( bDisabled )
+		Blend( cOffFill, cOffFill, cNormal, 0.6 );
+	else if( bPressed )
+	{
+		Colour cText( Colour::COL_TEXT );
+		Blend( cOffFill, cOffFill, cText, 0.1 );
+	}
+	Colour cOffBorder, cAccent, cOn;
+	GetLineColour( cOffBorder, bDisabled ? 0.45 : 1.0 );
+	if( !bDisabled )		// a little towards the text, so an empty box isn't faint
+		Blend( cOffBorder, cOffBorder, Colour( Colour::COL_TEXT ), IsDarkMode() ? 0.25 : 0.1 );
+	GetAccentColours( nState, cAccent, cOn );
+	Blend( cOffBorder, cOffBorder, cAccent, vHover );
+
+	// On: the accent, lighter on hover, deeper while pressed
+	Colour cOnFill, cOnBorder;
+	cOnFill = cAccent;
+	if( bPressed )
+		Shade( cOnFill, cOnFill, 0.85 );
+	else if( vHover > 0.0f )
+		Shade( cOnFill, cOnFill, 1.0 + 0.1 * vHover );
+	Shade( cOnBorder, cOnFill, 0.85 );
+
 	Colour cFillColour, cBorder;
-	if( bOn )
-	{
-		Colour cOn;
-		GetAccentColours( nState, cFillColour, cOn );
-		if( !bDisabled && ( nState & STATE_ACTIVE ) )
-			Shade( cFillColour, cFillColour, 0.85 );
-		else if( bHover )
-			Shade( cFillColour, cFillColour, 1.1 );
-		Shade( cBorder, cFillColour, 0.85 );
-	}
-	else
-	{
-		Colour cNormal( Colour::COL_NORMAL );
-		cFillColour = Colour( Colour::COL_TEXT_BACKGROUND );
-		if( bDisabled )
-			Blend( cFillColour, cFillColour, cNormal, 0.6 );
-		else if( nState & STATE_ACTIVE )
-		{
-			Colour cText( Colour::COL_TEXT );
-			Blend( cFillColour, cFillColour, cText, 0.1 );
-		}
-		if( bHover )
-		{
-			Colour cOn;
-			GetAccentColours( nState, cBorder, cOn );
-		}
-		else
-			GetLineColour( cBorder, bDisabled ? 0.45 : 1.0 );
-	}
+	Blend( cFillColour, cOffFill, cOnFill, vOn );
+	Blend( cBorder, cOffBorder, cOnBorder, vOn );
 	FillStyleSolid cFill( cFillColour );
 	cGraphics.SetFillStyle( cFill );
 	cGraphics.FillShape( cShape );
+
+	// Sunk in while off: the field's shadow inside the top, fading out as
+	// the accent comes in
+	const double vInsetAlpha = GetThemeControlValue( "inset_alpha", IsDarkMode() ? 0.35f : 0.12f ) * ( 1.0 - vOn ) * ( bDisabled ? 0.4 : 1.0 );
+	if( vInsetAlpha > 0.01 && s > 8.0f )
+	{
+		const float vIn = bRound ? s * 0.3f : 3.0f;
+		Colour cInset( 0.0, 0.0, 0.0, vInsetAlpha );
+		Shape cLine;
+		cLine.MoveTo( os::Point( x + vIn, y + 1.5f ) );
+		cLine.LineTo( os::Point( x + s - vIn, y + 1.5f ) );
+		PenStyle cInsetPen( cInset, 1.0 );
+		cGraphics.PushState();
+		cGraphics.SetOperator( OPERATOR_OVER );
+		cGraphics.SetPen( cInsetPen );
+		cGraphics.DrawShape( cLine );
+		cGraphics.PopState();
+	}
+
 	PenStyle cPen( cBorder, 1.0 );
 	cGraphics.SetPen( cPen );
 	cGraphics.DrawShape( cShape );
@@ -2060,4 +2574,521 @@ void DefaultControlLook::DrawCalendarDay( Graphics& cGraphics, os::View* pcView,
 float DefaultControlLook::GetSplitterThickness( os::View* pcView )
 {
 	return( 6.0f );
+}
+
+void DefaultControlLook::DrawScheduleGrid( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vMidnightY, float vHourHeight, int nSlotMinutes, uint32 nState )
+{
+	// The hours in the line colour, the slots between them fainter and dashed
+	Colour cHour, cSlot;
+	GetLineColour( cHour, ( nState & STATE_DISABLED ) ? 0.35 : 0.55 );
+	GetLineColour( cSlot, ( nState & STATE_DISABLED ) ? 0.15 : 0.25 );
+	const int nSlots = nSlotMinutes > 0 && nSlotMinutes < 60 ? 60 / nSlotMinutes : 1;
+	for( int h = 0; h < 24; ++h )
+	{
+		for( int i = 0; i < nSlots; ++i )
+		{
+			const float y = floor( vMidnightY + h * vHourHeight + i * vHourHeight / nSlots ) + 0.5f;
+			if( y < cRect.top || y > cRect.bottom + 1.0f )
+				continue;
+			PenStyle cPen( i == 0 ? cHour : cSlot, 1.0 );
+			cGraphics.SetPen( cPen );
+			if( i == 0 )
+				cGraphics.DrawLine( os::Point( cRect.left - 6.0f, y ), os::Point( cRect.right, y ) );
+			else
+				for( float x = cRect.left; x < cRect.right; x += 6.0f )
+					cGraphics.DrawLine( os::Point( x, y ), os::Point( std::min( x + 3.0f, cRect.right ), y ) );
+		}
+	}
+	// The edge between the hours' labels and the day
+	PenStyle cPen( cHour, 1.0 );
+	cGraphics.SetPen( cPen );
+	const float vTop = std::max( cRect.top, vMidnightY ), vBottom = std::min( cRect.bottom + 1.0f, vMidnightY + 24.0f * vHourHeight );
+	cGraphics.DrawLine( os::Point( cRect.left + 0.5f, vTop ), os::Point( cRect.left + 0.5f, vBottom ) );
+}
+
+void DefaultControlLook::DrawEventBlock( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const Colour& cColour, const os::String& cTitle, const os::String& cTime, uint32 nState )
+{
+	// A tint of the event's colour with a solid bar down its left edge;
+	// selected, the colour itself
+	os::Rect cBox = cRect;
+	cBox.Floor();
+	if( !cBox.IsValid() )
+		return;
+	const bool bSelected = nState & STATE_SELECTED;
+	const bool bDisabled = nState & STATE_DISABLED;
+	const int nRadius = std::min( GetCornerRadius( pcView ), int( std::min( cBox.Width(), cBox.Height() ) / 2 ) );
+	Colour cBase( Colour::COL_NORMAL );
+	Colour cAccent = cColour;
+	cAccent.m_nAlpha = 1.0;
+	if( bDisabled )
+		Blend( cAccent, cAccent, cBase, 0.55 );
+
+	Colour cFillColour;
+	if( bSelected )
+		cFillColour = cAccent;
+	else
+		Blend( cFillColour, cAccent, cBase, IsDarkMode() ? ( ( nState & STATE_HOVER ) ? 0.55 : 0.65 ) : ( ( nState & STATE_HOVER ) ? 0.68 : 0.78 ) );
+	Shape cShape;
+	cShape.RoundRectangle( cBox, nRadius );
+	FillStyleSolid cFill( cFillColour );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillShape( cShape );
+
+	if( !bSelected )
+	{
+		cGraphics.PushState();
+		cGraphics.SetClip( cShape );
+		FillStyleSolid cBar( cAccent );
+		cGraphics.SetFillStyle( cBar );
+		cGraphics.FillRectangle( os::Rect( cBox.left, cBox.top, cBox.left + 2.0f, cBox.bottom ) );
+		cGraphics.PopState();
+	}
+
+	// On the colour, white or black, whichever reads; on the tint, the text colour
+	Colour cText( Colour::COL_TEXT );
+	if( bSelected )
+	{
+		const double vLuma = 0.299 * cAccent.m_nRed + 0.587 * cAccent.m_nGreen + 0.114 * cAccent.m_nBlue;
+		cText = vLuma > 0.6 ? Colour( 0.0, 0.0, 0.0 ) : Colour( 1.0, 1.0, 1.0 );
+	}
+	else if( bDisabled )
+		Blend( cText, cText, cBase, 0.55 );
+
+	os::Rect cTextBox = cBox;
+	cTextBox.Resize( 6.0f, 1.0f, -4.0f, -1.0f );
+	if( cTextBox.IsValid() )
+	{
+		GFont cFont;
+		cFont.SetWeight( FONT_WEIGHT_SEMIBOLD );
+		TextLayout cLayout;
+		cLayout.SetFont( cFont );
+		cLayout.SetText( cTitle );
+		cLayout.SetEllipsize( TEXTLAYOUT_ELLIPSIZE_END );
+		cLayout.SetSingleParagraphMode( true );
+		os::font_height sHeight;
+		graphics::GetFontHeight( cFont, &sHeight );
+		const float vLine = ceil( sHeight.ascender + sHeight.descender + sHeight.line_gap );
+		const bool bTwoLines = !cTime.empty() && cTextBox.Height() + 1.0f >= vLine * 2.0f;
+		PenStyle cPen( cText );
+		cGraphics.SetPen( cPen );
+		// One line of title: at the top of a tall block, in the middle of a
+		// short one
+		os::Rect cTitleBox = cTextBox;
+		if( cTitleBox.Height() + 1.0f > vLine * 1.5f )
+		{
+			cTitleBox.top += 2.0f;
+			cTitleBox.bottom = cTitleBox.top + vLine - 1.0f;
+		}
+		cLayout.SetVertAlignment( TEXTLAYOUT_ALIGN_MIDDLE );
+		cGraphics.DrawTextLayout( cTitleBox, cLayout );
+		if( bTwoLines )
+		{
+			GFont cSmall;
+			cSmall.SetSize( std::max( 6, int( cSmall.GetSize() * 0.85 ) ) );
+			TextLayout cTimeLayout;
+			cTimeLayout.SetFont( cSmall );
+			cTimeLayout.SetText( cTime );
+			cTimeLayout.SetEllipsize( TEXTLAYOUT_ELLIPSIZE_END );
+			cTimeLayout.SetSingleParagraphMode( true );
+			cTimeLayout.SetVertAlignment( TEXTLAYOUT_ALIGN_TOP );
+			Colour cFaint = cText;
+			cFaint.m_nAlpha = 0.75;
+			PenStyle cTimePen( cFaint );
+			cGraphics.SetPen( cTimePen );
+			cGraphics.DrawTextLayout( os::Rect( cTextBox.left, cTitleBox.bottom + 1.0f, cTextBox.right, std::min( cTextBox.bottom, cTitleBox.bottom + vLine ) ), cTimeLayout );
+		}
+	}
+
+	if( ( nState & STATE_FOCUSED ) && bSelected )
+	{
+		os::Rect cRing = cBox;
+		cRing.Resize( -2.0f, -2.0f, 2.0f, 2.0f );
+		DrawFocusRing( cGraphics, pcView, cRing, nState );
+	}
+}
+
+void DefaultControlLook::DrawNowLine( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
+{
+	// A red line with a dot where it meets the hours
+	Colour cRed( 0.88, 0.22, 0.2 );
+	if( nState & STATE_DISABLED )
+	{
+		Colour cBase( Colour::COL_NORMAL );
+		Blend( cRed, cRed, cBase, 0.5 );
+	}
+	PenStyle cPen( cRed, 1.5 );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawLine( os::Point( cRect.left, cRect.top ), os::Point( cRect.right, cRect.top ) );
+	Shape cDot;
+	cDot.Arc( os::Point( cRect.left, cRect.top ), 4.0, 0.0, 2.0 * M_PI );
+	FillStyleSolid cFill( cRed );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillShape( cDot );
+}
+
+// The colour of a menu's marks and arrows: the menu's text, the accent's
+// text on a highlighted item, faded when disabled
+static Colour menu_glyph_colour( DefaultControlLook* pcLook, uint32 nState )
+{
+	Colour cColour( Colour::COL_MENU_TEXT );
+	if( ( nState & ControlLook::STATE_SELECTED ) && !( nState & ControlLook::STATE_DISABLED ) )
+	{
+		Colour cAccent;
+		pcLook->GetAccentColours( nState, cAccent, cColour );
+	}
+	else if( nState & ControlLook::STATE_DISABLED )
+	{
+		const Colour cBase( Colour::COL_MENU_BACKGROUND );
+		cColour.m_nRed = cColour.m_nRed * 0.45 + cBase.m_nRed * 0.55;
+		cColour.m_nGreen = cColour.m_nGreen * 0.45 + cBase.m_nGreen * 0.55;
+		cColour.m_nBlue = cColour.m_nBlue * 0.45 + cBase.m_nBlue * 0.55;
+	}
+	return cColour;
+}
+
+void DefaultControlLook::DrawMenuMark( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, MenuMark eMark, uint32 nState )
+{
+	// No box: a tick, or a dot for the chosen one of a group, as the
+	// menu's text is drawn.  Nothing when it is off
+	if( !( nState & STATE_CHECKED ) )
+		return;
+	const Colour cColour = menu_glyph_colour( this, nState );
+	const float vSize = std::min( cRect.Width(), cRect.Height() ) + 1.0f;
+	const float cx = cRect.left + ( cRect.Width() + 1.0f ) / 2.0f;
+	const float cy = cRect.top + ( cRect.Height() + 1.0f ) / 2.0f;
+	if( eMark == MENU_MARK_RADIO )
+	{
+		Shape cDot;
+		cDot.Arc( os::Point( cx, cy ), std::max( 2.5f, vSize * 0.2f ), 0.0, 2.0 * M_PI );
+		FillStyleSolid cFill( cColour );
+		cGraphics.SetFillStyle( cFill );
+		cGraphics.FillShape( cDot );
+		return;
+	}
+	const float s = vSize * 0.32f;
+	Shape cTick;
+	cTick.MoveTo( os::Point( cx - s, cy + s * 0.05f ) );
+	cTick.LineTo( os::Point( cx - s * 0.3f, cy + s * 0.7f ) );
+	cTick.LineTo( os::Point( cx + s, cy - s * 0.65f ) );
+	PenStyle cPen( cColour, 1.75 );
+	cPen.SetLineCap( LINE_CAP_ROUND );
+	cPen.SetLineJoin( LINE_JOIN_ROUND );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawShape( cTick );
+}
+
+void DefaultControlLook::DrawMenuArrow( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
+{
+	// A chevron, as the menu's text is drawn
+	const Colour cColour = menu_glyph_colour( this, nState );
+	const float cx = floor( cRect.left + ( cRect.Width() + 1.0f ) / 2.0f ) + 0.5f;
+	const float cy = floor( cRect.top + ( cRect.Height() + 1.0f ) / 2.0f ) + 0.5f;
+	Shape cChevron;
+	cChevron.MoveTo( os::Point( cx - 2.0f, cy - 4.0f ) );
+	cChevron.LineTo( os::Point( cx + 2.0f, cy ) );
+	cChevron.LineTo( os::Point( cx - 2.0f, cy + 4.0f ) );
+	PenStyle cPen( cColour, 1.5 );
+	cPen.SetLineCap( LINE_CAP_ROUND );
+	cPen.SetLineJoin( LINE_JOIN_ROUND );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawShape( cChevron );
+}
+
+float DefaultControlLook::GetMenuCornerRadius( os::View* pcView )
+{
+	return GetCornerRadius( pcView ) + 2.0f;
+}
+
+// ---------------------------------------------------------------------------
+// Toasts and the on-screen display
+// ---------------------------------------------------------------------------
+
+void DefaultControlLook::GetToastColour( ToastKind eKind, Colour& cColour )
+{
+	switch( eKind )
+	{
+		case TOAST_SUCCESS:
+			if( !GetThemeControlColour( "success", cColour ) )
+				cColour = Colour( 0.18, 0.64, 0.36 );	// a green
+			break;
+		case TOAST_WARNING:
+			if( !GetThemeControlColour( "warning", cColour ) )
+				cColour = Colour( 0.957, 0.627, 0.059 );	// #f4a00f
+			break;
+		case TOAST_ERROR:
+			GetErrorColour( cColour );
+			break;
+		case TOAST_INFO:
+		default:
+			cColour = Colour( 0.2, 0.52, 0.86 );		// a blue, as the info alert
+			break;
+	}
+}
+
+// A rectangle with circular corners of vRadius (Shape::RoundRectangle()'s
+// corners are tighter than their radius)
+static void arc_rect( Shape& cShape, double l, double t, double r, double b, double vRadius )
+{
+	vRadius = std::min( vRadius, std::min( r - l, b - t ) / 2.0 );
+	cShape.MoveTo( os::Point( l + vRadius, t ) );
+	cShape.LineTo( os::Point( r - vRadius, t ) );
+	cShape.Arc( os::Point( r - vRadius, t + vRadius ), vRadius, -M_PI / 2.0, 0.0 );
+	cShape.LineTo( os::Point( r, b - vRadius ) );
+	cShape.Arc( os::Point( r - vRadius, b - vRadius ), vRadius, 0.0, M_PI / 2.0 );
+	cShape.LineTo( os::Point( l + vRadius, b ) );
+	cShape.Arc( os::Point( l + vRadius, b - vRadius ), vRadius, M_PI / 2.0, M_PI );
+	cShape.LineTo( os::Point( l, t + vRadius ) );
+	cShape.Arc( os::Point( l + vRadius, t + vRadius ), vRadius, M_PI, 1.5 * M_PI );
+	cShape.CloseShape();
+}
+
+void DefaultControlLook::ToastPath( Shape& cShape, os::View* pcView, const os::Rect& cFrame )
+{
+	// A rounded card; the hairline on the outer pixels
+	arc_rect( cShape, cFrame.left + 0.5, cFrame.top + 0.5, cFrame.right + 0.5, cFrame.bottom + 0.5, GetCornerRadius( pcView ) + 4 );
+}
+
+void DefaultControlLook::DrawToast( Graphics& cGraphics, os::View* pcView, const os::Rect& cFrame, ToastKind eKind, uint32 nState )
+{
+	// A card in the window's colour lifted towards the text (deeper while
+	// the pointer is on it), its hairline, and a short bar of the kind's
+	// colour down the left
+	Colour cNormal( Colour::COL_NORMAL );
+	Colour cText( Colour::COL_TEXT );
+	Colour cCard;
+	Blend( cCard, cNormal, cText, ( nState & STATE_HOVER ) ? 0.07 : 0.04 );
+	Colour cLine;
+	GetLineColour( cLine, 0.8 );
+	Shape cShape;
+	ToastPath( cShape, pcView, cFrame );
+	FillStyleSolid cFill( cCard );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillShape( cShape );
+	PenStyle cPen( cLine, 1.0 );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawShape( cShape );
+
+	Colour cKind;
+	GetToastColour( eKind, cKind );
+	const float vInset = GetCornerRadius( pcView ) + 4.0f;
+	os::Rect cBar( cFrame.left + 4.0f, cFrame.top + vInset, cFrame.left + 6.0f, cFrame.bottom - vInset );
+	if( cBar.IsValid() )
+	{
+		Shape cBarShape;
+		cBarShape.RoundRectangle( os::Rect( cBar.left, cBar.top, cBar.right + 1.0f, cBar.bottom + 1.0f ), 1.5 );
+		FillStyleSolid cBarFill( cKind );
+		cGraphics.SetFillStyle( cBarFill );
+		cGraphics.FillShape( cBarShape );
+	}
+}
+
+os::Rect DefaultControlLook::GetToastInsets( os::View* pcView )
+{
+	return( os::Rect( 16.0f, 12.0f, 12.0f, 12.0f ) );
+}
+
+void DefaultControlLook::DrawToastIcon( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, ToastKind eKind, uint32 nState )
+{
+	if( eKind != TOAST_SUCCESS )
+	{
+		ControlLook::DrawToastIcon( cGraphics, pcView, cRect, eKind, nState );
+		return;
+	}
+	// The theme's glyph, else a green disc with a white check
+	Colour cColour;
+	GetToastColour( TOAST_SUCCESS, cColour );
+	if( DrawThemeGlyph( cGraphics, "alert-success", cRect, cColour ) )
+		return;
+	const float s = floor( std::min( cRect.Width(), cRect.Height() ) + 1.0f );
+	const float x = cRect.left + ( cRect.Width() + 1.0f - s ) / 2.0f;
+	const float y = cRect.top + ( cRect.Height() + 1.0f - s ) / 2.0f;
+	Shape cDisc;
+	cDisc.Arc( os::Point( x + s / 2.0f, y + s / 2.0f ), s / 2.0f, 0.0, 2.0 * M_PI );
+	cDisc.CloseShape();
+	FillStyleSolid cFill( cColour );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillShape( cDisc );
+	Shape cCheck;
+	cCheck.MoveTo( os::Point( x + s * 0.3f, y + s * 0.52f ) );
+	cCheck.LineTo( os::Point( x + s * 0.44f, y + s * 0.66f ) );
+	cCheck.LineTo( os::Point( x + s * 0.71f, y + s * 0.37f ) );
+	PenStyle cPen( Colour( 1.0, 1.0, 1.0 ), std::max( 2.0, s * 0.1 ) );
+	cPen.SetLineCap( LINE_CAP_ROUND );
+	cPen.SetLineJoin( LINE_JOIN_ROUND );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawShape( cCheck );
+}
+
+void DefaultControlLook::OSDPath( Shape& cShape, os::View* pcView, const os::Rect& cFrame )
+{
+	arc_rect( cShape, cFrame.left + 0.5, cFrame.top + 0.5, cFrame.right + 0.5, cFrame.bottom + 0.5, GetCornerRadius( pcView ) + 12 );
+}
+
+void DefaultControlLook::DrawOSD( Graphics& cGraphics, os::View* pcView, const os::Rect& cFrame, uint32 nState )
+{
+	// A larger, rounder card than a toast's, a shade further from the
+	// window's colour so it reads over anything
+	Colour cNormal( Colour::COL_NORMAL );
+	Colour cText( Colour::COL_TEXT );
+	Colour cCard;
+	Blend( cCard, cNormal, cText, 0.06 );
+	Colour cLine;
+	GetLineColour( cLine, 0.8 );
+	Shape cShape;
+	OSDPath( cShape, pcView, cFrame );
+	FillStyleSolid cFill( cCard );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillShape( cShape );
+	PenStyle cPen( cLine, 1.0 );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawShape( cShape );
+}
+
+os::Rect DefaultControlLook::GetOSDInsets( os::View* pcView )
+{
+	return( os::Rect( 22.0f, 20.0f, 22.0f, 20.0f ) );
+}
+
+void DefaultControlLook::DrawOSDLevel( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vLevel, int nSegments, uint32 nState )
+{
+	vLevel = std::max( 0.0f, std::min( 1.0f, vLevel ) );
+	if( nSegments <= 0 )
+	{
+		// A progress bar's trough and its done part
+		DrawProgressTrough( cGraphics, pcView, cRect, nState );
+		os::Rect cTrough = cRect;
+		cTrough.right += 1.0f;
+		cTrough.bottom += 1.0f;
+		if( vLevel > 0.0f )
+		{
+			os::Rect cDone = cTrough;
+			cDone.right = cDone.left + floor( ( cTrough.Width() ) * vLevel + 0.5f );
+			if( cDone.right - cDone.left < cTrough.Height() )
+				cDone.right = cDone.left + cTrough.Height();	// round, not a sliver
+			FillProgress( cGraphics, cTrough, cDone, nState );
+		}
+		return;
+	}
+	// Blocks with a gap between them, lit up to the level
+	const float vGap = 2.0f;
+	const float vTotal = cRect.Width() + 1.0f;
+	const float vBlock = ( vTotal - vGap * ( nSegments - 1 ) ) / nSegments;
+	if( vBlock < 1.0f )
+	{
+		DrawOSDLevel( cGraphics, pcView, cRect, vLevel, 0, nState );
+		return;
+	}
+	const int nLit = int( floor( vLevel * nSegments + 0.5f ) );
+	Colour cNormal( Colour::COL_NORMAL );
+	Colour cText( Colour::COL_TEXT );
+	Colour cOff;
+	Blend( cOff, cNormal, cText, 0.13 );
+	Colour cAccent, cOn;
+	GetAccentColours( nState, cAccent, cOn );
+	const float vRadius = std::min( 2.0f, vBlock / 2.0f );
+	for( int i = 0; i < nSegments; ++i )
+	{
+		const float vLeft = floor( cRect.left + i * ( vBlock + vGap ) );
+		const float vRight = floor( cRect.left + i * ( vBlock + vGap ) + vBlock );
+		Shape cBlock;
+		cBlock.RoundRectangle( os::Rect( vLeft, cRect.top, vRight, cRect.bottom + 1.0f ), vRadius );
+		FillStyleSolid cFill( i < nLit ? cAccent : cOff );
+		cGraphics.SetFillStyle( cFill );
+		cGraphics.FillShape( cBlock );
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Switches
+// ---------------------------------------------------------------------------
+
+os::Point DefaultControlLook::GetSwitchSize( os::View* pcView, bool bSmall )
+{
+	return bSmall ? os::Point( 28.0f, 16.0f ) : os::Point( 38.0f, 22.0f );
+}
+
+void DefaultControlLook::DrawSwitch( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vPosition, uint32 nState )
+{
+	// A pill-shaped track, the trough's colour when off and the accent
+	// when on (blended as the thumb slides), and a white round thumb
+	const bool bDisabled = ( nState & STATE_DISABLED ) != 0;
+	const bool bHover = ( nState & STATE_HOVER ) != 0 && !bDisabled;
+	vPosition = std::max( 0.0f, std::min( 1.0f, vPosition ) );
+
+	const double l = cRect.left, t = cRect.top;
+	const double w = cRect.Width() + 1.0, h = cRect.Height() + 1.0;
+	if( w <= 2.0 || h <= 2.0 )
+		return;
+	const double r = h / 2.0;
+
+	Colour cNormal( Colour::COL_NORMAL );
+	Colour cText( Colour::COL_TEXT );
+	Colour cOff;
+	Blend( cOff, cNormal, cText, bDisabled ? 0.1 : ( bHover ? 0.26 : 0.2 ) );
+	Colour cAccent, cOnText;
+	GetAccentColours( nState, cAccent, cOnText );
+	if( bHover )
+		Shade( cAccent, cAccent, 1.08 );
+	if( !bDisabled && ( nState & STATE_ACTIVE ) )
+	{
+		Shade( cAccent, cAccent, 0.9 );
+		Blend( cOff, cOff, cText, 0.06 );
+	}
+	Colour cTrack;
+	Blend( cTrack, cOff, cAccent, vPosition );
+
+	Shape cPill;
+	cPill.MoveTo( os::Point( l + r, t ) );
+	cPill.LineTo( os::Point( l + w - r, t ) );
+	cPill.Arc( os::Point( l + w - r, t + r ), r, -M_PI / 2.0, M_PI / 2.0 );
+	cPill.LineTo( os::Point( l + r, t + h ) );
+	cPill.Arc( os::Point( l + r, t + r ), r, M_PI / 2.0, 1.5 * M_PI );
+	cPill.CloseShape();
+	FillStyleSolid cFill( cTrack );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillShape( cPill );
+
+	// The thumb, inset 2 from the track, with a faint edge
+	const double vInset = std::max( 2.0, floor( h * 0.1 ) );
+	const double vThumbR = r - vInset;
+	const double vCx = l + r + ( w - 2.0 * r ) * vPosition;
+	const double vCy = t + r;
+	Colour cThumb( 1.0, 1.0, 1.0 );
+	if( bDisabled )
+		Blend( cThumb, cThumb, cNormal, 0.4 );
+	Shape cShadow;
+	cShadow.Arc( os::Point( vCx, vCy + 0.75 ), vThumbR + 0.25, 0.0, 2.0 * M_PI );
+	cShadow.CloseShape();
+	FillStyleSolid cShadowFill( Colour( 0.0, 0.0, 0.0, bDisabled ? 0.08 : 0.18 ) );
+	cGraphics.PushState();
+	cGraphics.SetOperator( OPERATOR_OVER );
+	cGraphics.SetFillStyle( cShadowFill );
+	cGraphics.FillShape( cShadow );
+	cGraphics.PopState();
+	Shape cKnob;
+	cKnob.Arc( os::Point( vCx, vCy ), vThumbR, 0.0, 2.0 * M_PI );
+	cKnob.CloseShape();
+	FillStyleSolid cKnobFill( cThumb );
+	cGraphics.SetFillStyle( cKnobFill );
+	cGraphics.FillShape( cKnob );
+
+	if( ( nState & STATE_FOCUSED ) && !bDisabled )
+	{
+		// A ring outside the track, its shape
+		Shape cRing;
+		const double g = 2.5;
+		cRing.MoveTo( os::Point( l + r, t - g ) );
+		cRing.LineTo( os::Point( l + w - r, t - g ) );
+		cRing.Arc( os::Point( l + w - r, t + r ), r + g, -M_PI / 2.0, M_PI / 2.0 );
+		cRing.LineTo( os::Point( l + r, t + h + g ) );
+		cRing.Arc( os::Point( l + r, t + r ), r + g, M_PI / 2.0, 1.5 * M_PI );
+		cRing.CloseShape();
+		Colour cFocus( Colour::COL_FOCUS );
+		PenStyle cPen( cFocus, 1.5 );
+		cGraphics.PushState();
+		cGraphics.SetOperator( OPERATOR_OVER );
+		cGraphics.SetPen( cPen );
+		cGraphics.DrawShape( cRing );
+		cGraphics.PopState();
+	}
 }

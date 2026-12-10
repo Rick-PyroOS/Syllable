@@ -87,6 +87,10 @@ public:
 	virtual void DrawStatusBar( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
 	virtual void DrawStatusBarPanel( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
 	virtual void DrawToolTip( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void ToolTipPath( Shape& cShape, os::View* pcView, const os::Rect& cFrame, os::tooltip_style eStyle, os::tooltip_placement eSide, float vArrowPos );
+	virtual void DrawToolTip( Graphics& cGraphics, os::View* pcView, const os::Rect& cFrame, uint32 nState, os::tooltip_style eStyle, os::tooltip_placement eSide, float vArrowPos );
+	virtual os::Rect GetToolTipInsets( os::View* pcView, os::tooltip_style eStyle, os::tooltip_placement eSide );
+	virtual float GetToolTipArrowMargin( os::View* pcView );
 
 protected:
 	/** cResult = cColour with each channel multiplied by vFactor (> 1 lightens, < 1 darkens), clamped to 0..1. */
@@ -98,9 +102,6 @@ protected:
 	/** True when the appserver's theme mode is "dark".  Asked once, then
 	 *  cached until ColorConfigChanged(). */
 	bool IsDarkMode();
-	/** The appserver's theme name ("" for none).  Asked once with the
-	 *  mode, and cached until ColorConfigChanged(). */
-	os::String GetThemeName();
 	/** Draw the theme's glyph pzName (<theme>/controls/<pzName>.svg, else
 	 *  Pyro's) in cTint, fitted to cRect.
 	 * \return false, drawing nothing, if neither theme has the glyph;
@@ -109,6 +110,9 @@ protected:
 
 public:
 	virtual void ColorConfigChanged();
+	/** The appserver's theme name ("" for none).  Asked once with the
+	 *  mode, and cached until ColorConfigChanged(). */
+	os::String GetThemeName();
 
 	virtual os::Rect GetTextFieldContentRect( os::View* pcView, const os::Rect& cFrame, uint32 nState );
 	virtual void DrawCaret( Graphics& cGraphics, os::View* pcView, const os::Rect& cCaret, uint32 nState );
@@ -126,6 +130,27 @@ public:
 	virtual void DrawAlertIcon( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, AlertIcon eIcon, uint32 nState );
 	virtual void DrawCalendarDay( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
 	virtual float GetSplitterThickness( os::View* pcView );
+	virtual void DrawIconItem( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawSelectionMarquee( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawColourSwatch( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const Colour& cColour, uint32 nState );
+	virtual void DrawScheduleGrid( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vMidnightY, float vHourHeight, int nSlotMinutes, uint32 nState );
+	virtual void DrawEventBlock( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const Colour& cColour, const os::String& cTitle, const os::String& cTime, uint32 nState );
+	virtual void DrawNowLine( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual void DrawMenuMark( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, MenuMark eMark, uint32 nState );
+	virtual void DrawMenuArrow( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	virtual float GetMenuCornerRadius( os::View* pcView );
+	virtual void ToastPath( Shape& cShape, os::View* pcView, const os::Rect& cFrame );
+	virtual void DrawToast( Graphics& cGraphics, os::View* pcView, const os::Rect& cFrame, ToastKind eKind, uint32 nState );
+	virtual os::Rect GetToastInsets( os::View* pcView );
+	virtual void DrawToastIcon( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, ToastKind eKind, uint32 nState );
+	virtual void OSDPath( Shape& cShape, os::View* pcView, const os::Rect& cFrame );
+	virtual void DrawOSD( Graphics& cGraphics, os::View* pcView, const os::Rect& cFrame, uint32 nState );
+	virtual os::Rect GetOSDInsets( os::View* pcView );
+	virtual void DrawOSDLevel( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vLevel, int nSegments, uint32 nState );
+	virtual os::Point GetSwitchSize( os::View* pcView, bool bSmall );
+	virtual void DrawSwitch( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vPosition, uint32 nState );
+	/** ControlLook's lengths times the theme's motion_scale */
+	virtual int GetAnimationDuration( os::animation_kind eKind );
 
 	/** The accent fill (COL_SELECTION) and the text drawn on it
 	 *  (COL_SELECTION_TEXT), faded towards the window's colour when
@@ -133,6 +158,9 @@ public:
 	void GetAccentColours( uint32 nState, Colour& cAccent, Colour& cOnAccent );
 	/** The theme's "error" colour, else a red that reads on light and dark. */
 	void GetErrorColour( Colour& cColour );
+	/** A toast kind's colour: a blue, the theme's "success" (a green),
+	 *  "warning" (an amber) or "error" colour */
+	void GetToastColour( ToastKind eKind, Colour& cColour );
 	/** A quiet line colour: towards COL_SHINE on a dark theme and COL_SHADOW
 	 *  on a light one, vMix of the way from COL_NORMAL. */
 	void GetLineColour( Colour& cColour, double vMix );
@@ -145,6 +173,29 @@ protected:
 	 *  cached until ColorConfigChanged().
 	 * \return false, leaving cColour alone, if the theme doesn't set it. */
 	bool GetThemeControlColour( const char* pzName, Colour& cColour );
+	/** The theme's control value pzName for the current mode, a number in
+	 *  the same "controls" object, else vDefault.  The shading and motion
+	 *  values a theme can set, light and dark apart:
+	 *	- gradient: how much lighter a button is at its top and darker at
+	 *	  its bottom, 0 (flat) to 0.2; the default 0.04
+	 *	- highlight_alpha: the 1px light line along a button's top, 0 to 1
+	 *	- inset_alpha: the shadow inside the top of text fields and check
+	 *	  boxes, so they read as sunk in, 0 to 1
+	 *	- focus_ring_width: the focus ring, in points; the default 2
+	 *	- disabled_opacity: how much of a disabled control's text shows;
+	 *	  the default 0.4
+	 *	- motion_scale: every animation's length times this (0 for none, 2
+	 *	  for twice as slow); the default 1 */
+	float GetThemeControlValue( const char* pzName, float vDefault );
+	/** The steps of the contrast ladder: a button's fill (one step above
+	 *  the window), on hover (another step up) and pressed (below the
+	 *  window), and its border.  The theme's "button", "button_hover",
+	 *  "button_pressed" and "button_border" controls colours, else steps
+	 *  worked out from COL_NORMAL. */
+	void GetButtonLadder( Colour& cRaised, Colour& cHover, Colour& cPressed, Colour& cBorder );
+	/** How far pcView is into the state nFlag, 0 to 1: os::StateFader's
+	 *  level while it fades, else 1 or 0 from nState */
+	static float StateLevel( os::View* pcView, uint32 nState, uint32 nFlag );
 
 	/** The box of a check box (bRound false) or radio button, without its mark. */
 	void DrawIndicatorBox( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState, bool bRound );

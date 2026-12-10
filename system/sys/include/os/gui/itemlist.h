@@ -130,6 +130,10 @@ public:
 
 	void SetMultiSelect( bool bMulti );
 	bool IsMultiSelect() const;
+	/** Enable or disable the list.  A disabled list is drawn dimmed and
+	 *  takes no clicks or keys (it still scrolls) */
+	void SetEnable( bool bEnabled );
+	bool IsEnabled() const;
 	/** The icon's size in rows (default 24) */
 	void SetIconSize( float vSize );
 	float GetIconSize() const;
@@ -145,6 +149,9 @@ public:
 	/** bExtend: Shift (multi-select); else only this row */
 	void Select( ItemIndex nIndex, bool bExtend = false );
 	void ClearSelection();
+	/** Add one row to the selection, or take one away, leaving the rest
+	 *  (a single-select list selects just it, or clears) */
+	void SetSelected( ItemIndex nIndex, bool bSelected );
 	void SelectAll();
 	/** The next/previous selectable row; false at the end */
 	bool SelectNext();
@@ -177,6 +184,14 @@ public:
 	Point GetTileSize() const;
 	/** The tiles in a row, at the current width (1 when not a grid) */
 	int GetGridColumns() const;
+	/** How a grid's items look: GRID_TILES (the default) a card for each
+	 *  tile (ControlLook::DrawGridTile()); GRID_ICONS an icon view's, a
+	 *  highlight round the icon and its label only when it is selected or
+	 *  hovered, and the focus ring on the keyboard's item in a multi-select
+	 *  list (ControlLook::DrawIconItem()) */
+	enum GridStyle { GRID_TILES, GRID_ICONS };
+	void SetGridStyle( GridStyle eStyle );
+	GridStyle GetGridStyle() const;
 
 	// --- Tree -----------------------------------------------------------------
 
@@ -186,6 +201,8 @@ public:
 	bool Collapse( ItemIndex nIndex );
 	/** Where a tree row's expander is drawn (and clicked) */
 	Rect GetExpanderRect( ItemIndex nIndex ) const;
+	/** Where a row's check box is (ItemData::eCheck), or an invalid Rect */
+	Rect GetCheckRect( ItemIndex nIndex ) const;
 
 	// --- Columns ------------------------------------------------------------
 
@@ -212,7 +229,9 @@ public:
 	float GetHeaderHeight() const;
 
 	/** Show column nColumn as the sort column (-1 for none) and sort:
-	 *  on_sort() handlers if there are any, else VectorItemModel::Sort() */
+	 *  on_sort() handlers if there are any, else the model's SortRows().
+	 *  Case is ignored and numbers go by value.  A list without columns
+	 *  (a grid, plain rows) sorts too: column 0 is the title */
 	void SortBy( int nColumn, bool bAscending = true );
 	int GetSortColumn() const;
 	bool IsSortAscending() const;
@@ -232,6 +251,13 @@ public:
 	HandlerId on_expanded( std::function<void( ItemIndex nIndex, bool bExpanded )> fnHandler );
 	/** A column was resized by dragging its edge */
 	HandlerId on_column_resized( IndexHandler fnHandler );
+	/** A row's check box was ticked or cleared (a click on it, or Space) */
+	HandlerId on_check( std::function<void( ItemIndex nIndex, bool bChecked )> fnHandler );
+	/** The selected rows are being dragged (pressed on a selected row and
+	 *  moved): start the drag, with BeginDrag(), and return true.  When
+	 *  no handler starts one, the drag selects with a rectangle in a
+	 *  multi-select list.  cPos is in the list's coordinates */
+	HandlerId on_drag( std::function<bool( const Point& cPos )> fnHandler );
 	bool remove_handler( HandlerId nId );
 	void SetSelectionMessage( Message* pcMessage );
 
@@ -261,6 +287,7 @@ private:
 	void _ModelRemoved( ItemIndex nFirst, int nCount );
 	void _ModelChanged( ItemIndex nFirst, int nCount );
 	void _ModelReset();
+	void _ModelDeleted();
 
 	void _UpdateHeights();
 	void _UpdateScrollBar();
@@ -270,6 +297,9 @@ private:
 	void _MoveTo( ItemIndex nIndex, bool bExtend );
 	void _SelectionChanged( const std::vector<ItemIndex>& cOld );
 	void _SetHover( ItemIndex nIndex );
+	void _ToggleCheck( ItemIndex nIndex );
+	void _UpdateMarquee( const Point& cPos );
+	Rect _MarqueeRect() const;
 	void _TypeSelect( const char* pzText );
 	void _OpenContextMenu( ItemIndex nIndex, const Point& cScreenPos );
 	uint32 _RowState( ItemIndex nIndex ) const;

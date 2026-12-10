@@ -26,6 +26,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <sys/stat.h>
+#include <algorithm>
 
 #include <util/settings.h>
 #include <util/json.h>
@@ -50,6 +51,7 @@ AppserverConfig::AppserverConfig()
 	m_nDoubleClickDelay = 500000LL;
 	m_bPopupSelectedWindows = false;
 	m_bCompositing = true;
+	m_nMotion = 0;
 	m_cThemeMode = "light";
 
 	_AddDefaultFonts();
@@ -104,6 +106,12 @@ void AppserverConfig::SetConfig( const Message * pcConfig )
 	{
 		SetCompositing( bCompositing );
 	}
+	int32 nMotion;
+
+	if( pcConfig->FindInt32( "motion", &nMotion ) == 0 )
+	{
+		SetMotion( nMotion );
+	}
 	bigtime_t nDelay;
 
 	if( pcConfig->FindInt64( "doubleclick_delay", &nDelay ) == 0 )
@@ -151,6 +159,7 @@ void AppserverConfig::GetConfig( Message * pcConfig )
 	pcConfig->AddString( "window_decorator", m_cWindowDecoratorPath );
 	pcConfig->AddBool( "popoup_sel_win", m_bPopupSelectedWindows );
 	pcConfig->AddBool( "compositing", m_bCompositing );
+	pcConfig->AddInt32( "motion", m_nMotion );
 	pcConfig->AddInt64( "doubleclick_delay", m_nDoubleClickDelay );
 
 	Message cColorConfig;
@@ -196,6 +205,17 @@ void AppserverConfig::SetCompositing( bool bCompositing )
 	m_bCompositing = bCompositing;
 	m_bDirty = true;
 	SrvApplication::ReplaceDecorators();
+}
+
+/* The applications are told as for a colour change: they read it again */
+void AppserverConfig::SetMotion( int nMotion )
+{
+	nMotion = std::max( 0, std::min( 2, nMotion ) );
+	if( m_nMotion == nMotion )
+		return;
+	m_nMotion = nMotion;
+	m_bDirty = true;
+	SrvApplication::NotifyColorCfgChanged();
 }
 
 std::string AppserverConfig::GetWindowDecoratorPath() const
@@ -659,6 +679,7 @@ int AppserverConfig::_LoadLegacyConfig( FILE *hFile, bool bActivateConfig )
      font_name, font_family, font_style (string), font_flags (int32),
      font_size, font_shear, font_rotation (float), one per default font;
      window_decorator (string), popup_selected_windows (bool),
+     compositing (bool), motion (int32: 0 full, 1 reduced, 2 off),
      doubleclick_delay (int64, microseconds);
      color (Color32), one per default_color_t, COL_COUNT of them;
      theme (string: a file in /system/config/themes, "" for the user's own
@@ -799,6 +820,7 @@ void AppserverConfig::_FromSettings( const os::Settings& cSettings, bool bActiva
 	}
 	m_bPopupSelectedWindows = cSettings.GetBool( "popup_selected_windows", m_bPopupSelectedWindows );
 	m_bCompositing = cSettings.GetBool( "compositing", m_bCompositing );
+	m_nMotion = std::max( 0, std::min( 2, int( cSettings.GetInt32( "motion", m_nMotion ) ) ) );
 	m_nDoubleClickDelay = cSettings.GetInt64( "doubleclick_delay", m_nDoubleClickDelay );
 
 	for( int i = 0; i < COL_COUNT; ++i )
@@ -918,6 +940,7 @@ int AppserverConfig::SaveConfig()
 	pcSettings->SetString( "window_decorator", m_cWindowDecoratorPath.c_str() );
 	pcSettings->SetBool( "popup_selected_windows", m_bPopupSelectedWindows );
 	pcSettings->SetBool( "compositing", m_bCompositing );
+	pcSettings->SetInt32( "motion", m_nMotion );
 	pcSettings->SetInt64( "doubleclick_delay", m_nDoubleClickDelay );
 
 	for( int i = 0; i < COL_COUNT; ++i )

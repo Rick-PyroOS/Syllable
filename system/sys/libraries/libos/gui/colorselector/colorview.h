@@ -21,6 +21,7 @@ class ColorView : public View
 	virtual Point GetPreferredSize( bool bLargest ) const;
 
 	virtual void Paint( const Rect& cUpdateRect );
+	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 /*	virtual void MouseDown( const Point& cPosition, uint32 nButtons );
 	virtual void MouseUp( const Point& cPosition, uint32 nButtons, Message * pcData );
 	virtual void MouseMove( const Point & cPosition, int nCode, uint32 nButtons, Message * pcData );

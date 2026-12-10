@@ -66,7 +66,6 @@ class CheckMenu : public MenuItem
 		bool m_IsChecked;
 		bool m_bIsSelectable;
 
-		static Bitmap* s_pcCheckBitmap;
 };
 
 }

@@ -252,7 +252,6 @@ private:
     void				_SetCloseOnMouseUp( bool bFlag );
 
 	void				_SetOrClearShortcut( MenuItem* pcStart, bool bSet = true );
-	Image*				_GetSubMenuArrow( int nState );
 	float				_GetColumnWidth( int nColumn );
 
     class Private;

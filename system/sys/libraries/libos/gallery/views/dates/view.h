@@ -10,6 +10,7 @@
 #include <gui/splitter.h>
 #include <gui/timefield.h>
 #include <gui/frameview.h>
+#include <gui/dayview.h>
 
 #include <vector>
 
@@ -20,8 +21,10 @@ private:
 	os::DateView* dateView;
 	os::CalendarView* calendarView;
 	os::Splitter* splitter;
+	os::DayView* dayView;
 	std::vector<os::TimeField*> timeFields;	// Follow the page's state
 	os::StringView* timeLabel;
+	void addSampleEvents(const os::DateTime& cDay);
 	os::TimeField* addTime(os::VLayoutNode* pcParent, const char* pzLabel, os::TimeField* pcField);
 private:
 	void layout();

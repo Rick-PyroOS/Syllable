@@ -28,7 +28,7 @@
 #include <gui/layoutview.h>
 #include <gui/textview.h>
 #include <gui/button.h>
-#include <gui/treeview.h>
+#include <gui/itemlist.h>
 #include <gui/image.h>
 #include <util/message.h>
 #include <util/messenger.h>
@@ -53,6 +53,7 @@
 #include <string>
 
 #include "catalogs/libsyllable.h"
+#include "../gui/sizeditemlist.h"
 
 #define GS( x, def )		( m_pcCatalog ? m_pcCatalog->GetString( x, def ) : def )
 // For UnmountDialog
@@ -97,6 +98,8 @@ public:
 private:
 	MountDialogWin* m_pcWin;
 	os::Catalog*	m_pcCatalog;
+	os::TreeItemModel::Node* m_pcLocalNode;	// "Local disks"
+	os::TreeItemModel::Node* m_pcDiskNode;	// the disk being scanned, or NULL
 };
 
 class MountDialogWin : public os::Window
@@ -121,18 +124,12 @@ public:
 		os::HLayoutNode* pcHNode = new os::HLayoutNode( "h_node" );
 		
 		/* Create disks view */
-		m_pcDisks = new os::TreeView( os::Rect(), "disks", 
-							os::ListView::F_RENDER_BORDER, os::CF_FOLLOW_ALL, os::WID_FULL_UPDATE_ON_RESIZE );
-		m_pcDisks->InsertColumn( GS( ID_MSG_MOUNT_WINDOW_NAME_COLUMN, "Name" ).c_str(), (int)GetBounds().Width() - 150 );
-		m_pcDisks->InsertColumn( GS( ID_MSG_MOUNT_WINDOW_PATH_COLUMN, "Path" ).c_str(), 150 );
-		m_pcDisks->SetAutoSort( false );
-		//m_pcDisks->SetInvokeMsg( new os::Message( M_LIST_INVOKED ) );
+		m_pcDisks = new os::SizedItemList( os::Rect(), "disks", &m_cDisks, os::Point( 0, 0 ) );
+		m_pcDisks->AddColumn( GS( ID_MSG_MOUNT_WINDOW_NAME_COLUMN, "Name" ), GetBounds().Width() - 150,
+				      graphics::TEXTLAYOUT_ALIGN_LEFT, false );
+		m_pcDisks->AddColumn( GS( ID_MSG_MOUNT_WINDOW_PATH_COLUMN, "Path" ), 150, graphics::TEXTLAYOUT_ALIGN_LEFT, false );
 		m_pcDisks->SetTarget( this );
-		m_pcDisks->SetInvokeMsg( new os::Message( 1 ) );
-	//	m_pcDisks->SetDrawTrunk( true );
-//		m_pcDisks->SetDrawExpanderBox( false );
-		//m_pcList->SetExpandedImage( LoadImage( "expander.png" ) );
-	    //m_pcList->SetCollapsedImage( LoadImage( "collapse.png" ) );
+		m_pcDisks->SetMessage( new os::Message( 1 ) );
 		pcVRoot->AddChild( m_pcDisks );
 		pcVRoot->AddChild( new os::VLayoutSpacer( "", 5.0f, 5.0f ) );
 	
@@ -172,6 +169,9 @@ public:
 	
 
 	~MountDialogWin() { 
+		m_cDisks.Clear();
+		for( uint i = 0; i < m_apcIcons.size(); i++ )
+			delete( m_apcIcons[i] );
 		delete( m_psParams->m_pcMsg );
 		delete( m_psParams );
 		if( m_pcCatalog )
@@ -277,14 +277,14 @@ public:
 			{
 				
 				/* Take selected object */
-				int nSelected = m_pcDisks->GetFirstSelected();
+				os::TreeItemModel::Node* pcNode = m_cDisks.GetNode( m_pcDisks->GetSelected() );
 				
-				if( nSelected > -1 )
+				if( pcNode != NULL )
 				{
-					os::TreeViewStringNode* pcNode = static_cast<os::TreeViewStringNode*>(m_pcDisks->GetRow( nSelected ));
+					const os::ItemData& sItem = m_cDisks.GetData( pcNode );
 					
-					if( !( pcNode->GetString( 1 ) == "" ) )
-						Mount( pcNode->GetString( 1 ) );
+					if( sItem.cCells.size() > 0 && !( sItem.cCells[0] == "" ) )
+						Mount( sItem.cCells[0] );
 					
 					//printf( "%s\n", pcNode->GetString( 1 ).c_str() );
 					
@@ -304,8 +304,27 @@ private:
 	MountDialogScanner* m_pcScanner;
 	os::LayoutView*		m_pcView;
 	os::Button*			m_pcMount;
-	os::TreeView*		m_pcDisks;
+	os::ItemList*		m_pcDisks;
+	os::TreeItemModel	m_cDisks;
+	std::vector<os::BitmapImage*> m_apcIcons;	// the rows' icons (m_cDisks points at their bitmaps)
 	os::TextView*		m_pcInput;
+
+	/* Add a row (the scanner, with the window locked) */
+	os::TreeItemModel::Node* AddDisk( os::TreeItemModel::Node* pcParent, const os::String& cName,
+					  const os::String& cPath, os::BitmapImage* pcIcon )
+	{
+		os::ItemData sItem;
+		sItem.cTitle = cName;
+		sItem.cCells.push_back( cPath );
+		if( pcIcon != NULL )
+		{
+			m_apcIcons.push_back( pcIcon );
+			sItem.pcIcon = pcIcon->LockBitmap();
+		}
+		os::TreeItemModel::Node* pcNode = m_cDisks.AddNode( pcParent, sItem );
+		m_cDisks.SetExpanded( pcNode, true );
+		return( pcNode );
+	}
 public:
 	os::Catalog*		m_pcCatalog;
 };
@@ -315,6 +334,7 @@ MountDialogScanner::MountDialogScanner( MountDialogWin* pcWin )
 {
 	m_pcWin = pcWin;
 	m_pcCatalog = pcWin->m_pcCatalog;
+	m_pcLocalNode = m_pcDiskNode = NULL;
 	if( m_pcCatalog )
 		m_pcCatalog->AddRef();
 }
@@ -421,22 +441,18 @@ void MountDialogScanner::ScanPath( os::Path cPath, int nDepth, MemFile* pcSource
 						pcIcon->SetSize( os::Point( 24, 24 ) );
 												
 						/* Create directory node */
-						os::TreeViewStringNode* pcNewRow = new os::TreeViewStringNode();
-						pcNewRow->AppendString( zName );
-						
-						if( CheckMounted( cEntryPath.GetPath() + os::String( "/raw" ) ) )
-							pcNewRow->AppendString( "" );
-						else
-							pcNewRow->AppendString( cEntryPath.GetPath() + os::String( "/raw" ) );
-						pcNewRow->SetIndent( 2 );
-						pcNewRow->SetIcon( pcIcon );
+						os::String zRawPath;
+						if( !CheckMounted( cEntryPath.GetPath() + os::String( "/raw" ) ) )
+							zRawPath = cEntryPath.GetPath() + os::String( "/raw" );
 						m_pcWin->Lock();
-						m_pcWin->m_pcDisks->InsertNode( pcNewRow );
+						m_pcDiskNode = m_pcWin->AddDisk( m_pcLocalNode, zName, zRawPath, pcIcon );
 						m_pcWin->Unlock();
 					}
 			
 					/* Recursive scan */
 					ScanPath( cEntryPath, nDepth + 1, pcSubSource );
+					if( nDepth == 1 )
+						m_pcDiskNode = NULL;
 					
 					//if( nDepth == 1 )
 						//delete( pcSource );
@@ -465,14 +481,11 @@ void MountDialogScanner::ScanPath( os::Path cPath, int nDepth, MemFile* pcSource
 			pcIcon->Load( pcSource );
 			pcIcon->SetSize( os::Point( 24, 24 ) );
 
-			/* Add partition entry */
-			os::TreeViewStringNode* pcNewRow = new os::TreeViewStringNode();
-			pcNewRow->AppendString( GS( ID_MSG_MOUNT_DEVICE_PARTITION, "Partition" ) + os::String( " " ) + zEntry );
-			pcNewRow->AppendString( cEntryPath.GetPath() );
-			pcNewRow->SetIndent( 3 );
-			pcNewRow->SetIcon( pcIcon );
+			/* Add partition entry, under its disk */
 			m_pcWin->Lock();
-			m_pcWin->m_pcDisks->InsertNode( pcNewRow );
+			m_pcWin->AddDisk( m_pcDiskNode != NULL ? m_pcDiskNode : m_pcLocalNode,
+					  GS( ID_MSG_MOUNT_DEVICE_PARTITION, "Partition" ) + os::String( " " ) + zEntry,
+					  cEntryPath.GetPath(), pcIcon );
 			m_pcWin->Unlock();
 		}
 	} catch( ... ) {
@@ -483,21 +496,15 @@ void MountDialogScanner::ScanPath( os::Path cPath, int nDepth, MemFile* pcSource
 int32 MountDialogScanner::Run()
 {
 	m_pcWin->Lock();
-	m_pcWin->m_pcDisks->Clear();
+	m_pcWin->m_cDisks.Clear();
 	m_pcWin->m_pcDisks->Hide();
 	m_pcWin->m_pcInput->Set( GS( ID_MSG_MOUNT_SCANNING, "Scanning..." ).c_str() );
 	m_pcWin->m_pcInput->SetEnable( false );
 	m_pcWin->m_pcMount->SetEnable( false );
 	
 	
-	os::TreeViewStringNode *pcNewRow;
-		
 	/* Add local disks */
-	pcNewRow = new os::TreeViewStringNode();
-	pcNewRow->AppendString( GS( ID_MSG_MOUNT_LOCAL_DISKS_LABEL, "Local disks" ) );
-	pcNewRow->AppendString( "" );
-	pcNewRow->SetIndent( 1 );
-	m_pcWin->m_pcDisks->InsertNode( pcNewRow );
+	m_pcLocalNode = m_pcWin->AddDisk( NULL, GS( ID_MSG_MOUNT_LOCAL_DISKS_LABEL, "Local disks" ), "", NULL );
 	m_pcWin->Unlock();
 	ScanPath( os::Path( "/dev/disk" ), 0, NULL );
 		

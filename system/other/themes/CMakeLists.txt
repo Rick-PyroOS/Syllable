@@ -5,7 +5,13 @@
 # servers/appserver/server/config.cpp).  A mode's optional "controls"
 # object is read by libos's control look instead (DefaultControlLook):
 # text field colours "warning", "error", "caret", "selection_inactive",
-# "selection_inactive_text", and "caret_width" in points.
+# "selection_inactive_text", and "caret_width" in points; the contrast
+# ladder's button colours "button", "button_hover", "button_pressed",
+# "button_border" and "highlight"; and the shading and motion numbers
+# "gradient", "highlight_alpha", "inset_alpha", "focus_ring_width",
+# "disabled_opacity" and "motion_scale" (0 turns the controls' animations
+# off, 2 makes them twice as slow).  DefaultControlLook::
+# GetThemeControlValue() says what each does.
 install(FILES Pyro.json Syllable.json DESTINATION system/config/themes)
 
 # The Pyro window decorator's button glyphs (one-colour SVGs it fills with

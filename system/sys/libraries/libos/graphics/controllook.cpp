@@ -22,6 +22,9 @@
 #include <math.h>
 #include <graphics/defaultcontrollook.h>
 #include <graphics/fillstyle.h>
+#include <graphics/penstyle.h>
+#include <graphics/shape.h>
+#include <graphics/textlayout.h>
 #include <util/locker.h>
 
 using namespace graphics;
@@ -145,4 +148,202 @@ void ControlLook::DrawCalendarDay( Graphics& cGraphics, os::View* pcView, const 
 float ControlLook::GetSplitterThickness( os::View* pcView )
 {
 	return( 6.0f );
+}
+
+float ControlLook::GetLayoutSpacing( os::View* pcView )
+{
+	return( 6.0f );
+}
+
+os::Rect ControlLook::GetLayoutBorders( os::View* pcView )
+{
+	return( os::Rect( 8.0f, 8.0f, 8.0f, 8.0f ) );
+}
+
+void ControlLook::DrawIconItem( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
+{
+	DrawListRow( cGraphics, pcView, cRect, 0, nState );
+}
+
+void ControlLook::DrawSelectionMarquee( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
+{
+	DrawFocusRing( cGraphics, pcView, cRect, nState );
+}
+
+void ControlLook::DrawColourSwatch( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const Colour& cColour, uint32 nState )
+{
+	FillStyleSolid cFill( cColour );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillRectangle( cRect );
+}
+
+void ControlLook::DrawScheduleGrid( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vMidnightY, float vHourHeight, int nSlotMinutes, uint32 nState )
+{
+	PenStyle cPen( Colour( Colour::COL_SHADOW ), 1.0 );
+	cGraphics.SetPen( cPen );
+	for( int h = 0; h <= 24; ++h )
+	{
+		const float y = floor( vMidnightY + h * vHourHeight ) + 0.5f;
+		if( y >= cRect.top && y <= cRect.bottom + 1.0f )
+			cGraphics.DrawLine( os::Point( cRect.left, y ), os::Point( cRect.right, y ) );
+	}
+}
+
+void ControlLook::DrawEventBlock( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const Colour& cColour, const os::String& cTitle, const os::String& cTime, uint32 nState )
+{
+	FillStyleSolid cFill( cColour );
+	cGraphics.SetFillStyle( cFill );
+	cGraphics.FillRectangle( cRect );
+	TextLayout cLayout;
+	cLayout.SetText( cTitle );
+	cLayout.SetSingleParagraphMode( true );
+	cLayout.SetEllipsize( TEXTLAYOUT_ELLIPSIZE_END );
+	os::Rect cText = cRect;
+	cText.Resize( 4.0f, 2.0f, -4.0f, -2.0f );
+	PenStyle cPen( Colour( Colour::COL_TEXT ) );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawTextLayout( cText, cLayout );
+}
+
+void ControlLook::DrawNowLine( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
+{
+	PenStyle cPen( Colour( 0.86, 0.2, 0.18 ), 1.0 );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawLine( os::Point( cRect.left, cRect.top ), os::Point( cRect.right, cRect.top ) );
+}
+
+void ControlLook::DrawMenuMark( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, MenuMark eMark, uint32 nState )
+{
+	if( eMark == MENU_MARK_CHECK )
+	{
+		if( nState & STATE_CHECKED )
+			DrawCheckBox( cGraphics, pcView, cRect, nState & ( STATE_CHECKED | STATE_DISABLED ) );
+	}
+	else
+		DrawRadioButton( cGraphics, pcView, cRect, nState & ( STATE_CHECKED | STATE_DISABLED ) );
+}
+
+void ControlLook::DrawMenuArrow( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
+{
+	DrawArrow( cGraphics, pcView, cRect, ARROW_RIGHT, nState & STATE_DISABLED );
+}
+
+float ControlLook::GetMenuCornerRadius( os::View* pcView )
+{
+	return 0.0f;
+}
+
+void ControlLook::ToastPath( Shape& cShape, os::View* pcView, const os::Rect& cFrame )
+{
+	cShape.RoundRectangle( cFrame, 8 );
+}
+
+void ControlLook::DrawToast( Graphics& cGraphics, os::View* pcView, const os::Rect& cFrame, ToastKind eKind, uint32 nState )
+{
+	DrawToolTip( cGraphics, pcView, cFrame, nState );
+}
+
+os::Rect ControlLook::GetToastInsets( os::View* pcView )
+{
+	return( os::Rect( 12.0f, 10.0f, 12.0f, 10.0f ) );
+}
+
+void ControlLook::DrawToastIcon( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, ToastKind eKind, uint32 nState )
+{
+	AlertIcon eIcon = ALERT_ICON_INFO;
+	if( eKind == TOAST_WARNING )
+		eIcon = ALERT_ICON_WARNING;
+	else if( eKind == TOAST_ERROR )
+		eIcon = ALERT_ICON_ERROR;
+	DrawAlertIcon( cGraphics, pcView, cRect, eIcon, nState );
+}
+
+void ControlLook::OSDPath( Shape& cShape, os::View* pcView, const os::Rect& cFrame )
+{
+	cShape.RoundRectangle( cFrame, 16 );
+}
+
+void ControlLook::DrawOSD( Graphics& cGraphics, os::View* pcView, const os::Rect& cFrame, uint32 nState )
+{
+	DrawToolTip( cGraphics, pcView, cFrame, nState );
+}
+
+os::Rect ControlLook::GetOSDInsets( os::View* pcView )
+{
+	return( os::Rect( 20.0f, 18.0f, 20.0f, 18.0f ) );
+}
+
+void ControlLook::DrawOSDLevel( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vLevel, int nSegments, uint32 nState )
+{
+	DrawProgressBar( cGraphics, pcView, cRect, vLevel, os::HORIZONTAL, nState );
+}
+
+os::Point ControlLook::GetSwitchSize( os::View* pcView, bool bSmall )
+{
+	return bSmall ? os::Point( 28.0f, 16.0f ) : os::Point( 36.0f, 20.0f );
+}
+
+void ControlLook::DrawSwitch( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vPosition, uint32 nState )
+{
+	DrawCheckBox( cGraphics, pcView, cRect, nState );
+}
+
+int ControlLook::GetAnimationDuration( os::animation_kind eKind )
+{
+	static const int anDurations[os::ANIM_KINDS] = { 180, 220, 200, 200, 200, 600, 420, 520, 260, 700, 600, 140,
+		110, 150, 120, 120, 150, 150 };
+	return ( eKind >= 0 && eKind < os::ANIM_KINDS ) ? anDurations[eKind] : 200;
+}
+
+Colour ControlLook::GetChartColour( os::View* pcView, int nIndex )
+{
+	static const double aavColours[][3] = {
+		{ 1.00, 0.48, 0.24 },	// orange
+		{ 0.98, 0.66, 0.15 },	// amber
+		{ 0.26, 0.55, 0.92 },	// blue
+		{ 0.30, 0.69, 0.31 },	// green
+		{ 0.58, 0.40, 0.85 },	// purple
+		{ 0.15, 0.65, 0.65 },	// teal
+		{ 0.55, 0.55, 0.58 }	// grey
+	};
+	nIndex = nIndex < 0 ? 0 : nIndex % 8;
+	if( nIndex == 0 )
+		return Colour( Colour::COL_SELECTION );
+	const double* pv = aavColours[nIndex - 1];
+	return Colour( pv[0], pv[1], pv[2] );
+}
+
+Colour ControlLook::GetLevelColour( os::View* pcView, int nLevel )
+{
+	if( nLevel >= 2 )
+		return Colour( 0.90, 0.26, 0.21 );
+	if( nLevel == 1 )
+		return Colour( 0.98, 0.66, 0.15 );
+	return Colour( 0.30, 0.69, 0.31 );
+}
+
+os::ease::type ControlLook::GetAnimationEase( os::animation_kind eKind )
+{
+	switch( eKind )
+	{
+		case os::ANIM_PULSE:
+		case os::ANIM_HIGHLIGHT:
+			return os::ease::in_out_sine;
+		case os::ANIM_SHAKE:
+			return os::ease::linear;
+		case os::ANIM_BOUNCE:
+			return os::ease::out_quad;
+		case os::ANIM_POP:
+			return os::ease::out_back;
+		case os::ANIM_HOVER_IN:
+		case os::ANIM_HOVER_OUT:
+		case os::ANIM_PRESS:
+		case os::ANIM_FOCUS:
+		case os::ANIM_ENABLE:
+			return os::ease::out_quad;
+		case os::ANIM_CHECK:
+			return os::ease::in_out_quad;
+		default:
+			return os::ease::out_cubic;
+	}
 }

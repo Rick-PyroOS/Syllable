@@ -49,7 +49,7 @@ public:
  * M_FILE_REQUESTER_CANCELED - If the filerequester is closed without any action.
  * M_LOAD_REQUESTED - If a file has been selected to be loaded.
  * M_SAVE_REQUESTED - If a file has been selected to be saved.
- * \sa os::IconDirectoryView
+ * \sa os::FolderView
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 

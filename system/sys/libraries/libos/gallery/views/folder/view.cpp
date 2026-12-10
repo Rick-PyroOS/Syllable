@@ -34,7 +34,10 @@ void FolderLayoutView::layout() {
 	pcBar->AddChild(m_pcPath, 1.0f);
 	root->AddChild(pcBar);
 
-	m_pcFolder = new os::FolderView(os::Rect(), "folder", "/system");
+	// With the file operations (right-click) and drag and drop
+	m_pcFolder = new os::FolderView(os::Rect(), "folder", "/system", os::CF_FOLLOW_ALL);
+	m_pcFolder->SetFileOperations(true);
+	m_pcFolder->SetAutoLaunch(false);
 	m_pcPath->SetString(m_pcFolder->GetPath());
 	m_pcFolder->on_path_changed([this](const os::String& cPath) { m_pcPath->SetString(cPath); });
 	m_pcFolder->on_file_invoked([this](const os::String& cPath) { m_pcPath->SetString(os::String("open: ") + cPath); });

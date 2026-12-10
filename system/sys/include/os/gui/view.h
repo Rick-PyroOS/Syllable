@@ -40,42 +40,15 @@
 
 namespace os
 {
-#if 0	// Fool Emacs auto-indent
-}
-#endif
-
-Color32_s GetStdColor( int i );
 
 class Bitmap;
 class ScrollBar;
 struct font_height;
+class View;
 
-#if 0
-enum
-{
-    PEN_DETAIL,	      /* primary pen (Draw, PutBixel, ... )			*/
-    PEN_BACKGROUND,   /* secondary pen ( EraseRect, text background, ...)	*/
-    PEN_SHINE,	      /* bright side of 3D object 				*/
-    PEN_SHADOW,	      /* dark side of 3D object					*/
-
-    PEN_BRIGHT,       /* same as PEN_SHINE, but a bit darker			*/
-    PEN_DARK,	      /* same as PEN_SHADOW, but a bit brighter			*/
-    PEN_WINTITLE,     /* Fill inside window title of a unselected window	*/
-    PEN_WINBORDER,    /* Window border fill when unselected			*/
-
-    PEN_SELWINTITLE,  /* Fill inside window title of a selected window		*/
-    PEN_SELWINBORDER, /* Window border fill when selected			*/
-    PEN_WINDOWTEXT,
-    PEN_SELWNDTEXT,
-
-    PEN_WINCLIENT,    /* Used to clear areas inside client area of window	*/
-    PEN_GADGETFILL,
-    PEN_SELGADGETFILL,
-    PEN_GADGETTEXT,
-
-    PEN_SELGADGETTEXT
-};
-#endif
+/** Makes the content of a view's tooltip each time it is shown (it is
+ *  deleted when the tip hides).  See View::SetToolTip(). */
+typedef std::function<View*()> ToolTipFactory;
 
 enum default_color_t
 {
@@ -136,7 +109,6 @@ enum
 class	Window;
 class	Message;
 class	Font;
-class	Menu;
 
 
 enum
@@ -194,13 +166,7 @@ enum view_resize_flags
        * if the CF_FOLLOW_RIGHT is set the left edge follows the parents center.
        */
     CF_FOLLOW_H_MIDDLE	= 0x0010,
-      /**
-       * If the CF_FOLLOW_TOP is set the bottom edge follows the parents center.
-       * if the CF_FOLLOW_BOTTOM is set the top edge follows the parents center.
-       */
-    CF_FOLLOW_V_MIDDLE	= 0x0020,
-    CF_FOLLOW_SPECIAL	= 0x0040,
-    CF_FOLLOW_MASK	= 0x007f
+    CF_FOLLOW_MASK	= 0x001f
 };
 
 /** Base class for all GUI components.
@@ -247,11 +213,9 @@ public:
 
     virtual void	FrameMoved( const Point& cDelta );
     virtual void	FrameSized( const Point& cDelta );
-    virtual void	ViewScrolled( const Point& cDelta );
     virtual void	FontChanged( Font* pcNewFont );
   
     virtual Point	GetPreferredSize( bool bLargest ) const;
-    virtual Point	GetContentSize() const;
 
     virtual void	WheelMoved( const Point& cDelta );
 private:
@@ -286,7 +250,13 @@ public:
     ScrollBar*		GetVScrollBar() const;
     ScrollBar*		GetHScrollBar() const;
 	void			SetToolTip(const os::String& t) const;
+	void			SetToolTip(const os::String& cText, tooltip_placement ePlacement);
+	void			SetToolTip(ToolTipFactory fnContent, tooltip_placement ePlacement = TIP_AT_POINTER);
 	os::String 		GetToolTip() const;
+	void			SetToolTipPlacement( tooltip_placement ePlacement );
+	tooltip_placement	GetToolTipPlacement() const;
+	void			SetToolTipStyle( tooltip_style eStyle );
+	tooltip_style	GetToolTipStyle() const;
 
     Window*		GetWindow() const { return( (Window*)GetLooper() ); }
     String		GetTitle() const;
@@ -298,9 +268,6 @@ public:
 	virtual void SetShortcut( const ShortcutKey& cShortcut );
 	virtual void SetShortcutFromLabel( const String& cLabel );
 
-	void		SetContextMenu( Menu* pcMenu );
-	Menu*		GetContextMenu() const;
-  
     uint32		GetQualifiers() const;
     void		GetMouse( Point* pcPosition, uint32* pnButtons ) const;
     void		SetMousePos( const Point& cPosition );
@@ -340,8 +307,6 @@ public:
     virtual void	ResizeTo( const Point& cSize );
     virtual void	ResizeTo( float W, float H );
 
-    void 		SetDrawingRegion( const Region& cReg );
-    void		ClearDrawingRegion();
     void 		SetShapeRegion( const Region& cReg );
     void		ClearShapeRegion();
     
@@ -418,25 +383,13 @@ public:
     void		DrawBitmap( const Bitmap* pcBitmap, const Rect& cSrcRect, const Rect& cDstRect );
     void		EraseRect( const Rect& cRect );
     void		DrawFrame( const Rect& cRect, uint32 nFlags );
-	void        DrawRoundedFrame(const os::Rect& cReizeFrame = os::Rect(1,4,-1,-4),const os::Color32_s& cColor = get_default_color(COL_SHADOW));
-	void        DrawRoundedFrame(const os::Rect& cFrame,const os::Rect& cReizeFrame = os::Rect(1,4,-1,-4),const os::Color32_s& cColor = get_default_color(COL_SHADOW) );
-    
 
     void		DrawString( const Point& cPos, const String& cString );
     void		DrawString( const String& cString );
     void		DrawString( const char *pzStr, int Len = -1 );
     void		DrawText( const Rect& cPos, const String& cString, uint32 nFlags = 0 );
-    void		DrawSelectedText( const Rect& cPos, const String& cString, const IPoint& cSel1, const IPoint& cSel2, uint32 nMode = SEL_CHAR, uint32 nFlags = 0 );
-
-	void		GetSelection( const String &cClipboard = "__system_clipboard__" );
 
       // Font functions.
-    void            	GetTruncatedStrings( const char** pazStringArray,
-					     int    nStringCount,
-					     uint32 nMode,
-					     float  nWidth,
-					     char** pazResultArray ) const;
-
     float		GetStringWidth( const String& cString ) const;
     float		GetStringWidth( const char* pzString, int nLen = -1 ) const;
     void		GetStringWidths( const char** apzStringArray, const int* anLengthArray,
@@ -451,7 +404,6 @@ public:
 
     void		GetFontHeight( font_height* psHeight ) const;
   
-    void		Ping( int nSize = 0 ) const;
 
       // Lambda event handlers (gui/viewevents.h).  Each runs before the
       // matching virtual; a handler that calls Accept() on the event stops
@@ -460,6 +412,12 @@ public:
     HandlerId		on_mouse_down( MouseHandler cHandler );
     HandlerId		on_mouse_up( MouseHandler cHandler );
     HandlerId		on_mouse_move( MouseHandler cHandler );
+    HandlerId       on_mouse_enter(MouseHandler cHandler);
+    HandlerId       on_mouse_exit(MouseHandler cHandler);
+    HandlerId       on_mouse_click(MouseHandler cHandler);
+    HandlerId       on_mouse_double_click(MouseHandler cHandler);
+    HandlerId       on_right_click(MouseHandler cHandler);
+
     HandlerId		on_wheel( MouseHandler cHandler );
     HandlerId		on_key_down( KeyHandler cHandler );
     HandlerId		on_key_up( KeyHandler cHandler );
@@ -502,6 +460,8 @@ private:
     void	_DeliverMouseDown( const Point& cPosition, uint32 nButton );
     void	_DeliverMouseUp( const Point& cPosition, uint32 nButton, Message* pcData );
     void	_DeliverMouseMove( const Point& cPosition, int nCode, uint32 nButtons, Message* pcData );
+    void	_ToolTipMouse( const Point& cPosition, int nCode );
+    void	_CancelToolTip();
     void	_DeliverWheel( const Point& cDelta );
     void	_DeliverKeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
     void	_DeliverKeyUp( const char* pzString, const char* pzRawString, uint32 nQualifiers );
@@ -517,13 +477,3 @@ private:
 } // end of namespace
 
 #endif	// __F_GUI_VIEW_H__
-
-
-
-
-
-
-
-
-
-

@@ -24,6 +24,7 @@
 #include <appserver/protocol.h>
 
 #include <stdexcept>
+#include <algorithm>
 
 using namespace os;
 
@@ -163,4 +164,20 @@ String AppserverConfig::GetThemeMode() const
 
 	m_cConfig.FindString( "theme_mode", &cMode );
 	return ( cMode );
+}
+
+status_t AppserverConfig::SetMotion( int nMotion )
+{
+	m_cConfig.RemoveName( "motion" );
+	m_cConfig.AddInt32( "motion", std::max( 0, std::min( 2, nMotion ) ) );
+	m_bModified = true;
+	return ( 0 );
+}
+
+int AppserverConfig::GetMotion() const
+{
+	int32 nMotion = 0;
+
+	m_cConfig.FindInt32( "motion", &nMotion );
+	return ( nMotion );
 }

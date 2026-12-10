@@ -120,7 +120,11 @@ void GradientView::_MakeBuffer( )
 	Sync();
 
 	Rect cBounds( GetNormalizedBounds() );
-	
+
+	// Not for the odd sizes a layout passes through (see ColorWheel)
+	if( cBounds.Width() > 8192.0f || cBounds.Height() > 8192.0f )
+		return;
+
 	if( cBounds.IsValid() )
 	{
 		m->m_pcBuffer->ResizeCanvas( Point( cBounds.Width()+1, cBounds.Height()+1 ) );

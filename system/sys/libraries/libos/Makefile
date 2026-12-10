@@ -16,12 +16,10 @@ OBJS	= rect.o region.o desktop.o bitmap.o view.o tabview.o			\
 	  control.o stringview.o menu.o 	\
 	  tableview.o tableview_v2.o 	\
 	  sprite.o progressbar.o	\
-	  listview.o checkrow.o \
 	  requesters.o layoutview.o	\
 	  radiobutton.o filerequester.o dropdownmenu.o checkmenu.o splitter.o \
 	  image.o imageview.o imagebutton.o \
-	  treeview.o checknode.o \
-      popupmenu.o iconview.o icondirview.o statusbar.o \
+      popupmenu.o statusbar.o \
       toolbar.o separator.o inputbox.o tooltip.o \
       calendarview.o dateview.o \
       radiomenu.o \

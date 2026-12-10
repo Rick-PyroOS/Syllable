@@ -80,6 +80,11 @@ public:
     virtual ~Layer();
 
     const char*		GetName( void ) const 		{ return( m_cName.c_str() ); }
+    void		SetParentRegsDirty();
+    /** The layer whose region update covers ours: the first that isn't
+     *  transparent, from this one up (a transparent layer's region is cut
+     *  by what isn't transparent under it). */
+    Layer*		GetRegionOwner()	{ Layer* pcLayer = this; while( ( pcLayer->m_nFlags & os::WID_TRANSPARENT ) && pcLayer->m_pcParent != NULL ) pcLayer = pcLayer->m_pcParent; return( pcLayer ); }
 
     int			GetHandle( void ) const		{ return( m_hHandle );		}
     void*		GetUserObject( void ) const	{ return( m_pUserObject );	}
@@ -111,6 +116,9 @@ public:
     os::Region*		GetRegion();
     void		PutRegion( os::Region* pcReg );
     bool		IsBackdrop() const { return( m_bBackdrop ); }
+    bool		IsFrontmost() const { return( m_bFrontmost ); }
+    /** Kept over its siblings that aren't (WND_FRONTMOST); set before it is added */
+    void		SetFrontmost( bool bFrontmost ) { m_bFrontmost = bFrontmost; }
     void		MoveToFront();
     void		MoveToBack();
     int			ToggleDepth();
@@ -229,6 +237,8 @@ private:
     void ClearDirtyRegFlags();
     void _MarkShapeChanged();
 	virtual void RebuildRegion( bool bForce );
+	void	ExcludeOpaqueChildren( os::Region* pcReg, const os::IPoint& cOffset, const os::IRect& cClip );
+	void	InvalidateTransparentChildren( const os::Region& cDamage );
     virtual void MoveChilds();
     virtual void InvalidateNewAreas( void );
     void RebuildRedrawRegion( Layer* pcBackbufferedLayer, bool bClearRedrawFlagOnly = false );
@@ -283,6 +293,7 @@ public:
     bool	m_bHasInvalidRegs; // True if something made our bitmap region
     bool	m_bIsUpdating;		// True while we paint areas from the damage list
     bool	m_bBackdrop;
+    bool	m_bFrontmost;
     
     bool	m_bNeedsRedraw;
     

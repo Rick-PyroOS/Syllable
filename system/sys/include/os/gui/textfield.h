@@ -196,6 +196,8 @@ public:
 
 	// --- Validation and filtering -------------------------------------------
 
+	/** VALID_ERROR draws the error ring, and Enter shakes the field
+	 *  (os::animate's shake(), as the motion setting allows) */
 	void SetValidationState( Validation eState, const String& cMessage = String() );
 	Validation GetValidationState() const;
 	/** Runs on every change and sets the validation state */

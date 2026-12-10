@@ -93,6 +93,11 @@ public:
 	void SetMarkupWithAccel( const os::String& cText, os::String& zAccelMarker, os::String& zFirstAccelMarker );
 
 	void SetFont( GFont& cFont );
+	/** The font to use when SetFont() hasn't been called: Graphics uses its
+	 *  own font this way, so a font set on the layout is kept */
+	void SetDefaultFont( GFont& cFont );
+	/** SetFont() was called */
+	bool HasFont() const;
 	GFont GetFont();
 	os::String GetFontDescription();
 

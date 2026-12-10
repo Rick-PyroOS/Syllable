@@ -48,7 +48,7 @@ static const float g_vCellHeight = 26.0f;
 static const float g_vGap = 6.0f;
 
 ButtonStatesView::ButtonStatesView(const os::Rect& cFrame)
-	: os::View(cFrame, "button_states", os::CF_FOLLOW_LEFT | os::CF_FOLLOW_TOP, os::WID_WILL_DRAW | os::WID_TRANSPARENT | os::WID_FULL_UPDATE_ON_RESIZE) {
+	: os::View(cFrame, "button_states", os::CF_FOLLOW_LEFT | os::CF_FOLLOW_TOP, os::WID_WILL_DRAW | os::WID_FULL_UPDATE_ON_RESIZE) {
 }
 
 os::Point ButtonStatesView::GetPreferredSize(bool bLargest) const {
@@ -93,7 +93,7 @@ void ButtonStatesView::Paint(const os::Rect& cUpdateRect, graphics::Graphics& cG
 ///////////////////////////////////////////////////////////////////////////////
 
 GradientPanel::GradientPanel(const os::Rect& cFrame)
-	: os::View(cFrame, "gradient_panel", os::CF_FOLLOW_LEFT | os::CF_FOLLOW_TOP, os::WID_WILL_DRAW | os::WID_TRANSPARENT | os::WID_FULL_UPDATE_ON_RESIZE) {
+	: os::View(cFrame, "gradient_panel", os::CF_FOLLOW_LEFT | os::CF_FOLLOW_TOP, os::WID_WILL_DRAW | os::WID_FULL_UPDATE_ON_RESIZE) {
 	AddChild(new os::Button(os::Rect(10, 6, 99, 31), "on_gradient_1", "Button", new os::Message()));
 	os::Button* pcToggle = new os::Button(os::Rect(110, 6, 199, 31), "on_gradient_2", "Toggle on", new os::Message());
 	pcToggle->SetInputMode(os::Button::InputModeToggle);
@@ -198,9 +198,35 @@ void ButtonLayoutView::layout() {
 	for( size_t i = 0; i < m_cRadios.size(); ++i )
 		m_cRadios[i]->SetTarget(this);
 
+	// Frames: the same button with each frame; then toggles, on, and an
+	// accent button in each frame
+	static const struct { const char* pzName; const char* pzLabel; os::Button::FrameStyle eFrame; } asFrames[] = {
+		{ "frame_rounded", "Rounded", os::Button::FRAME_ROUNDED },
+		{ "frame_recessed", "Recessed", os::Button::FRAME_RECESSED },
+		{ "frame_flat", "Flat", os::Button::FRAME_FLAT },
+		{ "frame_none", "None", os::Button::FRAME_NONE },
+	};
+	os::HLayoutNode* pcFrames = _AddRow(root, "frames", "Frames");
+	for (int i = 0; i < 4; i++)
+		_AddButton(pcFrames, asFrames[i].pzName, asFrames[i].pzLabel, os::Button::InputModeNormal, false, false)->SetFrameStyle(asFrames[i].eFrame);
+	pcFrames->AddChild(new os::HLayoutSpacer(""));
+
+	os::HLayoutNode* pcFrameToggles = _AddRow(root, "frame_toggles", "Frames, toggled on");
+	for (int i = 0; i < 4; i++)
+		_AddButton(pcFrameToggles, asFrames[i].pzName, asFrames[i].pzLabel, os::Button::InputModeToggle, true, false)->SetFrameStyle(asFrames[i].eFrame);
+	pcFrameToggles->AddChild(new os::HLayoutSpacer(""));
+
+	os::HLayoutNode* pcFrameAccent = _AddRow(root, "frame_accent", "Frames, accent");
+	for (int i = 0; i < 4; i++){
+		os::Button* pcButton = _AddButton(pcFrameAccent, asFrames[i].pzName, asFrames[i].pzLabel, os::Button::InputModeNormal, false, false);
+		pcButton->SetStyle(os::Button::STYLE_ACCENT);
+		pcButton->SetFrameStyle(asFrames[i].eFrame);
+	}
+	pcFrameAccent->AddChild(new os::HLayoutSpacer(""));
+
 	// The old ImageButton: an image and a label
 	os::HLayoutNode* pcImage = _AddRow(root, "image", "Image button");
-	button_2 = new os::ImageButton(os::Rect(),"image_button_1","Image Button",new os::Message(),GetImageFromResource("icon.png"),os::ImageButton::IB_TEXT_LEFT,true,true);
+	button_2 = new os::ImageButton(os::Rect(),"image_button_1","Image Button",new os::Message(),GetImageFromResource("icon.svg"),os::ImageButton::IB_TEXT_LEFT,true,true);
 	os::Point cImageSize = button_2->GetPreferredSize(false);
 	os::LayoutNode* pcImageNode = pcImage->AddChild(button_2, 0.0f);
 	pcImageNode->ExtendMinSize(cImageSize);

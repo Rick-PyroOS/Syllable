@@ -76,6 +76,8 @@ public:
 	GFont();
 	GFont( const os::String cDescription );
 	GFont( const char * zDescription );
+	/** A copy: its own description, so either can go first */
+	GFont( const GFont& cFont );
 	~GFont();
 
 	void SetFamily( const os::String& cFamily );

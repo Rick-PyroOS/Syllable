@@ -36,6 +36,7 @@
 #include <gui/exceptions.h>
 #include <macros.h>
 #include <gui/desktop.h>
+#include <gui/tooltip.h>
 #include <util/shortcutkey.h>
 #include <graphics/graphics.h>
 
@@ -147,7 +148,6 @@ class Window::Private
 		m_psRenderPkt = NULL;
 		m_nRndBufSize = RENDER_BUFFER_SIZE;
 		m_nFlags = 0;
-		m_hLayer = -1;
 		m_hLayerPort = -1;
 		m_hReplyPort = -1;
 		m_bIsActive = false;
@@ -155,7 +155,6 @@ class Window::Private
 		m_pcTopView = NULL;
 		m_pcLastMouseView = NULL;
 		m_pcMenuBar = NULL;
-		m_bMenuOpen = false;
 		m_nMouseMoveRun = 1;
 		m_pcDefaultButton = NULL;
 		m_pcDefaultWheelView = NULL;
@@ -174,7 +173,6 @@ class Window::Private
 	uint32 m_nFlags;
 	int m_nMouseMoveRun;
 	int32 m_nMouseTransition;
-	int m_hLayer;
 	port_id m_hLayerPort;
 	port_id m_hReplyPort;	// We direct replies to us to this port
 
@@ -188,7 +186,6 @@ class Window::Private
 	View *m_pcDefaultButton;
 	View *m_pcDefaultWheelView;
 	Menu *m_pcMenuBar;
-	bool m_bMenuOpen;
 	bool m_bIsRunning;
 	bool m_bDidScrollRect;
 	
@@ -295,7 +292,6 @@ void Window::_Cleanup()
 Window::Window( const Rect & cFrame, const String & cName, const String & cTitle, uint32 nFlags, uint32 nDesktopMask ):Looper( cName, DISPLAY_PRIORITY )	//, m_cTitle( cTitle )
 {
 	assert( Application::GetInstance() != NULL );
-//    Init();
 	m = new Private( cTitle );
 
 	m->m_nFlags = nFlags;
@@ -330,7 +326,6 @@ Window::Window( const Rect & cFrame, const String & cName, const String & cTitle
 
 		m->m_pcTopView->_Attached( this, NULL, hTopView, 1 );
 		Application::GetInstance()->AddWindow( this );
-//      Lock();
 	}
 	catch( ... )
 	{
@@ -351,7 +346,6 @@ Window::Window( Bitmap * pcBitmap ):Looper( "bitmap", DISPLAY_PRIORITY )
 {
 	assert( Application::GetInstance() != NULL );
 
-//    Init();
 	m = new Private( "" );
 
 	m->m_nFlags = WND_NO_BORDER;
@@ -463,10 +457,6 @@ void Window::SetDefaultWheelView( View * pcView )
 	m->m_pcDefaultWheelView = pcView;
 }
 
-View *Window::GetDefaultWheelView() const
-{
-	return ( m->m_pcDefaultWheelView );
-}
 
 /** Activate a view.
  * \par Description:
@@ -713,7 +703,6 @@ void Window::Show( bool bMakeVisible )
 	{
 		m->m_bIsRunning = true;
 		Run();
-//      Unlock();
 	}
 }
 
@@ -739,8 +728,8 @@ void Window::Start()
 	if( m->m_bIsRunning == false )
 	{
 		m->m_bIsRunning = true;
-		Run();
-		Unlock();
+		Run();	// Unlocks what the constructor locked: unlocking again here
+			// would leave the lock open to two threads at once
 	}
 }
 
@@ -768,6 +757,7 @@ void Window::SetFrame( const Rect & cRect, bool bNotifyServer )
 void Window::MoveBy( const Point & cDelta )
 {
 	m->m_pcTopView->MoveBy( cDelta );
+	Flush();	// As SetFrame(): sent now, not left for the window's next paint
 }
 
 /** Move the window relative to it's current position.
@@ -780,6 +770,7 @@ void Window::MoveBy( const Point & cDelta )
 void Window::MoveBy( float vDeltaX, float vDeltaY )
 {
 	m->m_pcTopView->MoveBy( vDeltaX, vDeltaY );
+	Flush();	// As SetFrame(): sent now, not left for the window's next paint
 }
 
 /** Move the window to an absolute position
@@ -794,6 +785,7 @@ void Window::MoveBy( float vDeltaX, float vDeltaY )
 void Window::MoveTo( const Point & cPos )
 {
 	m->m_pcTopView->MoveTo( cPos );
+	Flush();	// As SetFrame(): sent now, not left for the window's next paint
 }
 
 /** Move the window to an absolute position
@@ -809,6 +801,7 @@ void Window::MoveTo( const Point & cPos )
 void Window::MoveTo( float x, float y )
 {
 	m->m_pcTopView->MoveTo( x, y );
+	Flush();	// As SetFrame(): sent now, not left for the window's next paint
 }
 
 /** Move the window to the centre of another window
@@ -851,6 +844,7 @@ void Window::CenterInScreen()
 void Window::ResizeBy( const Point & cDelta )
 {
 	m->m_pcTopView->ResizeBy( cDelta );
+	Flush();	// As SetFrame(): sent now, not left for the window's next paint
 }
 
 /** Resize the window relative to it's current size
@@ -863,6 +857,7 @@ void Window::ResizeBy( const Point & cDelta )
 void Window::ResizeBy( float vDeltaW, float vDeltaH )
 {
 	m->m_pcTopView->ResizeBy( vDeltaW, vDeltaH );
+	Flush();	// As SetFrame(): sent now, not left for the window's next paint
 }
 
 /** Resize the window to a new absolute size.
@@ -874,6 +869,7 @@ void Window::ResizeBy( float vDeltaW, float vDeltaH )
 void Window::ResizeTo( const Point & cSize )
 {
 	m->m_pcTopView->ResizeTo( cSize );
+	Flush();	// As SetFrame(): sent now, not left for the window's next paint
 }
 
 /** Resize the window to a new absolute size.
@@ -886,6 +882,7 @@ void Window::ResizeTo( const Point & cSize )
 void Window::ResizeTo( float w, float h )
 {
 	m->m_pcTopView->ResizeTo( w, h );
+	Flush();	// As SetFrame(): sent now, not left for the window's next paint
 }
 
 /** 
@@ -1112,14 +1109,11 @@ void Window::AddShortcut( const ShortcutKey& cKey, View* pcView )
 void Window::RemoveShortcut( const ShortcutKey& cKey )
 {
 	if( cKey.IsValid() ) {
-//				dbprintf("valid\n");
 		shortcut_map::iterator cItem = m->m_cShortcuts.find( cKey );
 		if( cItem != m->m_cShortcuts.end() ) {
 			if( ( (*cItem).second.m_nFlags & SDF_DELETE ) && ( (*cItem).second.m_pcMessage ) ) {
-//				dbprintf("del: %p\n",(*cItem).second.m_pcMessage);
 				delete (*cItem).second.m_pcMessage;
 			}
-//				dbprintf("erase\n");
 			m->m_cShortcuts.erase( cItem );
 		}
 	}
@@ -1441,23 +1435,19 @@ View *Window::_GetNextTabView( View * pcCurrent )
 	int nFocusOrder = pcCurrent->GetTabOrder();
 	const Looper::handler_map &cMap = GetHandlerMap();
 	Looper::handler_map::const_iterator i;
-//	int x = 0;	// debug
 
 	int nLowestOrder = INT_MAX;
 	int nClosest = INT_MAX;
 	View *pcClosest = NULL;
 	View *pcLowestOrder = NULL;
 
-//	dbprintf( "Window::_GetNextTabView( %ld ) : %s\n", nFocusOrder, pcCurrent->GetName().c_str() );
 
 	for( i = cMap.begin(); i != cMap.end(  ); ++i )
 	{
-//		x++;
 		View *pcView = dynamic_cast < View * >( ( *i ).second );
 
 		if( pcView == NULL || pcView == pcCurrent )
 		{
-//			dbprintf( "- %ld = pcCurrent or NULL\n", x );
 			continue;
 		}
 		int nOrder = pcView->GetTabOrder();
@@ -1468,7 +1458,6 @@ View *Window::_GetNextTabView( View * pcCurrent )
 		}
 		if( nOrder >= nFocusOrder )
 		{
-//			dbprintf( "- %ld = nOrder (%ld) >= nFocusOrder (%ld)\n", x, nOrder, nFocusOrder );
 			/* If two views have the same order number, then we can order them arbitrarily - we do it easily by comparing the pointers. */
 			if( nOrder < nClosest || (nOrder == nClosest && (uint)pcView > (uint)pcClosest) )
 			{
@@ -1478,7 +1467,6 @@ View *Window::_GetNextTabView( View * pcCurrent )
 		}
 		if( nOrder < nLowestOrder || ( nOrder == nLowestOrder && (uint)pcView > (uint)pcLowestOrder ) )
 		{
-//			dbprintf( "- %ld = nOrder (%ld) < nLowestOrder (%ld)\n", x, nOrder, nLowestOrder );
 			nLowestOrder = nOrder;
 			pcLowestOrder = pcView;
 		}
@@ -1504,6 +1492,8 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 		case M_MOUSE_DOWN:
 			{
 				int32 nButton;
+
+				ToolTip::Hide();	// A click takes any tooltip down
 				
 				pcMsg->FindPoint( "_scr_pos", &m->m_cMousePos );
 
@@ -1512,11 +1502,6 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 					View *pcChild;
 
 					m->m_nButtons |= 1 << ( nButton - 1 );
-					/*
-					   if ( pcChild = GetFocusChild() ) {
-					   pcChild->MouseDown( pcChild->ConvertFromScreen( m->m_cMousePos ), m->m_nButtons );
-					   }
-					 */
 					pcChild = FindView( m->m_pcTopView->ConvertFromScreen( m->m_cMousePos ) );
 
 					View *pcTarget = ( pcChild != NULL ) ? pcChild : GetFocusChild();
@@ -1662,6 +1647,7 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 			}
 		case M_KEY_DOWN:
 			{
+				ToolTip::Hide();	// So does a key
 				int32 nQualifier;
 				const char *pzString;
 				const char *pzRawString;
@@ -1693,10 +1679,6 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 						break;
 					}
 					int nFocusOrder = pcFocusChild->GetTabOrder();
-
-/*					if( pzString[0] == '\t' ) {	// debug
-						dbprintf( "TAB! Focus order = %d\n", nFocusOrder );
-					}*/
 
 					if( nFocusOrder >= 0 && pzString[0] == '\t' )
 					{
@@ -1851,6 +1833,8 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 				{
 					dbprintf( "Error: Failed to find '_is_active' member in M_WINDOW_ACTIVATED message\n" );
 				}
+				if( !bIsActive )
+					ToolTip::HideForWindow( this );	// And losing the focus
 
 				if( pcMsg->FindPoint( "_scr_pos", &m->m_cMousePos ) != 0 )
 				{
@@ -1892,11 +1876,6 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 				} 
 				enum color_space eSpace = ( enum color_space )nColorSpace;
 				ScreenModeChanged( cPoint, eSpace );
-				break;
-			}
-		case M_WINDOWS_CHANGED:
-			{
-				WindowsChanged();
 				break;
 			}
 		case M_COLOR_CONFIG_CHANGED:
@@ -1988,14 +1967,9 @@ void Window::_HandleShortcuts( const char* pzString, const char* pzRawString, ui
 
 	if( !cKey.IsValid() ) return;
 	
-//	shortcut_map::iterator cItem = m->m_cShortcuts.find( cKey );
 	shortcut_map::iterator cItem = m->m_cShortcuts.begin();
 	while( cItem != m->m_cShortcuts.end() ) {
 		if( (*cItem).first == cKey ) break;
-/*		if( cKey < (*cItem).first ) {
-			cItem = m->m_cShortcuts.end();
-			break;
-		}*/
 		cItem++;
 	}
 	if( cItem != m->m_cShortcuts.end() ) {
@@ -2011,7 +1985,7 @@ void Window::_HandleShortcuts( const char* pzString, const char* pzRawString, ui
 
 bool Window::IsActive() const
 {
-	return ( m->m_bIsActive || m->m_bMenuOpen );
+	return ( m->m_bIsActive );
 }
 
 int Window::ToggleDepth()
@@ -2079,9 +2053,6 @@ void Window::DesktopActivated( int nDesktop, bool bActive )
 {
 }
 
-void Window::DesktopsChanged( uint32 nOldDesktops, uint32 nNewDesktops )
-{
-}
 
 TopView::TopView( const Rect & cFrame, Window * pcWindow ):View( cFrame, "window_top_view", CF_FOLLOW_ALL, WID_CLEAR_BACKGROUND )
 {
@@ -2106,14 +2077,7 @@ void TopView::KeyDown( const char* pzString, const char* pzRawString, uint32 nQu
 }
 
 
-void Window::_DefaultColorsChanged()
-{
-}
 
-void Window::_SetMenuOpen( bool bOpen )
-{
-	m->m_bMenuOpen = bOpen;
-}
 
 Point Window::_GetMousePos() const
 {
@@ -2128,17 +2092,6 @@ View *Window::_GetTopView() const
 port_id Window::_GetAppserverPort() const
 {
 	return ( m->m_hLayerPort );
-}
-/** Called whenever the currently shown windows change.
- * \par Description:
- * THIS METHOD WILL BE REMOVED IN ONE OF THE FUTURE SYLLABLE RELEASES.
- * USE THE NEW EVENT INTERFACE INSTEAD. 	
- * \par Note:
- * This will only work if you have set the WND_SEND_WINDOWS_CHANGED flag.
- * \author	Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-void Window::WindowsChanged()
-{
 }
 
 void Window::__WI_reserved2__()
@@ -2157,7 +2110,12 @@ void Window::__WI_reserved6__()
 {
 }
 
-
-
-
+//void Window::SetMenuBar(os::Menu* pcMenu){
+//	m->m_pcMenuBar = pcMenu;
+//	AddChild(m->m_pcMenuBar);
+//}
+//
+//os::Menu* Window::GetMenuBar(){
+//	return m->m_pcMenuBar;
+//}
 

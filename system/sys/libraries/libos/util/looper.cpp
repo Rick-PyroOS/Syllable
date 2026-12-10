@@ -38,6 +38,7 @@
 #include <util/messagequeue.h>
 #include <util/messagefilter.h>
 #include <util/string.h>
+#include <gui/animate.h>
 
 using namespace os;
 
@@ -159,6 +160,7 @@ Looper::Looper( const String & cName, int nPriority, int nPortSize ):Handler( cN
 
 Looper::~Looper()
 {
+	os_priv::animations_looper_gone( this );
 	_RemoveLooper( this );
 	RemoveHandler( this );
 	_DeletePendingCallbacks();

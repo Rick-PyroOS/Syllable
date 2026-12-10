@@ -27,8 +27,8 @@ TableLayoutView::~TableLayoutView() {
 }
 
 void TableLayoutView::layout() {
-	os::Bitmap* pcDoc = small_icon("align_left.png");
-	os::Bitmap* pcPicture = small_icon("icon.png");
+	os::Bitmap* pcDoc = small_icon("align_left.svg");
+	os::Bitmap* pcPicture = small_icon("icon.svg");
 
 	struct File { const char* pzName; const char* pzKind; const char* pzSize; const char* pzModified; };
 	const File asDocuments[] = {

@@ -43,6 +43,17 @@ public:
 	{	
 		psPangoContext = NULL;
 		eTextType = TEXT_NONE;
+		bFontSet = false;
+	}
+
+	void _ApplyFont( GFont& cNewFont )
+	{
+		cFont = cNewFont;
+
+		// (the layout keeps a copy)
+		PangoFontDescription* psDesc = pango_font_description_from_string( cNewFont.GetDescription().c_str() );
+		pango_layout_set_font_description( psLayout, psDesc );
+		pango_font_description_free( psDesc );
 	}
 
 	// The process's font map and font options (pangosupport.h), so this
@@ -62,6 +73,7 @@ public:
 	eVertAlignmentMode eVertAlignment;
 
 	GFont cFont;
+	bool bFontSet;	// SetFont() was called (not just SetDefaultFont())
 
 	PangoContext* psPangoContext;
 	PangoLayout* psLayout;
@@ -168,12 +180,21 @@ void TextLayout :: SetFont( GFont& cFont )
 {
 	PangoLocker cLock;
 
-	m->cFont = cFont;
+	m->_ApplyFont( cFont );
+	m->bFontSet = true;
+}
 
-	// (the layout keeps a copy)
-	PangoFontDescription* psDesc = pango_font_description_from_string( cFont.GetDescription().c_str() );
-	pango_layout_set_font_description( m->psLayout, psDesc );
-	pango_font_description_free( psDesc );
+void TextLayout :: SetDefaultFont( GFont& cFont )
+{
+	PangoLocker cLock;
+
+	if( !m->bFontSet )
+		m->_ApplyFont( cFont );
+}
+
+bool TextLayout :: HasFont() const
+{
+	return m->bFontSet;
 }
 
 GFont TextLayout :: GetFont()

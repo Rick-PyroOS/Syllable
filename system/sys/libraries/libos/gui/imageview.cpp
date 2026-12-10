@@ -67,8 +67,13 @@ void ImageView::Paint( const Rect & cUpdateRect )
 
 	SetDrawingMode( DM_COPY );
 
-	SetEraseColor( get_default_color( COL_NORMAL ) );
-	EraseRect( cUpdateRect );
+	// An opaque view fills its frame; a WID_TRANSPARENT one lets its parent
+	// show round (and through) the image
+	if( !( GetFlags() & WID_TRANSPARENT ) )
+	{
+		SetEraseColor( get_default_color( COL_NORMAL ) );
+		EraseRect( cUpdateRect );
+	}
 
 	if( m->m_nMode & ALPHA )
 	{

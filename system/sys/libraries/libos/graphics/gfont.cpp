@@ -67,6 +67,12 @@ GFont :: GFont( const char* zDescription)
 	m->psFont = pango_font_description_from_string( zDescription );
 }
 
+GFont :: GFont( const GFont& cFont )
+{
+	m = new _Private();
+	m->psFont = cFont.m->psFont != NULL ? pango_font_description_copy( cFont.m->psFont ) : NULL;
+}
+
 GFont :: ~GFont()
 {
 	if( m->psFont != NULL )

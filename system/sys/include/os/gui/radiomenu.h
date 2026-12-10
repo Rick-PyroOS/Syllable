@@ -29,7 +29,6 @@ public:
 	void SetRadio(bool b);
 	
 private:
-	static Bitmap* s_pcBitmap;
 	bool m_bRadio;
 	bool m_Highlighted;
 	bool m_Enabled;

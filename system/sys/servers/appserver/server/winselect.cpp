@@ -92,7 +92,7 @@ WinSelect::WinSelect():Layer( NULL, g_pcTopView, "win_select", Rect( 0, 0, 1, 1 
 		{
 			continue;
 		}
-		if( pcWindow->GetFlags() & WND_SYSTEM )
+		if( pcWindow->GetFlags() & ( WND_SYSTEM | WND_NO_FOCUS ) )
 		{
 			continue;
 		}

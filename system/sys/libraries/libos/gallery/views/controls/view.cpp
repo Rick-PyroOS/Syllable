@@ -18,6 +18,26 @@ void ControlsLayoutView::layout(){
 	node1->AddChild(new os::HLayoutSpacer(""));
 
 
+	// Switches: regular and small, the label on the right or left, one
+	// with no label, and one whose label says its state
+	os::HLayoutNode* nodeSwitch = new os::HLayoutNode("layout_switch");
+	os::Switch* pcWifi = new os::Switch(os::Rect(), "switch_wifi", "Wi-Fi", new os::Message());
+	pcWifi->SetValue(true, false);
+	os::Switch* pcDark = new os::Switch(os::Rect(), "switch_dark", "Dark mode", new os::Message());
+	pcDark->SetLabelPosition(os::Switch::LABEL_LEFT);
+	os::Switch* pcSmall = new os::Switch(os::Rect(), "switch_small", "Small", new os::Message());
+	pcSmall->SetSize(os::Switch::SIZE_SMALL);
+	pcSmall->SetValue(true, false);
+	os::Switch* pcBare = new os::Switch(os::Rect(), "switch_bare", "", new os::Message());
+	os::Switch* pcState = new os::Switch(os::Rect(), "switch_state", "Off", new os::Message());
+	pcState->on_toggled([pcState](bool bOn) { pcState->SetLabel(bOn ? "On" : "Off"); });
+	m_cSwitches = { pcWifi, pcDark, pcSmall, pcBare, pcState };
+	for (size_t i = 0; i < m_cSwitches.size(); ++i) {
+		nodeSwitch->AddChild(m_cSwitches[i], 0.0f);
+		nodeSwitch->AddChild(new os::HLayoutSpacer("", 16.0f, 16.0f));
+	}
+	nodeSwitch->AddChild(new os::HLayoutSpacer(""));
+
 	os::HLayoutNode* node3 = new os::HLayoutNode("");
 	progressBar1 = new os::ProgressBar(os::Rect(),"progress");
 	progressBar1->SetProgress(0.5);
@@ -57,6 +77,7 @@ void ControlsLayoutView::layout(){
 	node6->AddChild(spinner1);
 
 	root->AddChild(node1);
+	root->AddChild(nodeSwitch);
 	root->AddChild(node3);
 	root->AddChild(node4);
 	root->AddChild(node5);
@@ -81,6 +102,8 @@ void ControlsLayoutView::stateChanged(uint32 nState){
 			slider1->SetEnable(false);
 			spinner1->SetEnable(false);
 			checkbox1->SetEnable(false);
+			for (size_t i = 0; i < m_cSwitches.size(); ++i)
+				m_cSwitches[i]->SetEnable(false);
 			//progressBar1->SetEnable(false);
 			break;
 		}
@@ -93,6 +116,8 @@ void ControlsLayoutView::stateChanged(uint32 nState){
 			slider1->SetEnable(true);
 			spinner1->SetEnable(true);
 			checkbox1->SetEnable(true);
+			for (size_t i = 0; i < m_cSwitches.size(); ++i)
+				m_cSwitches[i]->SetEnable(true);
 			//progressBar1->SetEnable(true);
 			break;
 		}

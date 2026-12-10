@@ -25,6 +25,7 @@
 #include <atheos/filesystem.h>
 
 #include "itemlistcore.h"
+#include "folderfileops.h"
 
 #include <algorithm>
 #include <map>
@@ -444,13 +445,17 @@ public:
 	FolderModel cModel;
 	ViewMode eMode;
 	bool bAutoLaunch;
+	bool bOpenFolders;
 	NodeMonitor cMonitor;
 	CallbackList<const String&> cPathHandlers, cFileHandlers;
 	HandlerId nNextId;
 	Message* pcDirChangeMsg;
+	FolderFileOps* pcFileOps;	// SetFileOperations()
+	HandlerId nDragHandler;
 
-	Private() : eMode( VIEW_ICONS ), bAutoLaunch( true ), nNextId( FIRST_FOLDER_HANDLER ), pcDirChangeMsg( NULL ) {}
-	~Private() { delete pcDirChangeMsg; }
+	Private() : eMode( VIEW_ICONS ), bAutoLaunch( true ), bOpenFolders( true ), nNextId( FIRST_FOLDER_HANDLER ), pcDirChangeMsg( NULL ),
+		    pcFileOps( NULL ), nDragHandler( 0 ) {}
+	~Private() { delete pcDirChangeMsg; delete pcFileOps; }
 };
 
 FolderView::FolderView( const Rect& cFrame, const String& cName, const String& cPath, uint32 nResizeMask )
@@ -570,6 +575,7 @@ void FolderView::SetViewMode( ViewMode eMode )
 	{
 		case VIEW_ICONS:
 			ClearColumns();
+			SetGridStyle( GRID_ICONS );
 			m->cModel.SetIconSize( 48 );
 			SetIconSize( 48 );
 			SetTileSize( Point( 104, 96 ) );
@@ -617,9 +623,44 @@ bool FolderView::IsShowHidden() const
 	return m->cModel.IsShowHidden();
 }
 
+void FolderView::SetOpenFolders( bool bOpen )
+{
+	m->bOpenFolders = bOpen;
+}
+
 void FolderView::SetAutoLaunch( bool bAutoLaunch )
 {
 	m->bAutoLaunch = bAutoLaunch;
+}
+
+void FolderView::SetFileOperations( bool bEnable )
+{
+	if( bEnable == ( m->pcFileOps != NULL ) )
+		return;
+	if( bEnable )
+	{
+		m->pcFileOps = new FolderFileOps();
+		m->nDragHandler = on_drag( [this]( const Point& cPos ) {
+			m->pcFileOps->DragSelection( this, cPos );
+			return true;
+		} );
+	}
+	else
+	{
+		ItemList::remove_handler( m->nDragHandler );
+		delete m->pcFileOps;
+		m->pcFileOps = NULL;
+	}
+}
+
+bool FolderView::HasFileOperations() const
+{
+	return m->pcFileOps != NULL;
+}
+
+bool FolderView::JobsPending() const
+{
+	return m->pcFileOps != NULL && m->pcFileOps->JobsPending();
 }
 
 FolderModel* FolderView::GetFolderModel() const
@@ -664,7 +705,7 @@ void FolderView::_Invoked( ItemIndex nIndex )
 	if( nIndex < 0 )
 		return;
 	String cPath = m->cModel.GetEntryPath( nIndex );
-	if( m->cModel.IsDirectory( nIndex ) )
+	if( m->cModel.IsDirectory( nIndex ) && m->bOpenFolders )
 	{
 		SetPath( cPath );
 		return;
@@ -710,12 +751,14 @@ void FolderView::DetachedFromWindow()
 
 void FolderView::KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers )
 {
-	if( pzString[0] == VK_BACKSPACE && pzString[1] == '\0' )
+	if( m->pcFileOps != NULL && m->pcFileOps->KeyDown( this, pzString ) )
+		return;
+	if( pzString[0] == VK_BACKSPACE && pzString[1] == '\0' && m->bOpenFolders )
 	{
 		GoUp();
 		return;
 	}
-	if( pzString[0] == VK_UP_ARROW && pzString[1] == '\0' && ( nQualifiers & QUAL_ALT ) )
+	if( pzString[0] == VK_UP_ARROW && pzString[1] == '\0' && ( nQualifiers & QUAL_ALT ) && m->bOpenFolders )
 	{
 		GoUp();
 		return;
@@ -727,7 +770,8 @@ void FolderView::HandleMessage( Message* pcMessage )
 {
 	if( pcMessage->GetCode() != M_NODE_MONITOR )
 	{
-		ItemList::HandleMessage( pcMessage );
+		if( m->pcFileOps == NULL || !m->pcFileOps->HandleMessage( this, pcMessage ) )
+			ItemList::HandleMessage( pcMessage );
 		return;
 	}
 	int32 nEvent = -1;
@@ -753,4 +797,22 @@ void FolderView::HandleMessage( Message* pcMessage )
 			Reload();
 			break;
 	}
+}
+
+void FolderView::MouseDown( const Point& cPosition, uint32 nButtons )
+{
+	if( m->pcFileOps == NULL || !m->pcFileOps->MouseDown( this, cPosition, nButtons ) )
+		ItemList::MouseDown( cPosition, nButtons );
+}
+
+void FolderView::MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData )
+{
+	if( m->pcFileOps == NULL || !m->pcFileOps->MouseUp( this, cPosition, nButtons, pcData ) )
+		ItemList::MouseUp( cPosition, nButtons, pcData );
+}
+
+void FolderView::MouseMove( const Point& cPosition, int nCode, uint32 nButtons, Message* pcData )
+{
+	if( m->pcFileOps == NULL || !m->pcFileOps->MouseMove( this, cPosition, nCode, nButtons, pcData ) )
+		ItemList::MouseMove( cPosition, nCode, nButtons, pcData );
 }

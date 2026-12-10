@@ -284,6 +284,26 @@ struct screen_mode
     float	     m_vVSize;
 };
 
+/** Where a view's tooltip shows: at the pointer, or beside the view.
+ *  A tip beside the view is centred on that side; where the screen has
+ *  no room for it there, it goes to the opposite side. */
+enum tooltip_placement
+{
+    TIP_AT_POINTER,	/* Below the pointer (the default) */
+    TIP_ABOVE,
+    TIP_BELOW,
+    TIP_LEFT,
+    TIP_RIGHT
+};
+
+/** How a tooltip is drawn: a plain card, or a bubble whose arrow points
+ *  at the view (or the pointer). */
+enum tooltip_style
+{
+    TIP_STYLE_PLAIN,
+    TIP_STYLE_ARROW
+};
+
 #ifdef __cplusplus
 } // End of namespace
 #endif

@@ -131,7 +131,8 @@ void set_active_window( SrvWindow * pcWindow, bool bNotifyPrevious )
 	{
 		pcWindow = pcWindow->ResolveModal();
 	}
-	if( pcWindow != NULL && ( ( pcWindow->GetFlags() & WND_SYSTEM ) || !( pcWindow->GetDesktopMask() & ( 1 << g_nActiveDesktop ) ) ) )
+	/* A WND_NO_FOCUS window never takes the focus: it stays where it was */
+	if( pcWindow != NULL && ( ( pcWindow->GetFlags() & ( WND_SYSTEM | WND_NO_FOCUS ) ) || !( pcWindow->GetDesktopMask() & ( 1 << g_nActiveDesktop ) ) ) )
 	{
 		return;
 	}

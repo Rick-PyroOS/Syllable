@@ -28,10 +28,6 @@
 
 namespace os
 {
-#if 0 // Fool Emacs auto-indent
-}
-#endif
-
 class Menu;
 class View;
 class ShortcutKey;
@@ -51,10 +47,10 @@ enum
     WND_FRONTMOST	= 0x00000100,
     WND_BACKMOST	= 0x00000200,
     WND_MODAL		= 0x00000400,
-    WND_SEND_WINDOWS_CHANGED = 0x00000800,
     WND_SYSTEM		= 0x00010000,
     WND_SINGLEBUFFER = 0x00020000,
     WND_INDEP_DESKTOP_FRAMES 	= 0x00040000,
+    WND_NO_FOCUS	= 0x00080000,	// Never the focused window: a click leaves the focus where it was, and Alt-Tab skips it (toasts, the OSD)
 };
 
 enum
@@ -83,8 +79,6 @@ public:
     virtual void	FrameSized( const Point& cDelta );
     virtual void	ScreenModeChanged( const IPoint& cNewRes, color_space eColorSpace );
     virtual void	DesktopActivated( int nDesktop, bool bActive );
-    virtual void	DesktopsChanged( uint32 nOldDesktops, uint32 nNewDesktops );
-    virtual void	WindowsChanged();
     
 private:
     virtual void	__WI_reserved2__();
@@ -115,7 +109,8 @@ public:
     void		SetIcon( Bitmap* pcIcon );
     Bitmap*		GetIcon( void ) const;
 
-//  void		SetMenuBar( Menu* pcMenu );
+    //void		SetMenuBar( Menu* pcMenu );
+    //os::Menu*   GetMenuBar();
 
 
     void		Flush();
@@ -129,7 +124,6 @@ public:
     View*		GetDefaultButton() const;
 
     void		SetDefaultWheelView( View* pcView );
-    View*		GetDefaultWheelView() const;
   
     Rect		GetFrame() const;
     Rect		GetBounds() const;
@@ -169,7 +163,6 @@ private:
     friend	class	View;
     friend	class	Bitmap;
     friend	class	MenuItem;
-	friend  class	ScreenOutput;
 	friend  class	graphics::GraphicsView;
 
     Window& operator=( const Window& );
@@ -184,18 +177,15 @@ private:
     void	_CallMouseMoved( View* pcView, uint32 nButtons, int nWndTransit, Message* pcData, bool bUnderMouse );
     void	_MouseEvent( const Point& cNewPos, uint32 nButtons, Message* pcData, bool bReEntered );
 
-    void	_SetMenuOpen( bool bOpen );
-
     void	_DeleteViewFromServer( View* pcView );
     Point	_GetPenPosition( int nViewHandle );
     View*	_GetPrevTabView( View* pcCurrent );
     View*	_GetNextTabView( View* pcCurrent );
-    void	_DefaultColorsChanged();
 
     View*	_GetTopView() const;
     Point	_GetMousePos() const;
     port_id	_GetAppserverPort() const;
-
+    
 	void	_HandleShortcuts( const char* pzString, const char* pzRawString, uint32 nQualifiers );
 
     class Private;

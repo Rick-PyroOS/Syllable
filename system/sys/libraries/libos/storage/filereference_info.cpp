@@ -31,7 +31,7 @@
 #include <gui/stringview.h>
 #include <gui/image.h>
 #include <gui/imageview.h>
-#include <gui/treeview.h>
+#include <gui/itemlist.h>
 #include <util/message.h>
 #include <util/messenger.h>
 #include <util/string.h>
@@ -50,6 +50,7 @@
 #include <string>
 
 #include "catalogs/libsyllable.h"
+#include "../gui/sizeditemlist.h"
 
 #define GS( x, def )		( m_pcCatalog ? m_pcCatalog->GetString( x, def ) : def )
 
@@ -278,54 +279,44 @@ public:
 		
 		
 		/* Attributes tree */
-		os::TreeView* pcAttributes = NULL;
+		os::ItemList* pcAttributes = NULL;
 		float vAttributeTreeHeight = 0;
 		if( asAttributes.size() > 0 )
 		{
-			pcAttributes = new os::TreeView( os::Rect(), "attributes", ListView::F_RENDER_BORDER | ListView::F_NO_AUTO_SORT );
-			pcAttributes->SetDrawExpanderBox( true );
-			pcAttributes->SetDrawTrunk( false );
-			pcAttributes->InsertColumn( "Attributes", 150 );
-			pcAttributes->InsertColumn( "", 1000 );
+			/* Fit by the window, not the list: the size is added below */
+			pcAttributes = new os::SizedItemList( os::Rect(), "attributes", &m_cAttributes, os::Point( 0, 0 ) );
+			pcAttributes->AddColumn( "Attributes", 150, graphics::TEXTLAYOUT_ALIGN_LEFT, false );
+			pcAttributes->AddColumn( "", 1000, graphics::TEXTLAYOUT_ALIGN_LEFT, false );
 			os::String zLastCategory = "";
+			os::TreeItemModel::Node* pcCategory = NULL;
 			
+			m_cAttributes.BeginUpdate();
 			for( uint i = 0; i < asAttributes.size(); i++ )
 			{
 				/* Add the attributes. They are already sorted */
 				int nCategory = 0;
+				os::ItemData sItem;
 				if( ( nCategory = asAttributes[i].zName.find( "::" ) ) != os::String::npos )
 				{
-					if( !( asAttributes[i].zName.substr( 0, nCategory ) == zLastCategory ) )
+					if( pcCategory == NULL || !( asAttributes[i].zName.substr( 0, nCategory ) == zLastCategory ) )
 					{
-						os::TreeViewStringNode* pcCategory = new os::TreeViewStringNode();
 						zLastCategory = asAttributes[i].zName.substr( 0, nCategory );
-						if( zLastCategory == "os" )
-							pcCategory->AppendString( "System" );
-						else
-							pcCategory->AppendString( zLastCategory );
-						pcCategory->AppendString( "" );
-						pcCategory->SetIndent( 1 );
-						pcAttributes->InsertNode( pcCategory );
-						vAttributeTreeHeight += pcCategory->GetHeight( pcAttributes );					
+						pcCategory = m_cAttributes.AddNode( NULL, zLastCategory == "os" ? os::String( "System" ) : zLastCategory );
 					}
-					os::TreeViewStringNode* pcNode = new os::TreeViewStringNode();
-					pcNode->AppendString( asAttributes[i].zName.substr( nCategory + 2, asAttributes[i].zName.Length() - nCategory - 2 ) );
-					pcNode->AppendString( asAttributes[i].zValue );
-					pcNode->SetIndent( 2 );
-					pcAttributes->InsertNode( pcNode );
-					vAttributeTreeHeight += pcNode->GetHeight( pcAttributes );
+					sItem.cTitle = asAttributes[i].zName.substr( nCategory + 2, asAttributes[i].zName.Length() - nCategory - 2 );
+					sItem.cCells.push_back( asAttributes[i].zValue );
+					m_cAttributes.AddNode( pcCategory, sItem );
 				}
 				else
 				{
-					os::TreeViewStringNode* pcNode = new os::TreeViewStringNode();
-					pcNode->AppendString( asAttributes[i].zName );
-					pcNode->AppendString( asAttributes[i].zValue );				
-					pcNode->SetIndent( 1 );
-					pcAttributes->InsertNode( pcNode );
-	
-					vAttributeTreeHeight += pcNode->GetHeight( pcAttributes );
+					sItem.cTitle = asAttributes[i].zName;
+					sItem.cCells.push_back( asAttributes[i].zValue );
+					m_cAttributes.AddNode( NULL, sItem );
 				}
 			}
+			m_cAttributes.ExpandAll();
+			m_cAttributes.EndUpdate();
+			vAttributeTreeHeight = pcAttributes->GetContentHeight() + pcAttributes->GetHeaderHeight();
 		}
 		
 		pcVInfo->AddChild( pcHFileName );
@@ -492,6 +483,7 @@ private:
 	os::DropdownMenu*	m_pcTypeSelector;
 	os::Button*			m_pcOk;
 	os::Catalog*		m_pcCatalog;
+	os::TreeItemModel	m_cAttributes;	// the attribute rows (it may go before its list: ItemModel allows that)
 };
 
 

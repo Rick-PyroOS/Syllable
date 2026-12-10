@@ -6,10 +6,16 @@
 #include <math.h>
 
 #include "colorwheel.h"
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
+#include <graphics/shape.h>
 
 #define SQR(x) 			((x) * (x))
 
 using namespace os;
+
+// The largest wheel drawn; bigger sizes are a layout on its way somewhere
+static const float MAX_BUFFER_SIZE = 8192.0f;
 
 class ColorWheel::Private
 {
@@ -195,11 +201,36 @@ bool ColorWheel::GetForceCircular() const
 
 void ColorWheel::Paint( const Rect& cUpdateRect )
 {
+	// The wheel; the knob is drawn in Paint( const Rect&, graphics::Graphics& )
 	if( m->m_pcWheelBuffer != NULL )
-	{
 		DrawBitmap( m->m_pcWheelBuffer, cUpdateRect, cUpdateRect );
-		_RenderKnob();
+}
+
+void ColorWheel::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
+{
+	if( m->m_pcWheelBuffer == NULL )
+		return;
+
+	// Disabled: the wheel washed out
+	if( !IsEnabled() )
+	{
+		graphics::Colour cWash( graphics::Colour::COL_NORMAL );
+		cWash.m_nAlpha = 0.55;
+		graphics::FillStyleSolid cFill( cWash );
+		cGraphics.SetFillStyle( cFill );
+		graphics::Shape cShape;
+		cShape.Arc( m->m_cWheelCenter, std::max( m->m_cWheelRadius.x, m->m_cWheelRadius.y ), 0.0, 2.0 * M_PI );
+		cGraphics.FillShape( cShape );
 	}
+	_RenderKnob( cGraphics );
+}
+
+void ColorWheel::Activated( bool bIsActive )
+{
+	// The knob shows the focus
+	Invalidate();
+	Flush();
+	Control::Activated( bIsActive );
 }
 
 void ColorWheel::FrameSized( const Point & cDelta )
@@ -247,6 +278,8 @@ void ColorWheel::MouseMove( const Point & cPosition, int nCode, uint32 nButtons,
 
 void ColorWheel::EnableStatusChanged( bool bEnabled )
 {
+	Invalidate();
+	Flush();
 }
 
 Point ColorWheel::GetPreferredSize( bool bLargest ) const
@@ -263,7 +296,13 @@ void ColorWheel::_MakeWheelBuffer( )
 	Sync();
 
 	Rect cBounds( GetNormalizedBounds() );
-	
+
+	// A layout passes through odd sizes while a window is made (a parent
+	// briefly a huge size, or less than nothing, before its layout runs):
+	// keep the old wheel until the size is one a screen could show
+	if( cBounds.Width() > MAX_BUFFER_SIZE || cBounds.Height() > MAX_BUFFER_SIZE )
+		return;
+
 	if( cBounds.IsValid() )
 	{
 		if( m->m_pcWheelBuffer ) {
@@ -589,30 +628,27 @@ void ColorWheel::_RenderWheel()
 	}
 }
 
-void ColorWheel::_RenderKnob()
+void ColorWheel::_RenderKnob( graphics::Graphics& cGraphics )
 {
-	const int xsize = 5, ysize = 5;
-	
-	int x, y;
-	
-	x = int( m->m_cKnobPos.x );
-	y = int( m->m_cKnobPos.y );
+	// A ring round the chosen colour: white, with a dark edge so it shows on
+	// light colours too; the focus colour when the wheel has the focus
+	const float vRadius = 6.0f;
+	const Point cPos( floor( m->m_cKnobPos.x ) + 0.5f, floor( m->m_cKnobPos.y ) + 0.5f );
 
-	SetFgColor( 0xFFFFFFFF );
-	MovePenTo( Point( x - xsize, y ) );
-	DrawLine( Point( x, y - ysize ) );
-	DrawLine( Point( x + xsize, y ) );
-	DrawLine( Point( x, y + ysize) );
-	DrawLine( Point( x - xsize, y ) );
+	graphics::Shape cOuter;
+	cOuter.Arc( cPos, vRadius + 1.0f, 0.0, 2.0 * M_PI );
+	graphics::PenStyle cDark( graphics::Colour( 0.0, 0.0, 0.0, 0.6 ), 1.0 );
+	cGraphics.SetPen( cDark );
+	cGraphics.DrawShape( cOuter );
 
-	SetFgColor( 0xFF000000 );
-	x++;
-	MovePenTo( Point( x - xsize, y ) );
-	DrawLine( Point( x, y - ysize ) );
-	DrawLine( Point( x + xsize, y ) );
-	DrawLine( Point( x, y + ysize) );
-	DrawLine( Point( x - xsize, y ) );
-
+	graphics::Shape cRing;
+	cRing.Arc( cPos, vRadius - 0.5f, 0.0, 2.0 * M_PI );
+	graphics::Colour cRingColour( 1.0, 1.0, 1.0 );
+	if( HasFocus() && IsEnabled() )
+		cRingColour = graphics::Colour( graphics::Colour::COL_FOCUS );
+	graphics::PenStyle cPen( cRingColour, 2.0 );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawShape( cRing );
 }
 
 /***************************************************************************************************/

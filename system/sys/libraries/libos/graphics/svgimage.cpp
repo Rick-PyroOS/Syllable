@@ -33,6 +33,7 @@
 #include <graphics/penstyle.h>
 #include <graphics/shape.h>
 #include <util/locker.h>
+#include <gui/image.h>
 #include <cairo/cairo.h>
 
 // nanosvg: its parser only (no rasteriser), compiled into this file alone.
@@ -572,3 +573,46 @@ void SVGImage::Draw( cairo_t* psCairo, const os::Rect& cDst, const Colour* pcTin
 	cairo_restore( psCairo );
 }
 
+bool SVGImage::Rasterise( uint8* pDst, int nWidth, int nHeight, int nBytesPerRow, const Colour* pcTint ) const
+{
+	if( pDst == NULL || nWidth <= 0 || nHeight <= 0 || nBytesPerRow < nWidth * 4 )
+		return( false );
+	cairo_surface_t* psSurface = cairo_image_surface_create( CAIRO_FORMAT_ARGB32, nWidth, nHeight );
+	if( cairo_surface_status( psSurface ) != CAIRO_STATUS_SUCCESS )
+	{
+		cairo_surface_destroy( psSurface );
+		return( false );
+	}
+	cairo_t* psCairo = cairo_create( psSurface );
+	Draw( psCairo, os::Rect( 0, 0, nWidth - 1, nHeight - 1 ), pcTint );
+	cairo_destroy( psCairo );
+	cairo_surface_flush( psSurface );
+
+	// cairo's rows are premultiplied; in memory both are B, G, R, A on x86
+	const uint8* pSrc = cairo_image_surface_get_data( psSurface );
+	const int nStride = cairo_image_surface_get_stride( psSurface );
+	for( int y = 0; y < nHeight; ++y )
+	{
+		const uint8* pRow = pSrc + y * nStride;
+		uint8* pOut = pDst + y * nBytesPerRow;
+		for( int x = 0; x < nWidth * 4; x += 4 )
+		{
+			const uint32 nAlpha = pRow[x + 3];
+			for( int c = 0; c < 3; ++c )
+				pOut[x + c] = ( nAlpha == 0 || nAlpha == 255 ) ? pRow[x + c] : uint8( std::min( 255u, ( pRow[x + c] * 255u + nAlpha / 2 ) / nAlpha ) );
+			pOut[x + 3] = uint8( nAlpha );
+		}
+	}
+	cairo_surface_destroy( psSurface );
+	return( true );
+}
+
+os::BitmapImage* SVGImage::ToBitmapImage( const os::IPoint& cSize, const Colour* pcTint ) const
+{
+	if( cSize.x <= 0 || cSize.y <= 0 )
+		return( NULL );
+	std::vector<uint8> cPixels( cSize.x * cSize.y * 4 );
+	if( !Rasterise( &cPixels[0], cSize.x, cSize.y, cSize.x * 4, pcTint ) )
+		return( NULL );
+	return( new os::BitmapImage( &cPixels[0], cSize, os::CS_RGB32 ) );
+}

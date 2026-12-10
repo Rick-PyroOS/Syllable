@@ -85,6 +85,7 @@ SrvWindow::SrvWindow( const char *pzTitle, void *pTopView, uint32 nFlags, uint32
 	Rect cBorderFrame = cRect;
 
 	m_pcWndBorder = new WndBorder( this, NULL, "wnd_border", ( nFlags & WND_BACKMOST ) );
+	m_pcWndBorder->SetFrontmost( ( nFlags & WND_FRONTMOST ) != 0 );
 	m_pcDecorator = AppServer::GetInstance()->CreateWindowDecorator( m_pcWndBorder, nFlags );
 	m_pcWndBorder->SetDecorator( m_pcDecorator );
 
@@ -631,7 +632,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 				g_cLayerGate.Close();
 				if( pcLowestLayer->m_pcBitmap == g_pcScreenBitmap )
 					SrvSprite::Hide();
-				pcLowestLayer->UpdateRegions( false );
+				pcLowestLayer->GetRegionOwner()->UpdateRegions( false );
 				SrvWindow::HandleMouseTransaction();
 				if( pcLowestLayer->m_pcBitmap == g_pcScreenBitmap )
 					SrvSprite::Unhide();
@@ -672,6 +673,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 						pcLowestLayer = pcParent;
 					}
 					pcParent->SetDirtyRegFlags();
+					pcView->SetParentRegsDirty();
 				}
 				bViewsMoved = true;
 				break;
@@ -1091,7 +1093,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 			g_cLayerGate.Close();
 			if( pcLowestLayer->m_pcBitmap == g_pcScreenBitmap )
 				SrvSprite::Hide();
-			pcLowestLayer->UpdateRegions( false );
+			pcLowestLayer->GetRegionOwner()->UpdateRegions( false );
 			SrvWindow::HandleMouseTransaction();
 			if( pcLowestLayer->m_pcBitmap == g_pcScreenBitmap )
 				SrvSprite::Unhide();
@@ -1389,6 +1391,14 @@ void SrvWindow::HandleMouseDown( const Point & cMousePos, int nButton, Message *
 	
 	pcActiveWindow = get_active_window( false );
 
+	/* A click on a WND_NO_FOCUS window leaves the focused window as it is,
+	   so it doesn't see the click either; an open menu (a system window)
+	   still does, and closes */
+	if( pcActiveWindow != NULL && pcMouseWnd != NULL && ( pcMouseWnd->GetFlags() & WND_NO_FOCUS ) &&
+	    ( pcActiveWindow->GetFlags() & WND_SYSTEM ) == 0 )
+	{
+		pcActiveWindow = NULL;
+	}
 	if( pcActiveWindow != NULL && pcMouseWnd != pcActiveWindow )
 	{
 		pcActiveWindow->MouseDown( pcEvent );
@@ -1585,7 +1595,8 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 				cReply.AddInt32( "error", 0 );
 
 				pcReq->SendReply( &cReply );
-				pcParent->UpdateRegions();
+				pcView->SetParentRegsDirty();
+				pcParent->GetRegionOwner()->UpdateRegions();
 				SrvWindow::HandleMouseTransaction();
 			}
 			else
@@ -1620,13 +1631,14 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 					}
 					Layer *pcParent = pcView->GetParent();
 
+					pcView->SetParentRegsDirty();
 					pcView->RemoveThis();
 
 					delete pcView;
 
 					if( pcParent != NULL )
 					{
-						pcParent->UpdateRegions( true );
+						pcParent->GetRegionOwner()->UpdateRegions( true );
 					}
 					SrvWindow::HandleMouseTransaction();
 				}

@@ -27,6 +27,7 @@
 #include <util/string.h>
 #include <graphics/graphics_base.h>
 #include <graphics/textlayout.h>
+#include <gui/animate.h>
 
 namespace os
 {
@@ -72,11 +73,13 @@ public:
 		STATE_INACTIVE_WINDOW	= 0x0100,	///< Its window doesn't have the focus
 		STATE_WARNING		= 0x0200,	///< A text field whose content may be wrong (validation): an amber ring
 		STATE_ERROR			= 0x0400,	///< A text field whose content is wrong (validation): a red ring; wins over STATE_WARNING
-		STATE_NO_FRAME		= 0x0800,	///< A text field drawn without its frame and background (a borderless search box)
+		STATE_NO_FRAME		= 0x0800,	///< A text field or button drawn without its frame and background (a borderless search box, Button::FRAME_NONE)
 		STATE_FLAT			= 0x1000,	///< A button with no frame until the mouse is over it (toolbar and icon buttons)
 		STATE_ACCENT		= 0x2000,	///< A button filled with the accent colour (the main action of a dialog)
 		STATE_DESTRUCTIVE	= 0x4000,	///< A button whose action destroys something: drawn in the error colour
-		STATE_ON_ACCENT		= 0x8000	///< DrawLabel(): text drawn on an accent fill, in the selection's text colour
+		STATE_ON_ACCENT		= 0x8000,	///< DrawLabel(): text drawn on an accent fill, in the selection's text colour
+		STATE_FRAME_RECESSED	= 0x10000,	///< A button sunk into its parent (Button::FRAME_RECESSED)
+		STATE_FRAME_FLAT	= 0x20000	///< A button with a plain fill and border, no gradient or highlight (Button::FRAME_FLAT)
 	};
 
 	/** The way an arrow points. */
@@ -112,6 +115,13 @@ public:
 		ALERT_ICON_ERROR,		///< Something went wrong
 		ALERT_ICON_QUESTION,	///< A choice to make
 		ALERT_ICON_TIP			///< A hint (the Pyro flame)
+	};
+
+	/** The mark in a menu item's gutter (DrawMenuMark()). */
+	enum MenuMark
+	{
+		MENU_MARK_CHECK,		///< A check item (os::CheckMenu)
+		MENU_MARK_RADIO			///< One of a group (os::RadioMenuItem)
 	};
 
 
@@ -154,7 +164,7 @@ public:
 	virtual os::Rect GetButtonPadding( os::View* pcView ) = 0;
 
 	// ---------------------------------------------------------------
-	// CheckBox, RadioButton, CheckMenu, RadioMenu, CheckNode
+	// CheckBox, RadioButton, CheckMenu, RadioMenu, ItemList check boxes
 	// ---------------------------------------------------------------
 
 	/** The box itself, with its check mark when STATE_CHECKED (a dash when STATE_PARTIAL). */
@@ -247,7 +257,7 @@ public:
 	virtual void DrawMenuSeparator( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState ) = 0;
 
 	// ---------------------------------------------------------------
-	// ListView, TreeView, TableView
+	// Lists (ItemList), TableView
 	// ---------------------------------------------------------------
 
 	/** The column header strip. */
@@ -280,6 +290,20 @@ public:
 	/** One panel of a status bar. */
 	virtual void DrawStatusBarPanel( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState ) = 0;
 	virtual void DrawToolTip( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState ) = 0;
+	/** A tooltip's outline: a rounded card and, for os::TIP_STYLE_ARROW, an
+	 *  arrow out of one edge.  cFrame is the whole tip, arrow included.
+	 *  eSide is where the tip sits from what it points at (os::TIP_ABOVE:
+	 *  the arrow is on its bottom edge, pointing down); vArrowPos is the
+	 *  arrow's point along that edge, from cFrame's left (or top). */
+	virtual void ToolTipPath( Shape& cShape, os::View* pcView, const os::Rect& cFrame, os::tooltip_style eStyle, os::tooltip_placement eSide, float vArrowPos ) = 0;
+	/** The tip's card (and arrow), on ToolTipPath()'s outline. */
+	virtual void DrawToolTip( Graphics& cGraphics, os::View* pcView, const os::Rect& cFrame, uint32 nState, os::tooltip_style eStyle, os::tooltip_placement eSide, float vArrowPos ) = 0;
+	/** The room between a tip's frame and its content, on each side (left,
+	 *  top, right, bottom), the arrow's depth included on its side. */
+	virtual os::Rect GetToolTipInsets( os::View* pcView, os::tooltip_style eStyle, os::tooltip_placement eSide ) = 0;
+	/** How near the ends of its edge the arrow's point may come (it stays
+	 *  clear of the rounded corners). */
+	virtual float GetToolTipArrowMargin( os::View* pcView ) = 0;
 
 	// ---------------------------------------------------------------
 	// Notifications
@@ -367,6 +391,140 @@ public:
 
 	/** How thick a splitter's bar is.  The default is 6. */
 	virtual float GetSplitterThickness( os::View* pcView );
+
+	/** The space between the children of a layout node that uses the look's
+	 *  spacing (os::LayoutNode::SetSpacing( os::LayoutNode::LOOK_SPACING )).
+	 *  The default is 6. */
+	virtual float GetLayoutSpacing( os::View* pcView );
+	/** The borders round a layout node that uses the look's borders
+	 *  (os::LayoutNode::SetLookBorders()).  The default is 8 on each side. */
+	virtual os::Rect GetLayoutBorders( os::View* pcView );
+
+	/** The highlight behind one item of an icon view: the icon and its label.
+	 *  STATE_SELECTED, STATE_HOVER, STATE_FOCUSED (the selection's colours,
+	 *  and the focus ring on the keyboard's item when STATE_ACTIVE is set
+	 *  too), STATE_INACTIVE_WINDOW and STATE_DISABLED.  Nothing is drawn for
+	 *  a plain item.  The default is DrawListRow(). */
+	virtual void DrawIconItem( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	/** The rectangle dragged out to select several items (icon views,
+	 *  lists).  The default is DrawFocusRing(). */
+	virtual void DrawSelectionMarquee( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	/** A sample of a colour (colour pickers, colour buttons), see-through
+	 *  colours over a checkerboard.  STATE_FOCUSED, STATE_HOVER and
+	 *  STATE_DISABLED.  The default fills cRect. */
+	virtual void DrawColourSwatch( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const Colour& cColour, uint32 nState );
+	/** A day's schedule behind its events (day views): a line at every
+	 *  hour, fainter ones every nSlotMinutes.  vMidnightY is where the day
+	 *  starts, and may be above cRect (scrolled).  The default draws the
+	 *  hours' lines. */
+	virtual void DrawScheduleGrid( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vMidnightY, float vHourHeight, int nSlotMinutes, uint32 nState );
+	/** One event in a schedule, in cColour, with its title and (when it
+	 *  has room) its time.  STATE_SELECTED, STATE_HOVER, STATE_FOCUSED and
+	 *  STATE_DISABLED.  The default fills cRect and writes the title. */
+	virtual void DrawEventBlock( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, const Colour& cColour, const os::String& cTitle, const os::String& cTime, uint32 nState );
+	/** The line marking the time now across a schedule; cRect is the line
+	 *  (top == bottom).  The default draws a red line. */
+	virtual void DrawNowLine( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	/** The mark of a check or radio menu item, in its gutter: STATE_CHECKED
+	 *  when it is on, STATE_SELECTED when the item is highlighted (on the
+	 *  accent), STATE_DISABLED.  The default draws a check box or a radio
+	 *  button. */
+	virtual void DrawMenuMark( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, MenuMark eMark, uint32 nState );
+	/** The arrow of an item that opens a sub-menu, STATE_SELECTED when the
+	 *  item is highlighted, STATE_DISABLED.  The default is DrawArrow(). */
+	virtual void DrawMenuArrow( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+	/** The corners of a popup menu's window: 0 for square.  The window is
+	 *  cut to that shape, and DrawMenuBackground() draws its edge to it. */
+	virtual float GetMenuCornerRadius( os::View* pcView );
+
+	// ---------------------------------------------------------------
+	// Toasts and the on-screen display (added after the menus, for the
+	// same reason)
+	// ---------------------------------------------------------------
+
+	/** What a toast notification is about: its stripe and its icon */
+	enum ToastKind
+	{
+		TOAST_INFO,			///< Something to know
+		TOAST_SUCCESS,		///< Something finished well
+		TOAST_WARNING,		///< Something may go wrong
+		TOAST_ERROR			///< Something went wrong
+	};
+
+	/** The outline of a toast's card, a rounded rectangle in cFrame like a
+	 *  tooltip's: the toast's window is cut to it.  The default is a
+	 *  rectangle with corners of 8. */
+	virtual void ToastPath( Shape& cShape, os::View* pcView, const os::Rect& cFrame );
+	/** A toast's card, filling cFrame (to ToastPath()): STATE_HOVER while
+	 *  the pointer is on it.  The default is DrawToolTip(). */
+	virtual void DrawToast( Graphics& cGraphics, os::View* pcView, const os::Rect& cFrame, ToastKind eKind, uint32 nState );
+	/** The room between a toast's card and its content: left, top, right,
+	 *  bottom.  The default is ( 12, 10, 12, 10 ). */
+	virtual os::Rect GetToastInsets( os::View* pcView );
+	/** A toast's icon when it has none of its own, by kind, fitted to
+	 *  cRect.  The default is DrawAlertIcon() (info for TOAST_SUCCESS). */
+	virtual void DrawToastIcon( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, ToastKind eKind, uint32 nState );
+
+	/** The outline of the on-screen display's card (volume, brightness...):
+	 *  its window is cut to it.  The default is a rectangle with corners
+	 *  of 16. */
+	virtual void OSDPath( Shape& cShape, os::View* pcView, const os::Rect& cFrame );
+	/** The on-screen display's card, filling cFrame (to OSDPath()).  The
+	 *  default is DrawToolTip(). */
+	virtual void DrawOSD( Graphics& cGraphics, os::View* pcView, const os::Rect& cFrame, uint32 nState );
+	/** The room between the on-screen display's card and its content.
+	 *  The default is ( 20, 18, 20, 18 ). */
+	virtual os::Rect GetOSDInsets( os::View* pcView );
+	/** The on-screen display's level, vLevel from 0 to 1, in cRect: a bar,
+	 *  or nSegments blocks when nSegments > 0.  The default is
+	 *  DrawProgressBar(). */
+	virtual void DrawOSDLevel( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vLevel, int nSegments, uint32 nState );
+
+	// ---------------------------------------------------------------
+	// Switches (added after the OSD, for the same reason)
+	// ---------------------------------------------------------------
+
+	/** The size of a switch's track, regular or small (bSmall).  The
+	 *  default is ( 36, 20 ), small ( 28, 16 ). */
+	virtual os::Point GetSwitchSize( os::View* pcView, bool bSmall );
+	/** An on/off switch fitted to cRect (from GetSwitchSize()): a rounded
+	 *  track and a round thumb at vPosition, 0 at the off end to 1 at the
+	 *  on end (between while it slides or is dragged).  STATE_CHECKED when
+	 *  it is on, STATE_HOVER, STATE_ACTIVE (pressed), STATE_FOCUSED,
+	 *  STATE_DISABLED.  The default is DrawCheckBox(). */
+	virtual void DrawSwitch( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vPosition, uint32 nState );
+
+	// ---------------------------------------------------------------
+	// Motion (os::animate's presets)
+	// ---------------------------------------------------------------
+
+	/** How long a kind of motion takes, in milliseconds.  0 makes it
+	 *  jump to its end: a look without motion.  The defaults are 180 for
+	 *  a fade, 220 for a slide, 200 for a move, a resize or an expand, 600
+	 *  for a pulse, 420 for a shake, 520 for a bounce, 260 for a pop, 700
+	 *  for a highlight, 600 for a count and 140 for a switch; for the
+	 *  controls' state fades (os::StateFader) 110 for hover in, 150 for
+	 *  hover out, 120 for a release and for the focus ring, 150 for a
+	 *  check and for coming alive. */
+	virtual int GetAnimationDuration( os::animation_kind eKind );
+	/** The curve a kind of motion follows.  The defaults: out_cubic, but
+	 *  in_out_sine for a pulse and a highlight, linear for a shake,
+	 *  out_quad for a bounce and out_back for a pop; out_quad for the
+	 *  state fades, in_out_quad for a check. */
+	virtual os::ease::type GetAnimationEase( os::animation_kind eKind );
+
+	// ---------------------------------------------------------------
+	// Charts and gauges (os::ChartView, GaugeView, RingGauge, TimelineView)
+	// ---------------------------------------------------------------
+
+	/** The colour of a chart's nth series (or a timeline's nth track),
+	 *  so charts fit the theme.  The default: the selection colour first,
+	 *  then orange, amber, blue, green, purple, teal and grey, round
+	 *  again after eight. */
+	virtual Colour GetChartColour( os::View* pcView, int nIndex );
+	/** The colour a gauge or a ring turns past a threshold: level 0 is
+	 *  fine (the default: green), 1 a warning (amber), 2 bad (red). */
+	virtual Colour GetLevelColour( os::View* pcView, int nLevel );
 
 protected:
 	ControlLook();

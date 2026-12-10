@@ -3,21 +3,28 @@
 
 #include "../baseview.h"
 
-#include <gui/listview.h>
-#include <gui/treeview.h>
-#include <gui/separator.h>
-#include <gui/checkrow.h>
-#include <gui/checknode.h>
+#include <gui/itemlist.h>
+#include <gui/itemmodel.h>
+#include <gui/directoryview.h>
+#include <gui/stringview.h>
 
 #include "../../defines.h"
 
-
+/* What ListView and TreeView did, on os::ItemList: a sortable table with
+   check-box rows and resizable columns, a tree with check boxes, and
+   DirectoryView (now a FolderView) on /system.  Multi-select with Shift,
+   Ctrl or a rectangle; the page's Disabled state disables all three */
 class ListsAndTreesLayoutView : public BaseView{
 public:
 	ListsAndTreesLayoutView(const os::Rect&);
+	~ListsAndTreesLayoutView();
 private:
-	os::TreeView* treeView1;
-	os::ListView* listView1;
+	os::VectorItemModel* m_pcTable;
+	os::TreeItemModel* m_pcTree;
+	os::ItemList* m_pcTableList;
+	os::ItemList* m_pcTreeList;
+	os::DirectoryView* m_pcDirectory;
+	os::StringView* m_pcEvents;
 private:
 	void layout();
 	void alignmentChanged(os::alignment);

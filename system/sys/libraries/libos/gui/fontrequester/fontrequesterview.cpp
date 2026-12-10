@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include "fontrequesterview.h"
+#include "../sizeditemlist.h"
 
 FontRequesterView::FontRequesterView(FontHandle* pcHandle, bool bEnableAdvanced) : LayoutView(Rect(0,0,1,1),"font_layout",NULL,CF_FOLLOW_ALL)
 {
@@ -11,9 +12,9 @@ FontRequesterView::FontRequesterView(FontHandle* pcHandle, bool bEnableAdvanced)
 	LayoutSystem();
 	SetupFonts();
 
-	pcFontListView->SetSelChangeMsg(new Message(M_FONT_TYPE_CHANGED));
-	pcFontFaceListView->SetSelChangeMsg(new Message(M_FONT_FACE_CHANGED));
-	pcFontSizeListView->SetSelChangeMsg(new Message(M_FONT_SIZE_CHANGED));					
+	pcFamilyList->SetSelectionMessage(new Message(M_FONT_TYPE_CHANGED));
+	pcFaceList->SetSelectionMessage(new Message(M_FONT_FACE_CHANGED));
+	pcSizeList->SetSelectionMessage(new Message(M_FONT_SIZE_CHANGED));
 
 
 	InitialFont();
@@ -31,33 +32,29 @@ void FontRequesterView::InitialFont()
 	if ( sProps.m_nFlags  & FPF_SMOOTHED)
 		pcAntiCheck->SetValue(true);
 	
-	for (int i=0; i<pcFontListView->GetRowCount(); i++)
+	for (int i=0; i<cFamilies.GetCount(); i++)
 	{
-		ListViewStringRow* pcRow = (ListViewStringRow*)pcFontListView->GetRow(i);
-		if (cFamily == pcRow->GetString(0))
+		if (cFamily == cFamilies.At(i).cTitle)
 		{
-			pcFontListView->Select(i,true);
+			pcFamilyList->Select(i);
+			pcFamilyList->ScrollToItem(i);
 			LoadFontTypes();
-			for (int j=0; j<pcFontFaceListView->GetRowCount(); j++)
+			for (int j=0; j<cFaces.GetCount(); j++)
 			{
-				ListViewStringRow* pcRowTwo = (ListViewStringRow*)pcFontFaceListView->GetRow(j);
-				if (cStyle == pcRowTwo->GetString(0))
-				{
-					pcFontFaceListView->Select(j);
-				}
+				if (cStyle == cFaces.At(j).cTitle)
+					pcFaceList->Select(j);
 			}
 		}
 	}
 	
-	for (int i=0; i<pcFontSizeListView->GetRowCount(); i++)
+	String cSize;
+	cSize.Format("%.1f",ceil(vSize));
+	for (int i=0; i<cSizes.GetCount(); i++)
 	{
-		
-		ListViewStringRow* pcRow = (ListViewStringRow*)pcFontSizeListView->GetRow(i);
-		String cSize;
-		cSize.Format("%.1f",ceil(vSize));
-		if (cSize == pcRow->GetString(0))
+		if (cSize == cSizes.At(i).cTitle)
 		{
-			pcFontSizeListView->Select(i);
+			pcSizeList->Select(i);
+			pcSizeList->ScrollToItem(i);
 		}
 	}
 	
@@ -80,14 +77,18 @@ void FontRequesterView::LayoutSystem()
 	VLayoutNode* pcRoot = new VLayoutNode("fontrequester_layout");
 	pcRoot->SetBorders(Rect(5,5,5,5));
 	
-	pcFontListView = new ListView(Rect(),"font_types_list",ListView::F_RENDER_BORDER | ListView::F_NO_HEADER | ListView::F_NO_AUTO_SORT);
-	pcFontListView->InsertColumn("Font",(int)GetBounds().Height());
-
-	pcFontFaceListView = new ListView(Rect(),"font_face_list",ListView::F_RENDER_BORDER | ListView::F_NO_HEADER | ListView::F_NO_AUTO_SORT);
-	pcFontFaceListView->InsertColumn("Face",(int)GetBounds().Height());
-
-	pcFontSizeListView = new ListView(Rect(),"font_size_list",ListView::F_RENDER_BORDER | ListView::F_NO_HEADER | ListView::F_NO_AUTO_SORT);
-	pcFontSizeListView->InsertColumn("Size",(int)GetBounds().Height());
+	pcFamilyList = new SizedItemList(Rect(),"font_types_list",&cFamilies,Point(170,200));
+	pcFaceList = new SizedItemList(Rect(),"font_face_list",&cFaces,Point(120,200));
+	pcSizeList = new SizedItemList(Rect(),"font_size_list",&cSizes,Point(64,200));
+	// One column and no header: rows one line high, as the old lists had
+	ItemList* apcLists[] = { pcFamilyList, pcFaceList, pcSizeList };
+	const char* apzTitles[] = { "Font", "Face", "Size" };
+	for (int i=0; i<3; i++)
+	{
+		apcLists[i]->AddColumn(apzTitles[i],100,graphics::TEXTLAYOUT_ALIGN_LEFT,false);
+		apcLists[i]->SetHeaderVisible(false);
+		apcLists[i]->SetIconSize(16);
+	}
 
 	HLayoutNode* pcRotationNode = new HLayoutNode("rotation_node");
 	pcRotationNode->AddChild(pcRotationString = new StringView(Rect(),"rotation_string","Rotate:"));
@@ -127,11 +128,11 @@ void FontRequesterView::LayoutSystem()
 	
 	HLayoutNode* pcFontNode = new HLayoutNode("");
 	pcFontNode->AddChild(new HLayoutSpacer("",5,5));
-	pcFontNode->AddChild(pcFontListView);
+	pcFontNode->AddChild(pcFamilyList,2.0f);
 	pcFontNode->AddChild(new HLayoutSpacer("",2,2));
-	pcFontNode->AddChild(pcFontFaceListView);
+	pcFontNode->AddChild(pcFaceList,1.5f);
 	pcFontNode->AddChild(new HLayoutSpacer("",2,2));
-	pcFontNode->AddChild(pcFontSizeListView);
+	pcFontNode->AddChild(pcSizeList,0.6f);
 	pcFontNode->AddChild(new HLayoutSpacer("",5,5));
 	pcFontNode->AddChild(pcOtherFontNode);
 	
@@ -161,9 +162,9 @@ void FontRequesterView::LayoutSystem()
 
 void FontRequesterView::AllAttached()
 {
-	pcFontListView->SetTarget(this);
-	pcFontFaceListView->SetTarget(this);
-	pcFontSizeListView->SetTarget(this);
+	pcFamilyList->SetTarget(this);
+	pcFaceList->SetTarget(this);
+	pcSizeList->SetTarget(this);
 	
 	pcRotationSpinner->SetTarget(this);
 	pcShearSpinner->SetTarget(this);
@@ -192,6 +193,8 @@ void FontRequesterView::HandleMessage(Message* pcMessage)
 			break;
 			
 		case M_FONT_TYPE_CHANGED:
+			if (pcFamilyList->GetSelected() < 0)
+				break;
 			LoadFontTypes();
 			FontHasChanged();
 			break;
@@ -214,10 +217,8 @@ void FontRequesterView::SetupFonts()
 
 	for (sz=5.0; sz < 30.0; sz += del)
 	{
-		ListViewStringRow* pcRow = new ListViewStringRow();
 		sprintf(zSizeLabel,"%.1f",sz);
-		pcRow->AppendString(zSizeLabel);
-		pcFontSizeListView->InsertRow(pcRow);
+		cSizes.AddRow(zSizeLabel);
 		
 		if (sz == 10.0)
 			del = 2.0;
@@ -235,47 +236,39 @@ void FontRequesterView::SetupFonts()
 		if (Font::GetFamilyInfo(i,zFFamily) == 0)
 		{
 			Font::GetStyleCount(zFFamily);
-			ListViewStringRow* pcRow = new ListViewStringRow();
-			pcRow->AppendString(zFFamily);
-			pcFontListView->InsertRow(pcRow);			
+			cFamilies.AddRow(zFFamily);
 		}
 	}	
 }
 
 void FontRequesterView::LoadFontTypes()
 {
-	ListViewStringRow* pcFamilyRow = (ListViewStringRow*)pcFontListView->GetRow(pcFontListView->GetLastSelected());
-	String cFamily = pcFamilyRow->GetString(0);
+	String cFamily = SelectedText(pcFamilyList,&cFamilies);
 	char zFStyle[FONT_STYLE_LENGTH];
 	int i; 
 	int nStyleCount=0;
 	uint32 nFlags;
 	nStyleCount = Font::GetStyleCount(cFamily.c_str());
 	
-	pcFontFaceListView->Clear();	
+	cFaces.Clear();
 	
 	for (i=0; i<nStyleCount; i++)
 	{
 		if (Font::GetStyleInfo(cFamily.c_str(),i,zFStyle,&nFlags) == 0)
 		{
-			ListViewStringRow* pcRow = new ListViewStringRow();
-			pcRow->AppendString(zFStyle);
-			pcFontFaceListView->InsertRow(pcRow);
+			cFaces.AddRow(zFStyle);
 		}
 	}
 }
 
 void FontRequesterView::FontHasChanged()
 {
-	pcFontFaceListView->SetSelChangeMsg(NULL);
-	pcFontFaceListView->Select(0);
+	pcFaceList->SetSelectionMessage(NULL);
+	pcFaceList->Select(0);
 	
-	
-	ListViewStringRow* pcRowTwo = (ListViewStringRow*) pcFontListView->GetRow(pcFontListView->GetLastSelected());
-	strcpy(pcFontHandle->zFamilyName,pcRowTwo->GetString(0).c_str());
-	
-	ListViewStringRow* pcRowThree = (ListViewStringRow*) pcFontFaceListView->GetRow(0);
-	strcpy(pcFontHandle->zStyleName,pcRowThree->GetString(0).c_str());
+	strcpy(pcFontHandle->zFamilyName,SelectedText(pcFamilyList,&cFamilies).c_str());
+	if (cFaces.GetCount() > 0)
+		strcpy(pcFontHandle->zStyleName,cFaces.At(0).cTitle.c_str());
 	
 	Font* pcFont = new Font(GetFontProperties(pcFontHandle));
 //	pcFont->AddRef();
@@ -291,13 +284,14 @@ void FontRequesterView::FontHasChanged()
 
 	pcFont->Release();
 	
-	pcFontFaceListView->SetSelChangeMsg(new Message(M_FONT_FACE_CHANGED));
+	pcFaceList->SetSelectionMessage(new Message(M_FONT_FACE_CHANGED));
 }
 
 void FontRequesterView::SizeHasChanged()
 {
-	ListViewStringRow* pcRow = (ListViewStringRow*)pcFontSizeListView->GetRow(pcFontSizeListView->GetLastSelected());
-	pcFontHandle->vSize = atof(pcRow->GetString(0).c_str());
+	if (pcSizeList->GetSelected() < 0)
+		return;
+	pcFontHandle->vSize = atof(SelectedText(pcSizeList,&cSizes).c_str());
 	Font* pcFont = new Font(GetFontProperties(pcFontHandle));	
 //	pcFont->AddRef();
 
@@ -314,8 +308,9 @@ void FontRequesterView::SizeHasChanged()
 
 void FontRequesterView::FaceHasChanged()
 {
-	ListViewStringRow* pcRow = (ListViewStringRow*)pcFontFaceListView->GetRow(pcFontFaceListView->GetLastSelected());
-	strcpy(pcFontHandle->zStyleName,pcRow->GetString(0).c_str());
+	if (pcFaceList->GetSelected() < 0)
+		return;
+	strcpy(pcFontHandle->zStyleName,SelectedText(pcFaceList,&cFaces).c_str());
 	
 	Font* pcFont = new Font(GetFontProperties(pcFontHandle));
 //	pcFont->AddRef();
@@ -388,6 +383,14 @@ void FontRequesterView::RotateChanged()
 	pcTextStringViewTwo->SetFont(pcFont);	
 	
 	pcFont->Release();
+}
+
+String FontRequesterView::SelectedText(ItemList* pcList, VectorItemModel* pcModel)
+{
+	ItemIndex nSel = pcList->GetSelected();
+	if (nSel < 0 || nSel >= pcModel->GetCount())
+		return String();
+	return pcModel->At(nSel).cTitle;
 }
 
 FontHandle* FontRequesterView::GetFontHandle()

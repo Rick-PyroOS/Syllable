@@ -166,7 +166,8 @@ void Graphics :: DrawTextLayout( const Rect& cBound, TextLayout& cLayout )
 	const float vWidth = cBound.Width() + 1.0f;
 	const float vHeight = cBound.Height() + 1.0f;
 
-	cLayout.SetFont( m_Settings->cFont );
+	// In this Graphics' font, unless the layout was given its own
+	cLayout.SetDefaultFont( m_Settings->cFont );
 	cLayout.SetWidth( vWidth );
 	cLayout.SetHeight( vHeight );
 	Point size = cLayout.GetPixelSize();

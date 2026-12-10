@@ -20,7 +20,8 @@
 
 #include <stdlib.h>
 #include <gui/filerequester.h>
-#include <gui/icondirview.h>
+#include <gui/folderview.h>
+#include <storage/path.h>
 #include <gui/textview.h>
 #include <gui/button.h>
 #include <gui/requesters.h>
@@ -52,6 +53,21 @@ static uint8 g_aHomeImage[] = {
 #include "pixmaps/home.h"
 };
 
+namespace
+{
+/* The folder list: as small as the window lets it be (ItemList asks for
+   five rows 300 points wide, more than the requester's first size) */
+class RequesterFolderView : public FolderView
+{
+public:
+	RequesterFolderView( const String& cPath ) : FolderView( Rect(), "_icon_view", cPath, CF_FOLLOW_LEFT | CF_FOLLOW_TOP ) {}
+	virtual Point GetPreferredSize( bool bLargest ) const
+	{
+		return bLargest ? FolderView::GetPreferredSize( true ) : Point( 200, 80 );
+	}
+};
+}
+
 class FileRequester::Private
 {
 public:
@@ -71,21 +87,19 @@ public:
 		}
 	}
 
-	DirectoryIconData* GetFirstDirectory()
+	/** The first selected folder's name, or "" */
+	String GetFirstDirectory()
 	{
-		for( uint i = 0; i < m_pcDirView->GetIconCount(); i++ )
+		std::vector<ItemIndex> cSelected;
+		m_pcDirView->GetSelection( &cSelected );
+		FolderModel* pcModel = m_pcDirView->GetFolderModel();
+		for( uint i = 0; i < cSelected.size(); i++ )
 		{
-			if( m_pcDirView->GetIconSelected( i ) )
-			{
-				IconData* pcIconData = m_pcDirView->GetIconData( i );
-				DirectoryIconData *pcData = static_cast < DirectoryIconData * >( pcIconData );
-			
-				if( S_ISDIR( pcData->m_sStat.st_mode ) )	
-					return pcData;			
-			}
+			if( S_ISDIR( pcModel->GetStat( cSelected[i] ).st_mode ) )
+				return pcModel->GetName( cSelected[i] );
 		}
 
-		return NULL;
+		return String();
 	}
 	
 	void PathChanged( Window* win )
@@ -128,7 +142,7 @@ public:
 	uint32 m_nNodeType;
 	bool m_bHideWhenDone;
 	LayoutView* m_pcRoot;
-	IconDirectoryView *m_pcDirView;
+	FolderView *m_pcDirView;
 	TextView *m_pcPathView;
 	Button *m_pcOkButton;
 	Button *m_pcCancelButton;
@@ -299,7 +313,7 @@ FileRequester::FileRequester( file_req_mode_t nMode, Messenger * pcTarget, Strin
 	pcHButtons->AddChild( new HLayoutSpacer( "", 5.0f, 5.0f ) );
 	pcHButtons->AddChild( m->m_pcTypeDrop );
 
-	m->m_pcDirView = new IconDirectoryView( Rect(), cPath );
+	m->m_pcDirView = new RequesterFolderView( cPath );
 	
 	HLayoutNode* pcHBottom = new HLayoutNode( "hlayout_bottom", 0.0f );
 	
@@ -339,10 +353,13 @@ FileRequester::FileRequester( file_req_mode_t nMode, Messenger * pcTarget, Strin
 	m->m_pcTypeDrop->SetSelectionMessage( new Message( ID_DROP_CHANGE ) );
 	m->m_pcTypeDrop->SetTarget( this );
 
+	m->m_pcDirView->SetFileOperations( true );
 	m->m_pcDirView->SetAutoLaunch( false );
 	m->m_pcDirView->SetMultiSelect( bMultiSelect );
-	m->m_pcDirView->SetSelChangeMsg( new Message( ID_SEL_CHANGED ) );
-	m->m_pcDirView->SetInvokeMsg( new Message( ID_INVOKED ) );
+	m->m_pcDirView->SetTarget( this );
+	m->m_pcDirView->SetSelectionMessage( new Message( ID_SEL_CHANGED ) );
+	// Folders open in the view; a file sends ID_INVOKED
+	m->m_pcDirView->on_file_invoked( [this]( const String& ) { PostMessage( ID_INVOKED, this ); } );
 	m->m_pcDirView->SetDirChangeMsg( new Message( ID_PATH_CHANGED ) );
 	
 	String cTitlePath = m->m_pcCatalog->GetString( ID_MSG_FILEREQUESTER_BROWSE_LOCATION_LABEL, "Searching in: " ) + m->m_pcDirView->GetPath();
@@ -356,7 +373,7 @@ FileRequester::FileRequester( file_req_mode_t nMode, Messenger * pcTarget, Strin
 	SetDefaultButton( m->m_pcOkButton );
 	AddShortcut( ShortcutKey( 27 ), new Message( ID_CANCEL ) );	// ESC
 
-	m->m_pcDirView->SetView( IconView::VIEW_DETAILS );
+	m->m_pcDirView->SetViewMode( FolderView::VIEW_DETAILS );
 	m->m_pcDirView->MakeFocus();
 	
 	Unlock();
@@ -372,7 +389,7 @@ void FileRequester::Show( bool bMakeVisible )
 	if( bMakeVisible && m->m_bFirstReread )
 	{
 		m->m_bFirstReread = false;
-		m->m_pcDirView->ReRead();
+		m->m_pcDirView->Reload();
 		
 	}
 	Window::Show( bMakeVisible );
@@ -434,27 +451,22 @@ void FileRequester::HandleMessage( Message * pcMessage )
 
 	case ID_UP_BUT:
 		{
-			Path cNewPath = m->m_pcDirView->GetPath();
-			cNewPath.Append( ".." );
-			m->m_pcDirView->SetPath( cNewPath );
+			m->m_pcDirView->GoUp();
 			m->m_pcDirView->MakeFocus();
-			m->m_pcDirView->ReRead();
 			m->PathChanged( this );
 			break;
 		}
 
 	case ID_SEL_CHANGED:
 		{
-			for( uint i = 0; i < m->m_pcDirView->GetIconCount(); i++ )
+			std::vector<ItemIndex> cSelected;
+			m->m_pcDirView->GetSelection( &cSelected );
+			FolderModel* pcModel = m->m_pcDirView->GetFolderModel();
+			for( uint i = 0; i < cSelected.size(); i++ )
 			{
-				if( m->m_pcDirView->GetIconSelected( i ) )
+				if( ( m->m_nNodeType & NODE_DIR ) || S_ISDIR( pcModel->GetStat( cSelected[i] ).st_mode ) == false )
 				{
-					IconData* pcIconData = m->m_pcDirView->GetIconData( i );
-					DirectoryIconData *pcData = static_cast < DirectoryIconData * >( pcIconData );
-					if( ( m->m_nNodeType & NODE_DIR ) || S_ISDIR( pcData->m_sStat.st_mode ) == false )
-					{
-						m->m_pcPathView->Set( m->m_pcDirView->GetIconString( i, 0 ).c_str() );
-					}
+					m->m_pcPathView->Set( pcModel->GetName( cSelected[i] ).c_str() );
 				}
 			}
 			break;
@@ -482,12 +494,12 @@ void FileRequester::HandleMessage( Message * pcMessage )
 			if( m->m_nNodeType == NODE_FILE )
 			{
 				// Check if one of the selected icons is directory
-				DirectoryIconData *pcData = m->GetFirstDirectory();
-				if( pcData != NULL )
+				String cDirectory = m->GetFirstDirectory();
+				if( !cDirectory.empty() )
 				{
 					// If it is a directory, change path to this directory
 					Path cPath = m->m_pcDirView->GetPath();
-					cPath.Append( pcData->m_zPath );
+					cPath.Append( cDirectory );
 					SetPath( cPath.GetPath() + String( "/" ));	
 					m->PathChanged( this );
 					break;
@@ -508,20 +520,10 @@ void FileRequester::HandleMessage( Message * pcMessage )
 
 			if( m->m_nMode == LOAD_REQ )
 			{
-				for( uint i = 0; i < m->m_pcDirView->GetIconCount(); i++ )
-				{
-					Path cDirPath( m->m_pcDirView->GetPath() );
-
-					if( m->m_pcDirView->GetIconSelected( i ) )
-					{
-						IconData* pcIconData = m->m_pcDirView->GetIconData( i );
-						DirectoryIconData *pcData = static_cast < DirectoryIconData * >( pcIconData );
-						
-						Path cPath = cDirPath;
-						cPath.Append( pcData->m_zPath );
-						pcMsg->AddString( "file/path", cPath.GetPath() );
-					}
-				}
+				std::vector<String> cPaths;
+				m->m_pcDirView->GetSelectedPaths( &cPaths );
+				for( uint i = 0; i < cPaths.size(); i++ )
+					pcMsg->AddString( "file/path", cPaths[i] );
 				m->m_pcTarget->SendMessage( pcMsg );
 				Show( false );
 			}
@@ -633,7 +635,6 @@ void FileRequester::SetPath( const String & cNewPath )
 		return;
 	m->m_pcDirView->SetPath( cPath );
 	m->m_pcDirView->MakeFocus();
-	m->m_pcDirView->ReRead();
 }
 
 

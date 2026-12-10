@@ -232,6 +232,10 @@ private:
 	friend class TabHeader;
 	friend class TabViewTab;
 
+	void _ShowCurrent( bool bNotify );
+	void _BuildPending();
+	void _BuildWhenDrawn( TabViewTab* pcTab );
+
     class Private;
     
     Private *m;

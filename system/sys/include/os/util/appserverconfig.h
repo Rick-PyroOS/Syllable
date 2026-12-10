@@ -66,6 +66,11 @@ public:
     String	GetTheme() const;
     String	GetThemeMode() const;
 
+    /* How much the GUI animates (os::get_motion()): 0 everything, 1 only
+       short fades, 2 nothing.  Commit() tells every application. */
+    status_t	SetMotion( int nMotion );
+    int		GetMotion() const;
+
 private:
     Message m_cConfig;
     bool    m_bModified;

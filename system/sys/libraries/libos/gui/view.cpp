@@ -19,6 +19,7 @@
  */
 
 #include <algorithm>
+#include <cmath>
 #include <string.h>
 #include <stdio.h>
 #include <atheos/types.h>
@@ -26,7 +27,6 @@
 #include <gui/window.h>
 #include <gui/view.h>
 #include <gui/scrollbar.h>
-#include <gui/menu.h>
 #include <util/application.h>
 #include <util/message.h>
 #include <util/string.h>
@@ -42,6 +42,7 @@
 
 #include <map>
 #include <memory>
+#include <gui/animate.h>
 #include <string>
 
 using namespace os;
@@ -187,7 +188,6 @@ class View::Private
 {
 public:
 	int m_hViewHandle;	// Our bridge to the server
-	port_id m_hToolTipPort;	// Used as reply address when talking to server
 
 	View *m_pcTopChild;
 	View *m_pcBottomChild;
@@ -197,11 +197,16 @@ public:
 
 	View *m_pcParent;
 
-	View *m_pcPrevFocus;
-
 	ScrollBar *m_pcHScrollBar;
 	ScrollBar *m_pcVScrollBar;
-	ToolTip* m_pcToolTip;
+	// The tooltip: its text (for GetToolTip()), what makes its content, and
+	// how it shows (in the application's one tip window, see ToolTip)
+	String m_cToolTipText;
+	ToolTipFactory m_fnToolTip;
+	tooltip_placement m_eToolTipPlacement;
+	tooltip_style m_eToolTipStyle;
+	int32 m_nToolTipTimer;	// Shows the tip after the pointer rests on us; -1 for none
+	Point m_cToolTipPointer;	// Where the pointer is, on the screen
 	Rect m_cFrame;
 	Point m_cScrollOffset;
 	String m_cTitle;
@@ -219,21 +224,27 @@ public:
 	uint32 m_nResizeMask;
 	uint32 m_nFlags;
 	int m_nHideCount;
+	int m_nOwnHides;	// Show( false ) calls on this view not yet undone
 	int m_nMouseMoveRun;
 	int m_nMouseMode;	/* Record wether the mouse was inside or outside
 				 * the bounding box during the last mouse event */
 	int m_nTabOrder;	// Sorting order for keyboard manouvering
 
 	ShortcutKey	m_cKey;	// Keyboard shortcut
-	Menu* m_pcContextMenu; // Popup menu for this view.
 
 	// Lambda handlers (on_mouse_down() and the rest).  To add an event:
 	// a CallbackList here, an on_*() that adds to it with _NextHandlerId(),
 	// a line in remove_handler() and remove_all_handlers(), and a
 	// _Deliver*() that Window calls instead of the virtual.
 	CallbackList<const MouseEvent&> m_cMouseDownHandlers;
+	CallbackList<const MouseEvent&> m_cClickHandlers;
+	CallbackList<const MouseEvent&> m_cDoubleClickHandlers;
+	CallbackList<const MouseEvent&> m_cRightClickHandlers;
 	CallbackList<const MouseEvent&> m_cMouseUpHandlers;
 	CallbackList<const MouseEvent&> m_cMouseMoveHandlers;
+	CallbackList<const MouseEvent&> m_cMouseEnterHandlers;
+	CallbackList<const MouseEvent&> m_cMouseExitHandlers;
+
 	CallbackList<const MouseEvent&> m_cWheelHandlers;
 	CallbackList<const KeyEvent&> m_cKeyDownHandlers;
 	CallbackList<const KeyEvent&> m_cKeyUpHandlers;
@@ -269,19 +280,32 @@ View::View( const Rect & cFrame, const String & cTitle, uint32 nResizeMask, uint
 {
 	m = new Private;
 
-	m->m_hToolTipPort = create_port( "tooltip_reply", DEFAULT_PORT_SIZE );
 	m->m_nNextHandlerId = 1;
 	m->m_pbAlive = std::make_shared<bool>( true );
 
-	m->m_pcContextMenu = NULL;
 
+	// A frame of negative size, like the empty Rect() ((999999,999999) to
+	// (-999999,-999999)) given to a view that a layout places later, starts
+	// as an empty frame: its size of minus two million pixels would reach
+	// the children as a resize of two million when the real frame comes
 	m->m_cFrame = cFrame;
+	if( !( m->m_cFrame.right >= m->m_cFrame.left - 1.0f ) )
+	{
+		if( !std::isfinite( m->m_cFrame.left ) || m->m_cFrame.left >= 999999.0f )
+			m->m_cFrame.left = 0.0f;
+		m->m_cFrame.right = m->m_cFrame.left - 1.0f;
+	}
+	if( !( m->m_cFrame.bottom >= m->m_cFrame.top - 1.0f ) )
+	{
+		if( !std::isfinite( m->m_cFrame.top ) || m->m_cFrame.top >= 999999.0f )
+			m->m_cFrame.top = 0.0f;
+		m->m_cFrame.bottom = m->m_cFrame.top - 1.0f;
+	}
 	m->m_cTitle = cTitle;
 	m->m_nResizeMask = nResizeMask;
 	m->m_nFlags = nFlags;
 
 	m->m_pcParent = NULL;
-	m->m_pcPrevFocus = NULL;
 
 	m->m_pcTopChild = NULL;
 	m->m_pcBottomChild = NULL;
@@ -301,10 +325,13 @@ View::View( const Rect & cFrame, const String & cTitle, uint32 nResizeMask, uint
 	m->m_nMouseMode = MOUSE_OUTSIDE;
 	m->m_nMouseMoveRun = 0;
 	m->m_nHideCount = 0;
+	m->m_nOwnHides = 0;
 
 	m->m_pcHScrollBar = NULL;
 	m->m_pcVScrollBar = NULL;
-	m->m_pcToolTip = NULL;
+	m->m_eToolTipPlacement = TIP_AT_POINTER;
+	m->m_eToolTipStyle = TIP_STYLE_PLAIN;
+	m->m_nToolTipTimer = -1;
 
 	m->m_nTabOrder = -1;
 	m->m_sBgColor = get_default_color( COL_NORMAL );
@@ -339,6 +366,7 @@ View::~View()
 	View *pcChild;
 
 	*m->m_pbAlive = false;	// a _Deliver*() running a handler that deleted us stops here
+	os_priv::animations_view_gone( this );	// nothing animates a view that's gone
 
 	if( m->m_pcVScrollBar != NULL )
 	{
@@ -355,6 +383,7 @@ View::~View()
 	{
 		pcWnd->_ViewDeleted( this );
 	}
+	_CancelToolTip();
 
 	while( ( pcChild = m->m_pcTopChild ) /*  GetChildAt( 0 ) */  )
 	{
@@ -367,7 +396,6 @@ View::~View()
 		m->m_pcParent->RemoveChild( this );
 	}
 	_ReleaseFont();
-	delete_port( m->m_hToolTipPort );
 	delete m;
 }
 
@@ -415,32 +443,6 @@ void View::SetTabOrder( int nOrder )
 	s_nNextTabOrder = std::max( nOrder, s_nNextTabOrder ) + 1;
 }
 
-/** Set popup menu for a View.
- * \par Description:
- *	Set a popup menu to be used for this View. The popup menu is opened when
- * the user right-clicks inside the View, unless the right-click event is
- * consumed by the subclass.
- * \param pcMenu - popup menu for this View. Deleted automatically.
- * \sa GetContextMenu()
- * \author Henrik Isaksson (henrik@isaksson.tk)
- *****************************************************************************/
-void View::SetContextMenu( Menu* pcMenu )
-{
-	if( m->m_pcContextMenu ) delete m->m_pcContextMenu;
-	m->m_pcContextMenu = pcMenu;
-}
-
-/** Get popup menu.
- * \par Description:
- *	Returns the popup menu assigned to this View, or null if no popup menu is
- * assigned.
- * \sa SetContextMenu()
- * \author Henrik Isaksson (henrik@isaksson.tk)
- *****************************************************************************/
-Menu* View::GetContextMenu() const
-{
-	return m->m_pcContextMenu;
-}
 
 const ShortcutKey& View::GetShortcut() const
 {
@@ -756,16 +758,8 @@ Point View::GetPreferredSize( bool bLargest ) const
 	} else {
 		return Point( 10.0f, 10.0f );
 	}
-	/*
-	return ( ( bLargest ) ? Point( COORD_MAX, COORD_MAX ) : Point( 50.0f, 20.0f ) );*/
 }
 
-Point View::GetContentSize() const
-{
-	Rect cBounds = GetFrame();
-
-	return ( Point( cBounds.Width(), cBounds.Height(  ) ) );
-}
 
 //----------------------------------------------------------------------------
 // NAME:
@@ -797,6 +791,8 @@ View *View::GetParent( void ) const
 void View::_Attached( Window * pcWindow, View * pcParent, int hHandle, int nHideCount )
 {
 	m->m_nHideCount += nHideCount;
+	if( pcParent == NULL )
+		m->m_nOwnHides += nHideCount;	// A window's top view starts hidden: Window::Show() undoes that
 	if( pcWindow != NULL )
 	{
 		pcWindow->Flush();
@@ -879,6 +875,7 @@ void View::_Detached( bool bFirst, int nHideCount )
 
 	if( pcWindow != NULL )
 	{
+		os_priv::animations_view_gone( this );	// its window's clock is no longer its own
 		DetachedFromWindow();
 	}
 
@@ -1108,9 +1105,10 @@ void View::_IncHideCount( bool bVisible )
  * \par
  *	A hidden view will not receive paint messages or input events from keybord
  *	or mouse. It will still receive messages targeted directly at the view.
- * \par Note:
- *	It is NOT leagal to show a visible view! Calling Show(true) before
- *	Show(false) is an error.
+ * \par
+ *	Show(true) on a view that has not been hidden with Show(false) does
+ *	nothing: it can not undo a hide inherited from a hidden parent, and
+ *	it does not make a later Show(false) a no-op.
  * \param bVisible - A boolean telling if the view should be hidden or viewed.
  * \sa IsVisible(), Window::Show()
  * \author Kurt Skauen (kurt@atheos.cx)
@@ -1120,10 +1118,14 @@ void View::Show( bool bVisible )
 {
 	if( bVisible )
 	{
+		if( m->m_nOwnHides == 0 )
+			return;		// Not hidden by us: nothing to undo
+		m->m_nOwnHides--;
 		m->m_nHideCount--;
 	}
 	else
 	{
+		m->m_nOwnHides++;
 		m->m_nHideCount++;
 	}
 	
@@ -1319,12 +1321,8 @@ uint32 View::GetQualifiers() const
 
 void View::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
 {
-	if (nCode == MOUSE_INSIDE && m->m_pcToolTip != NULL)
-	{
-		os::Point p = ConvertToScreen(cNewPos);
-		m->m_pcToolTip->MoveTo(p);
-		m->m_pcToolTip->ShowTip();
-	}
+	// The tooltip is shown and hidden in _DeliverMouseMove(), so it works
+	// for views that don't call this
 
 	Window *pcWnd = GetWindow();
 
@@ -1363,9 +1361,7 @@ void View::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message
 
 void View::MouseDown( const Point & cPosition, uint32 nButtons )
 {
-	if( nButtons == 2 && m->m_pcContextMenu != NULL ) {
-		m->m_pcContextMenu->Open( ConvertToScreen( cPosition ) );
-	} else if( m->m_pcParent != NULL )
+	if( m->m_pcParent != NULL )
 	{
 		m->m_pcParent->_DeliverMouseDown( ConvertToParent( cPosition ), nButtons );
 	}
@@ -1703,90 +1699,6 @@ void View::ResizeTo( float w, float h )
 	SetFrame( Rect( m->m_cFrame.left, m->m_cFrame.top, m->m_cFrame.left + w, m->m_cFrame.top + h ) );
 }
 
-/** Restrict rendering using a clipping region.
- * \par Description:
- *	Restrict rendering using a clipping region. By assigning a drawing
- *	region to a view you can restrict what areas of the view that will
- *	be affected by subsequent rendering commands. Only areas represented
- *	by the region (and are not obscured by other views or resides outside
- *	the view frame) will be rendered to.
- * \par
- *	Unlike SetShapeRegion() the drawing region is not inherited by children
- *	views and it will not affect the shape of the view (ie. it will not make
- *	any areas of the view transparent) and it will not affect hit testing.
- * \bug
- *	The region is sendt using the fixed size buffer which can only hold
- *	about 680 rectangles. Trying to set a region with to many rectangles
- *	will cause this member to silently fail. This limit will be removed
- *	in a later version.
- * \param cReg
- *	A region defining drawable areas. The rectangles in the
- *	region should be in the views own coordinate system.
- * \return
- * \par Error codes:
- * \since 0.3.7
- * \sa
- * \author Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-
-void View::SetDrawingRegion( const Region & cReg )
-{
-	int nCount = cReg.GetClipCount();
-	int nPkgSize = sizeof( GRndRegion_s ) + sizeof( IRect ) * nCount;
-
-	Window *pcWindow = GetWindow();
-
-	if( pcWindow == NULL )
-	{
-		return;
-	}
-	GRndRegion_s *psCmd = static_cast < GRndRegion_s * >( pcWindow->_AllocRenderCmd( DRC_SET_DRAW_REGION, this, nPkgSize ) );
-
-	if( psCmd == NULL )
-	{
-		pcWindow->_PutRenderCmd();
-		return;
-	}
-	psCmd->m_nClipCount = nCount;
-	IRect *pasRects = reinterpret_cast < IRect * >( psCmd + 1 );
-	ClipRect *pcClip = cReg.m_cRects.m_pcFirst;
-
-	for( int i = 0; i < nCount; ++i )
-	{
-		pasRects[i] = pcClip->m_cBounds;
-		pcClip = pcClip->m_pcNext;
-	}
-	pcWindow->_PutRenderCmd();
-}
-
-/** Remove any previously assigned drawing region.
- * \par Description:
- *	Remove any previously assigned drawing region and allow subsequent
- *	rendering commands to alter any visible areas of the view (rendering
- *	will still be restricted by the damage-list during a Paint() update).
- * \since 0.3.7
- * \sa SetDrawingRegion(), SetShapeRegion(), ClearShapeRegion()
- * \author Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-
-void View::ClearDrawingRegion()
-{
-	Window *pcWindow = GetWindow();
-
-	if( pcWindow == NULL )
-	{
-		return;
-	}
-	GRndRegion_s *psCmd = static_cast < GRndRegion_s * >( pcWindow->_AllocRenderCmd( DRC_SET_DRAW_REGION, this, sizeof( GRndRegion_s ) ) );
-
-	if( psCmd == NULL )
-	{
-		pcWindow->_PutRenderCmd();
-		return;
-	}
-	psCmd->m_nClipCount = -1;
-	pcWindow->_PutRenderCmd();
-}
 
 /** Define a non-square shape for the view.
  * \par Description:
@@ -1811,7 +1723,7 @@ void View::ClearDrawingRegion()
  *	The region defining the new shape of the view. The rectangles in the
  *	region should be in the views own coordinate system.
  * \since 0.3.7
- * \sa ClearShapeRegion(), SetDrawingRegion(), os::Window::SetShapeRegion()
+ * \sa ClearShapeRegion(), os::Window::SetShapeRegion()
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
@@ -1877,17 +1789,112 @@ void View::ClearShapeRegion()
 	Flush();
 }
 
+/** Give the view a text tooltip.
+ * \par Description:
+ *	The tip shows when the pointer has rested on the view for a moment, in
+ *	the application's one tooltip window (os::ToolTip), and hides when the
+ *	pointer leaves, on a click or a key, or after a few seconds.  An empty
+ *	text removes the tip.  Setting a tip again replaces the old one.
+ * \sa SetToolTip( ToolTipFactory, tooltip_placement ), SetToolTipStyle()
+ *****************************************************************************/
 void View::SetToolTip(const os::String& t) const
 {
-	m->m_pcToolTip = new ToolTip(t.c_str());
-	m->m_pcToolTip->Start();
+	m->m_cToolTipText = t;
+	if( t.empty() )
+		m->m_fnToolTip = ToolTipFactory();
+	else
+		m->m_fnToolTip = [t]() { return ( View* )new ToolTipView( Rect(), "tooltip_text", t ); };
+	ToolTip::Hide( this );	// A tip of ours showing had the old text
+}
+
+/** Give the view a text tooltip shown at ePlacement. */
+void View::SetToolTip( const os::String& cText, tooltip_placement ePlacement )
+{
+	m->m_eToolTipPlacement = ePlacement;
+	SetToolTip( cText );
+}
+
+/** Give the view a tooltip of any content.
+ * \par Description:
+ *	fnContent makes the tip's content each time it is about to show, and
+ *	the view it returns is deleted when the tip hides; it may return NULL
+ *	to show nothing this time.  Its preferred size (at most
+ *	os::ToolTip::MAX_WIDTH wide) sizes the tip.
+ * \par Note:
+ *	fnContent is called from this view's thread, with the tip window
+ *	locked; the view it makes then lives in the tip window, so its hooks
+ *	(Paint() and the others) run in that window's thread.  Copy what it
+ *	shows from this view when it is made, or lock.
+ * \sa SetToolTipPlacement(), SetToolTipStyle(), os::ToolTip
+ *****************************************************************************/
+void View::SetToolTip( ToolTipFactory fnContent, tooltip_placement ePlacement )
+{
+	m->m_cToolTipText = String();
+	m->m_fnToolTip = fnContent;
+	m->m_eToolTipPlacement = ePlacement;
+	ToolTip::Hide( this );
 }
 
 os::String View::GetToolTip() const
 {
-	if( m->m_pcToolTip == NULL )
-		return os::String();
-	return m->m_pcToolTip->GetTip();
+	return m->m_cToolTipText;
+}
+
+/** Where the tooltip shows: at the pointer (the default), or on a side of
+ *  the view, centred on it (the other side where the screen has no room). */
+void View::SetToolTipPlacement( tooltip_placement ePlacement )
+{
+	m->m_eToolTipPlacement = ePlacement;
+}
+
+tooltip_placement View::GetToolTipPlacement() const
+{
+	return m->m_eToolTipPlacement;
+}
+
+/** How the tooltip is drawn: os::TIP_STYLE_PLAIN, a card, or
+ *  os::TIP_STYLE_ARROW, a bubble pointing at the view (or the pointer). */
+void View::SetToolTipStyle( tooltip_style eStyle )
+{
+	m->m_eToolTipStyle = eStyle;
+}
+
+tooltip_style View::GetToolTipStyle() const
+{
+	return m->m_eToolTipStyle;
+}
+
+// The pointer entered, moved over or left the view: start the tip's delay,
+// note where it is, or take the tip down
+void View::_ToolTipMouse( const Point& cPosition, int nCode )
+{
+	if( !m->m_fnToolTip )
+		return;
+	if( nCode == MOUSE_EXITED || nCode == MOUSE_OUTSIDE )
+	{
+		_CancelToolTip();
+		return;
+	}
+	m->m_cToolTipPointer = ConvertToScreen( cPosition );
+	if( nCode != MOUSE_ENTERED || m->m_nToolTipTimer >= 0 || GetLooper() == NULL )
+		return;
+	m->m_nToolTipTimer = GetLooper()->AddTimer( this, ToolTip::SHOW_DELAY, true, [this]() {
+		m->m_nToolTipTimer = -1;
+		Window* pcWnd = GetWindow();
+		if( !m->m_fnToolTip || pcWnd == NULL || !pcWnd->IsActive() || !IsVisible() )
+			return;
+		Rect cAnchor = ConvertToScreen( GetBounds() );
+		ToolTip::Show( this, m->m_fnToolTip, m->m_eToolTipPlacement, m->m_eToolTipStyle, cAnchor, m->m_cToolTipPointer );
+	} );
+}
+
+// Stop a tip about to show, and hide ours if it is showing
+void View::_CancelToolTip()
+{
+	if( m->m_nToolTipTimer >= 0 && GetLooper() != NULL )
+		GetLooper()->RemoveTimer( m->m_nToolTipTimer );
+	m->m_nToolTipTimer = -1;
+	ToolTip::Hide( this );
 }
 
 
@@ -1927,26 +1934,6 @@ void View::FrameSized( const Point & cDelta )
 {
 }
 
-/** Virtual hook called by the system when the view content is scrolled
- * \par Description:
- *	Overload this member if you need to know when the views content
- *	has been scrolled with the ScrollBy() or ScrollTo() members.
- * \par
- *	See the ScrollBy() documentation for more details on scrolling.
- * \par Note:
- *	This member is called after the view has been scrolled. If you
- *	need the old scroll offset you can subtract the \p cDelta value
- *	from the current scroll offset.
- * \param cDelta
- *	The distance the view was scrolled.
- * \sa ScrollBy(), ScrollTo(), GetScrollOffset()
- * \author Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-
-
-void View::ViewScrolled( const Point & cDelta )
-{
-}
 
 /** Add a rectangle to the damage list.
  * \par Description:
@@ -2408,43 +2395,7 @@ void View::DrawText( const Rect& cPos, const String& cString, uint32 nFlags )
 	pcWindow->_PutRenderCmd();	
 }
 
-void View::DrawSelectedText( const Rect& cPos, const String& cString, const IPoint& cSel1, const IPoint& cSel2, uint32 nMode, uint32 nFlags )
-{
-	Window *pcWindow = GetWindow();
 
-	if( pcWindow == NULL )
-	{
-		return;
-	}
-	GRndDrawSelectedText_s *psCmd = static_cast < GRndDrawSelectedText_s * >( pcWindow->_AllocRenderCmd( DRC_DRAW_SELECTED_TEXT, this,
-			sizeof( GRndDrawSelectedText_s ) + cString.size() - 1 ) );
-
-	if( psCmd != NULL )
-	{
-		psCmd->nLength = cString.size();
-		psCmd->nFlags = nFlags;
-		psCmd->cPos = cPos;
-		psCmd->cSel1 = cSel1;
-		psCmd->cSel2 = cSel2;
-		psCmd->nMode = nMode;
-		memcpy( psCmd->zString, cString.c_str(), psCmd->nLength );
-	}
-	pcWindow->_PutRenderCmd();	
-}
-
-void View::GetSelection( const String &cClipboard )
-{
-	Window *pcWindow = GetWindow();
-
-	if( pcWindow == NULL )
-		return;
-
-	GRndGetSelection_s *psCmd = static_cast < GRndGetSelection_s * >( pcWindow->_AllocRenderCmd( DRC_GET_SELECTION, this, sizeof( GRndGetSelection_s ) ) );
-	if( psCmd != NULL )
-		strncpy( psCmd->m_zName, cClipboard.c_str(), 64 );
-
-	pcWindow->_PutRenderCmd();	
-}
 
 void View::DrawString( const Point & cPos, const String& cString )
 {
@@ -3023,58 +2974,7 @@ void View::DrawFrame( const Rect & a_cRect, uint32 nStyle )
 	SetBgColor( bg_save );
 }
 
-void View::DrawRoundedFrame(const os::Rect& cResize,const os::Color32_s& sColor)
-{
-	os::Rect cBounds = GetBounds();
-	DrawRoundedFrame(cBounds,cResize,sColor);
-}
 
-void View::DrawRoundedFrame(const os::Rect& cBounds, const os::Rect& cResize, const os::Color32_s& sColor)
-{
-	os::Rect cFillRect =  cBounds; //GetBounds();
-	cFillRect.Resize(cResize.left,cResize.top,cResize.right,cResize.bottom);
-	
-	SetFgColor(sColor);
-
-
-	//Draw the left side of the frame
-	DrawLine( os::Point( 0, cFillRect.top ), os::Point( 0, cFillRect.bottom ) );
-	
-	//Draw the right side of the frame
-	DrawLine( os::Point( cFillRect.right + 1, cFillRect.top ), os::Point( cFillRect.right + 1, cFillRect.bottom ) );
-	
-	//Draw the top of the frame
-	DrawLine( os::Point( 4, 0 ), os::Point( cBounds.right - 4, 0 ) );
-	
-	
-	//Draw the top/left corner
-	DrawLine( os::Point( 2, 1 ), os::Point( 3, 1 ) );
-	DrawLine( os::Point( 1, 2 ), os::Point( 1, 3 ) );
-	
-	
-	//draw the top/right corner
-	DrawLine( os::Point( cBounds.right - 2, 1 ), os::Point( cBounds.right - 3, 1 ) );
-	DrawLine( os::Point( cBounds.right - 1, 2 ), os::Point( cBounds.right - 1, 3 ) );
-
-	
-	cFillRect.top = cBounds.bottom - 3;
-	cFillRect.bottom = cBounds.bottom;
-	SetFgColor(sColor);
-	
-	//Draw the bottom of the frame
-	DrawLine( os::Point( 4, cFillRect.bottom - 0 ), os::Point( cBounds.right - 4, cFillRect.bottom - 0 ) );
-
-	//Draw the bottom/left corner
-	DrawLine( os::Point( 2, cFillRect.bottom - 1 ), os::Point( 3, cFillRect.bottom - 1 ) );
-	DrawLine( os::Point( 1, cFillRect.bottom - 2 ), os::Point( 1, cFillRect.bottom - 3 ) );
-
-	//Draw the bottom/right corner
-	DrawLine( os::Point( cBounds.right - 2, cFillRect.bottom - 1 ), os::Point(  cBounds.right - 3, cFillRect.bottom - 1 ) );
-	DrawLine( os::Point( cBounds.right - 1, cFillRect.bottom - 2 ), os::Point(  cBounds.right - 1, cFillRect.bottom - 3 ) );
-
-	DrawLine( os::Point( 4, cFillRect.bottom ), os::Point( cBounds.right - 4, cFillRect.bottom ) );	
-
-}
 
 //----------------------------------------------------------------------------
 // NAME:
@@ -3109,7 +3009,6 @@ void View::ScrollBy( const Point & cDelta )
 		{
 			m->m_pcVScrollBar->SetValue( -m->m_cScrollOffset.y );
 		}
-		ViewScrolled( cDelta );
 	}
 }
 
@@ -3875,6 +3774,61 @@ HandlerId View::on_mouse_move( MouseHandler cHandler )
 	return ( m->m_cMouseMoveHandlers.Add( std::move( cHandler ), m->_NextHandlerId() ) );
 }
 
+/** Run a function when the mouse exits the view.
+ * \par Description:
+ *	As on_mouse_exit(), before MouseMove.
+ *	whether the pointer entered, is inside, exited or is outside.
+ *****************************************************************************/
+HandlerId View::on_mouse_exit( MouseHandler cHandler )
+{
+	return ( m->m_cMouseExitHandlers.Add( std::move( cHandler ), m->_NextHandlerId() ) );
+}
+
+/** Run a function when the mouse moves enters this view.
+ * \par Description:
+ *	As on_mouse_enter(), before MouseMove().
+ *	whether the pointer entered, is inside, exited or is outside.
+ *****************************************************************************/
+HandlerId View::on_mouse_enter( MouseHandler cHandler )
+{
+	return ( m->m_cMouseEnterHandlers.Add( std::move( cHandler ), m->_NextHandlerId() ) );
+}
+
+
+/** Run a function when the view is clicked with the primary button.
+ * \par Description:
+ *	As on_mouse_up(), before MouseUp(): when button 1 is released inside
+ *	the view, on a single click.  A double click runs on_mouse_double_click()
+ *	instead.
+ *****************************************************************************/
+HandlerId View::on_mouse_click( MouseHandler cHandler )
+{
+	return ( m->m_cClickHandlers.Add( std::move( cHandler ), m->_NextHandlerId() ) );
+}
+
+/** Run a function when the view is double-clicked with the primary button.
+ * \par Description:
+ *	As on_mouse_up(), before MouseUp(): when button 1 is released inside
+ *	the view, as the second click of a double click.
+ *****************************************************************************/
+HandlerId View::on_mouse_double_click( MouseHandler cHandler )
+{
+	return ( m->m_cDoubleClickHandlers.Add( std::move( cHandler ), m->_NextHandlerId() ) );
+}
+
+/** Run a function when the view is right-clicked.
+ * \par Description:
+ *	As on_mouse_up(), before MouseUp(): when button 2 is released inside
+ *	the view.
+ *****************************************************************************/
+HandlerId View::on_right_click( MouseHandler cHandler )
+{
+	return ( m->m_cRightClickHandlers.Add( std::move( cHandler ), m->_NextHandlerId() ) );
+}
+
+
+
+
 /** Run a function when the scroll wheel turns over this view.
  * \par Description:
  *	As on_mouse_down(), before WheelMoved().  The amount is in
@@ -3921,10 +3875,21 @@ HandlerId View::on_focus_changed( FocusHandler cHandler )
  *****************************************************************************/
 bool View::remove_handler( HandlerId nId )
 {
-	return ( m->m_cMouseDownHandlers.Remove( nId ) || m->m_cMouseUpHandlers.Remove( nId ) ||
-		 m->m_cMouseMoveHandlers.Remove( nId ) || m->m_cWheelHandlers.Remove( nId ) ||
-		 m->m_cKeyDownHandlers.Remove( nId ) || m->m_cKeyUpHandlers.Remove( nId ) ||
-		 m->m_cFocusHandlers.Remove( nId ) );
+	return ( m->m_cMouseDownHandlers.Remove( nId ) ||
+			 m->m_cMouseUpHandlers.Remove( nId ) ||
+			 m->m_cMouseMoveHandlers.Remove( nId ) ||
+			 m->m_cWheelHandlers.Remove( nId ) ||
+			 m->m_cKeyDownHandlers.Remove( nId ) ||
+			 m->m_cKeyUpHandlers.Remove( nId ) ||
+			 m->m_cFocusHandlers.Remove( nId ) ||
+			 m->m_cMouseExitHandlers.Remove(nId) ||
+			 m->m_cMouseEnterHandlers.Remove(nId) ||
+			 m->m_cClickHandlers.Remove(nId) ||
+			 m->m_cDoubleClickHandlers.Remove(nId) ||
+			 m->m_cRightClickHandlers.Remove(nId)
+
+
+		   );
 }
 
 /** Remove every handler added with the on_*() members. */
@@ -3937,6 +3902,11 @@ void View::remove_all_handlers()
 	m->m_cKeyDownHandlers.Clear();
 	m->m_cKeyUpHandlers.Clear();
 	m->m_cFocusHandlers.Clear();
+	m->m_cClickHandlers.Clear();
+	m->m_cDoubleClickHandlers.Clear();
+	m->m_cRightClickHandlers.Clear();
+	m->m_cMouseExitHandlers.Clear();
+	m->m_cMouseEnterHandlers.Clear();
 }
 
 // The fields every event has, from the message being dispatched
@@ -3978,69 +3948,138 @@ static int current_click_count( const Looper* pcLooper )
 
 void View::_DeliverMouseDown( const Point & cPosition, uint32 nButton )
 {
+	std::shared_ptr<bool> pbAlive = m->m_pbAlive;
+	int nClickCount = current_click_count( GetLooper() );
+
+	
 	if( m->m_cMouseDownHandlers.IsEmpty() )
 	{
 		MouseDown( cPosition, nButton );
 		return;
-	}
-	std::shared_ptr<bool> pbAlive = m->m_pbAlive;
-	MouseEvent sEvent = MouseEvent();
+	} else{
+		MouseEvent sEvent = MouseEvent();
 
-	_FillEvent( &sEvent );
-	sEvent.cPosition = cPosition;
-	sEvent.cScreenPosition = ConvertToScreen( cPosition );
-	sEvent.nButton = nButton;
-	sEvent.nClickCount = current_click_count( GetLooper() );
-	m->m_cMouseDownHandlers( sEvent );
-	if( *pbAlive && !sEvent.bAccepted )
-	{
-		MouseDown( cPosition, nButton );
+		_FillEvent( &sEvent );
+		sEvent.cPosition = cPosition;
+		sEvent.cScreenPosition = ConvertToScreen( cPosition );
+		sEvent.nButton = nButton;
+		sEvent.nClickCount = nClickCount;
+		m->m_cMouseDownHandlers( sEvent );
+		if( *pbAlive && !sEvent.bAccepted )
+		{
+			MouseDown( cPosition, nButton );
+		}
 	}
 }
 
 void View::_DeliverMouseUp( const Point & cPosition, uint32 nButton, Message * pcData )
 {
+	std::shared_ptr<bool> pbAlive = m->m_pbAlive;
+	int nClickCount = current_click_count(GetLooper());
+
+	if (!m->m_cClickHandlers.IsEmpty() && nButton == 1 && nClickCount < 2 && GetBounds().DoIntersect( cPosition ) ){
+		MouseEvent sEvent = MouseEvent();
+
+		_FillEvent( &sEvent );
+		sEvent.cPosition = cPosition;
+		sEvent.cScreenPosition = ConvertToScreen( cPosition );
+		sEvent.nButton = nButton;
+		sEvent.nClickCount = nClickCount;
+		m->m_cClickHandlers( sEvent );
+	}
+
+	if (!m->m_cDoubleClickHandlers.IsEmpty() && nButton == 1 && nClickCount == 2 && GetBounds().DoIntersect( cPosition )){
+		MouseEvent sEvent = MouseEvent();
+
+		_FillEvent( &sEvent );
+		sEvent.cPosition = cPosition;
+		sEvent.cScreenPosition = ConvertToScreen( cPosition );
+		sEvent.nButton = nButton;
+		sEvent.nClickCount = nClickCount;
+		m->m_cDoubleClickHandlers( sEvent );
+	}
+
+	//TODO: We need a config for swapping buttons if we don't have one
+	if (!m->m_cRightClickHandlers.IsEmpty() && nButton == 2 && GetBounds().DoIntersect( cPosition )){
+		MouseEvent sEvent = MouseEvent();
+
+		_FillEvent( &sEvent );
+		sEvent.cPosition = cPosition;
+		sEvent.cScreenPosition = ConvertToScreen( cPosition );
+		sEvent.nButton = nButton;
+		sEvent.nClickCount = nClickCount;
+		m->m_cRightClickHandlers( sEvent );
+	}
+
 	if( m->m_cMouseUpHandlers.IsEmpty() )
 	{
 		MouseUp( cPosition, nButton, pcData );
 		return;
-	}
-	std::shared_ptr<bool> pbAlive = m->m_pbAlive;
-	MouseEvent sEvent = MouseEvent();
+	} else{
+		MouseEvent sEvent = MouseEvent();
 
-	_FillEvent( &sEvent );
-	sEvent.cPosition = cPosition;
-	sEvent.cScreenPosition = ConvertToScreen( cPosition );
-	sEvent.nButton = nButton;
-	sEvent.nClickCount = current_click_count( GetLooper() );
-	sEvent.pcDragData = pcData;
-	m->m_cMouseUpHandlers( sEvent );
-	if( *pbAlive && !sEvent.bAccepted )
-	{
-		MouseUp( cPosition, nButton, pcData );
+		_FillEvent( &sEvent );
+		sEvent.cPosition = cPosition;
+		sEvent.cScreenPosition = ConvertToScreen( cPosition );
+		sEvent.nButton = nButton;
+		sEvent.nClickCount = current_click_count( GetLooper() );
+		sEvent.pcDragData = pcData;
+		m->m_cMouseUpHandlers( sEvent );
+		if( *pbAlive && !sEvent.bAccepted )
+		{
+			MouseUp( cPosition, nButton, pcData );
+		}
 	}
 }
 
 void View::_DeliverMouseMove( const Point & cPosition, int nCode, uint32 nButtons, Message * pcData )
 {
+	_ToolTipMouse( cPosition, nCode );
+
+	std::shared_ptr<bool> pbAlive = m->m_pbAlive;
+
+
+	if (nCode == os::MOUSE_ENTERED && !m->m_cMouseEnterHandlers.IsEmpty()){
+		MouseEvent sEvent = MouseEvent();
+		_FillEvent( &sEvent );
+		sEvent.cPosition = cPosition;
+		sEvent.cScreenPosition = ConvertToScreen( cPosition );
+		sEvent.nButtons = nButtons;
+		sEvent.nTransit = nCode;
+		sEvent.pcDragData = pcData;
+		m->m_cMouseEnterHandlers( sEvent );
+	}
+
+
 	if( m->m_cMouseMoveHandlers.IsEmpty() )
 	{
 		MouseMove( cPosition, nCode, nButtons, pcData );
-		return;
 	}
-	std::shared_ptr<bool> pbAlive = m->m_pbAlive;
-	MouseEvent sEvent = MouseEvent();
 
-	_FillEvent( &sEvent );
-	sEvent.cPosition = cPosition;
-	sEvent.cScreenPosition = ConvertToScreen( cPosition );
-	sEvent.nButtons = nButtons;
-	sEvent.nTransit = nCode;
-	sEvent.pcDragData = pcData;
-	m->m_cMouseMoveHandlers( sEvent );
-	if( *pbAlive && !sEvent.bAccepted )
-	{
-		MouseMove( cPosition, nCode, nButtons, pcData );
+	else{
+		MouseEvent sEvent = MouseEvent();
+		_FillEvent( &sEvent );
+		sEvent.cPosition = cPosition;
+		sEvent.cScreenPosition = ConvertToScreen( cPosition );
+		sEvent.nButtons = nButtons;
+		sEvent.nTransit = nCode;
+		sEvent.pcDragData = pcData;
+		m->m_cMouseMoveHandlers( sEvent );
+		if( *pbAlive && !sEvent.bAccepted )
+		{
+			MouseMove( cPosition, nCode, nButtons, pcData );
+		}
+	}
+
+	if (nCode == os::MOUSE_EXITED && !m->m_cMouseExitHandlers.IsEmpty()){
+		MouseEvent sEvent = MouseEvent();
+		_FillEvent( &sEvent );
+		sEvent.cPosition = cPosition;
+		sEvent.cScreenPosition = ConvertToScreen( cPosition );
+		sEvent.nButtons = nButtons;
+		sEvent.nTransit = nCode;
+		sEvent.pcDragData = pcData;
+		m->m_cMouseExitHandlers( sEvent );
 	}
 }
 
@@ -4191,16 +4230,6 @@ void View::FontChanged( Font * pcNewFont )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void View::Ping( int nSize ) const
-{
-	Window *pcWindow = GetWindow();
-
-	if( pcWindow != NULL )
-	{
-		pcWindow->_AllocRenderCmd( DRC_PING, this, sizeof( GRndHeader_s ) + nSize );
-		pcWindow->_PutRenderCmd();
-	}
-}
 
 /** \internal
  *****************************************************************************/

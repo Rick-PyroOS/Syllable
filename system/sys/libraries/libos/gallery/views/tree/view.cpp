@@ -92,8 +92,8 @@ TreeLayoutView::~TreeLayoutView() {
 }
 
 void TreeLayoutView::layout() {
-	g_pcFolderIcon = small_icon("icon.png");
-	g_pcFileIcon = small_icon("align_left.png");
+	g_pcFolderIcon = small_icon("icon.svg");
+	g_pcFileIcon = small_icon("align_left.svg");
 
 	// A project, built up front
 	typedef os::TreeItemModel::Node Node;
@@ -123,7 +123,7 @@ void TreeLayoutView::layout() {
 	os::VLayoutNode* root = new os::VLayoutNode("");
 	root->SetVAlignment(os::ALIGN_TOP);
 
-	m_pcEvents = new os::StringView(os::Rect(), "events", "Right/Left open and close; click a triangle; Left on a closed row goes to its parent");
+	m_pcEvents = new os::StringView(os::Rect(), "events", "Right/Left open and close; click a triangle; click a title on the right to sort each level");
 
 	m_pcProjectList = new os::ItemList(os::Rect(), "project", m_pcProject);
 	m_pcProjectList->SetIconSize(16);
@@ -138,8 +138,8 @@ void TreeLayoutView::layout() {
 	m_pcFileList = new os::ItemList(os::Rect(), "files", m_pcFiles);
 	m_pcFileList->SetIconSize(16);
 	m_pcFileList->SetMultiSelect(true);
-	m_pcFileList->AddColumn("Name", 300, graphics::TEXTLAYOUT_ALIGN_LEFT, false);
-	m_pcFileList->AddColumn("Size", 90, graphics::TEXTLAYOUT_ALIGN_RIGHT, false);
+	m_pcFileList->AddColumn("Name", 300, graphics::TEXTLAYOUT_ALIGN_LEFT);
+	m_pcFileList->AddColumn("Size", 90, graphics::TEXTLAYOUT_ALIGN_RIGHT);
 	m_pcFileList->SelectFirst();
 	m_pcFileList->on_expanded([this](os::ItemIndex n, bool bOpen) {
 		char z[256];
@@ -168,6 +168,11 @@ void TreeLayoutView::alignmentChanged(os::alignment) {
 }
 
 void TreeLayoutView::stateChanged(uint32 nState) {
+	bool bEnabled = nState != os::DISABLED;
+	if (m_pcProjectList != NULL)
+		m_pcProjectList->SetEnable(bEnabled);
+	if (m_pcFileList != NULL)
+		m_pcFileList->SetEnable(bEnabled);
 }
 
 void TreeLayoutView::styleChanged(struct Style) {

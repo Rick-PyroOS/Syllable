@@ -61,11 +61,11 @@ ItemListLayoutView::~ItemListLayoutView() {
 }
 
 void ItemListLayoutView::layout() {
-	os::Bitmap* pcApp = icon_bitmap("icon.png");
-	os::Bitmap* pcLeft = icon_bitmap("align_left.png");
-	os::Bitmap* pcCenter = icon_bitmap("align_center.png");
-	os::Bitmap* pcRight = icon_bitmap("align_right.png");
-	os::Bitmap* pcOn = icon_bitmap("toggle_on.png");
+	os::Bitmap* pcApp = icon_bitmap("icon.svg");
+	os::Bitmap* pcLeft = icon_bitmap("align_left.svg");
+	os::Bitmap* pcCenter = icon_bitmap("align_center.svg");
+	os::Bitmap* pcRight = icon_bitmap("align_right.svg");
+	os::Bitmap* pcOn = icon_bitmap("toggle_on.svg");
 
 	struct Row { const char* pzTitle; const char* pzSubtitle; const char* pzAccessory; const char* pzShortcut; os::Bitmap* pcIcon; bool bEnabled; };
 	const Row asSuggestions[] = {
@@ -112,7 +112,7 @@ void ItemListLayoutView::layout() {
 	os::VLayoutNode* root = new os::VLayoutNode("");
 	root->SetVAlignment(os::ALIGN_TOP);
 
-	m_pcEvents = new os::StringView(os::Rect(), "events", "Click, double-click, use the arrow keys, Enter, or type to jump");
+	m_pcEvents = new os::StringView(os::Rect(), "events", "Click, double-click, arrows, Enter, type to jump; on the right, Shift, Ctrl or drag a rectangle");
 	m_pcTiming = new os::StringView(os::Rect(), "timing", "");
 
 	m_pcCommandList = new os::ItemList(os::Rect(), "commands", m_pcCommands);
@@ -173,6 +173,11 @@ void ItemListLayoutView::alignmentChanged(os::alignment) {
 }
 
 void ItemListLayoutView::stateChanged(uint32 nState) {
+	bool bEnabled = nState != os::DISABLED;
+	if (m_pcCommandList != NULL)
+		m_pcCommandList->SetEnable(bEnabled);
+	if (m_pcBigList != NULL)
+		m_pcBigList->SetEnable(bEnabled);
 }
 
 void ItemListLayoutView::styleChanged(struct Style) {

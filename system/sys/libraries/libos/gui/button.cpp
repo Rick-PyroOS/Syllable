@@ -27,6 +27,7 @@
 #include <gui/image.h>
 #include <gui/window.h>
 #include <gui/font.h>
+#include <gui/statefader.h>
 #include <graphics/controllook.h>
 #include <graphics/graphics.h>
 
@@ -44,11 +45,13 @@ static const float ICON_GAP = 6.0f;
 
 class Button::Private {
 	public:
+	StateFader* m_pcFader = nullptr;	// Hover, press, focus and enable fades
 	Private()
 	{
 		m_bClicked = m_bMouseOver = false;
 		m_eInputMode = InputModeNormal;
 		m_eStyle = STYLE_NORMAL;
+		m_eFrame = FRAME_ROUNDED;
 		m_pcIcon = NULL;
 		m_pcGrayIcon = NULL;
 		m_eIconPosition = ICON_LEFT;
@@ -86,6 +89,7 @@ class Button::Private {
 	bool m_bMouseOver;
 	InputMode m_eInputMode;
 	Style m_eStyle;
+	FrameStyle m_eFrame;
 	Image* m_pcIcon;
 	Image* m_pcGrayIcon;
 	IconPosition m_eIconPosition;
@@ -110,10 +114,12 @@ Button::Button( Rect cFrame, const String& cName, const String& cLabel, Message 
  : Control( cFrame, cName, cLabel, pcMessage, nResizeMask, button_flags( nFlags ) )
 {
 	m = new Private;
+	m->m_pcFader = new StateFader( this );
 }
 
 Button::~Button()
 {
+	delete m->m_pcFader;
 	delete m;
 }
 
@@ -375,6 +381,13 @@ uint32 Button::GetLookState() const
 		case STYLE_DESTRUCTIVE:	nState |= graphics::ControlLook::STATE_DESTRUCTIVE; break;
 		default: break;
 	}
+	switch( m->m_eFrame )
+	{
+		case FRAME_RECESSED:	nState |= graphics::ControlLook::STATE_FRAME_RECESSED; break;
+		case FRAME_FLAT:		nState |= graphics::ControlLook::STATE_FRAME_FLAT; break;
+		case FRAME_NONE:		nState |= graphics::ControlLook::STATE_NO_FRAME; break;
+		default: break;
+	}
 
 	Window* pcWindow = GetWindow();
 	if( pcWindow != NULL && pcWindow->GetDefaultButton() == this )
@@ -415,6 +428,7 @@ void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 	graphics::ControlLook* pcLook = graphics::ControlLook::Get();
 	const Rect cBounds = GetBounds();
 	const uint32 nState = GetLookState();
+	m->m_pcFader->Update( nState );
 
 	// No DrawBackground(): the button is transparent (see the constructor),
 	// so the parent's own drawing shows round the corners
@@ -424,9 +438,11 @@ void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 	Rect cContent = cBounds;
 	cContent.Resize( cPadding.left, cPadding.top, -cPadding.right, -cPadding.bottom );
 
-	// Text on an accent or destructive fill is drawn in the fill's text colour
+	// Text on an accent or destructive fill is drawn in the fill's text
+	// colour; with no frame there is no fill, so it keeps the normal colour
 	uint32 nLabelState = nState;
-	if( nState & ( graphics::ControlLook::STATE_ACCENT | graphics::ControlLook::STATE_DESTRUCTIVE ) )
+	if( ( nState & ( graphics::ControlLook::STATE_ACCENT | graphics::ControlLook::STATE_DESTRUCTIVE ) ) &&
+		!( nState & graphics::ControlLook::STATE_NO_FRAME ) )
 		nLabelState |= graphics::ControlLook::STATE_ON_ACCENT;
 
 	const String cLabel = m->m_bLabelShown ? GetLabel() : String();
@@ -494,8 +510,14 @@ void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 		}
 	}
 
+	// The ring over the button's own border: the bounds grown by the 1px
+	// the look leaves outside its ring
 	if( nState & graphics::ControlLook::STATE_FOCUSED )
-		pcLook->DrawFocusRing( cGraphics, this, cBounds, nState );
+	{
+		Rect cRing = cBounds;
+		cRing.Resize( -1.0f, -1.0f, 1.0f, 1.0f );
+		pcLook->DrawFocusRing( cGraphics, this, cRing, nState );
+	}
 }
 
 void Button::SetInputMode( InputMode eInputMode )
@@ -522,6 +544,31 @@ void Button::SetStyle( Style eStyle )
 Button::Style Button::GetStyle() const
 {
 	return m->m_eStyle;
+}
+
+/** Set the frame drawn round the button.
+ * \par Description:
+ *	FRAME_ROUNDED (the default) is raised with a soft gradient,
+ *	FRAME_RECESSED is sunk into the parent, FRAME_FLAT is a plain fill and
+ *	border, and FRAME_NONE draws no frame or background at all, only the
+ *	label and icon (with a light wash while it is pressed or toggled on).
+ *	The frame goes with any Style: an accent button can be flat or
+ *	recessed.  With FRAME_NONE an accent or destructive button has no fill,
+ *	so its label is drawn in the normal text colour.
+ * \sa GetFrameStyle(), SetStyle()
+ *****************************************************************************/
+void Button::SetFrameStyle( FrameStyle eFrame )
+{
+	if( m->m_eFrame == eFrame )
+		return;
+	m->m_eFrame = eFrame;
+	Invalidate();
+	Flush();
+}
+
+Button::FrameStyle Button::GetFrameStyle() const
+{
+	return m->m_eFrame;
 }
 
 void Button::SetIcon( Image* pcIcon )
