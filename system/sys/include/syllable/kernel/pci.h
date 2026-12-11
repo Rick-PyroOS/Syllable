@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_PCI_H_
 #define __F_KERNEL_PCI_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <kernel/device.h>
 #include <syllable/pci.h>
@@ -90,6 +94,10 @@ typedef struct
 } PCI_bus_s;
 
 #include <syllable/pci.h>
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_PCI_H_ */
 

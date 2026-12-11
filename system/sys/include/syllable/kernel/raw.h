@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_RAW_H__
 #define __F_KERNEL_RAW_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 struct _RawEndPoint {
 	RawEndPoint_s *re_psNext;
 	RawPort_s *re_psPort;
@@ -49,5 +53,9 @@ struct _RawPort {
 int init_raw(void);
 
 int raw_open(Socket_s * psSocket);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_RAW_H__ */

@@ -24,6 +24,7 @@
 
 #ifndef Tokenizer_h
 #define Tokenizer_h
+#include <unistd.h>
 
 namespace WebCore {
 

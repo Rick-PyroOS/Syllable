@@ -25,6 +25,7 @@
 
 #ifndef BackForwardList_h
 #define BackForwardList_h
+#include <unistd.h>
 
 #include <wtf/RefCounted.h>
 #include <wtf/Forward.h>

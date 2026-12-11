@@ -22,6 +22,10 @@
 #ifndef __F_NET_IF_TUN_H_
 #define __F_NET_IF_TUN_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /**
  * ioctl commands:
  *   TUN_IOC_CREATE_IF:         Creates the associated interface.
@@ -38,5 +42,9 @@
  */
 #define TUN_IOC_CREATE_IF       0x89370000 /* Intentionally == SIOC_ETH_START */
 #define TUN_IOC_DELETE_IF       0x89370001
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_NET_IF_TUN_H_ */

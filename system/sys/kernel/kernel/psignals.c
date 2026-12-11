@@ -36,6 +36,7 @@
 #include <inc/scheduler.h>
 #include <inc/ptrace.h>
 #include <inc/sysbase.h>
+#include <inc/pit_timer.h>
 
 static const unsigned long _BLOCKABLE = ~( (1L << (SIGKILL - 1)) | (1L << (SIGSTOP - 1)) );
 
@@ -45,9 +46,10 @@ struct _TimerNode
 {
 	TimerNode_s *psNext;
 	TimerNode_s *psPrev;
-	uint64 nTimeOut;
+	int64 nTimeOut;		/* REAL: system time, VIRTUAL: thread CPU time, PROF: process CPU time left */
 	thread_id hThread;
 	int nWhich;
+	bool bArmed;		/* false: only holds an interval (a zero value) */
 	struct kernel_itimerval sValue;
 };
 
@@ -85,7 +87,7 @@ void signal_parent( Thread_s *psThread )
 void EnterSyscall( int dummy )
 {
 	Thread_s *psThread = CURRENT_THREAD;
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) & dummy;
+	SysCallRegs_s *psRegs = syscall_regs( &dummy );
 
 	if ( NULL != psThread )
 	{
@@ -106,7 +108,7 @@ void EnterSyscall( int dummy )
 void ExitSyscall( int dummy )
 {
 	Thread_s *psThread = CURRENT_THREAD;
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) & dummy;
+	SysCallRegs_s *psRegs = syscall_regs( &dummy );
 
 	if ( psRegs->cs == 0x13 && ( psRegs->eflags & EFLG_IF ) == 0 && psRegs->orig_eax >= 0 )
 	{
@@ -197,7 +199,7 @@ int get_signal_mode( int nSigNum )
 int sys_sig_return( const int dummy )
 {
 	Thread_s *psThread = CURRENT_THREAD;
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) & dummy;
+	SysCallRegs_s *psRegs = syscall_regs( &dummy );
 	SigContext_s sContext;
 
 	memcpy( &sContext, ( void * )psRegs->oldesp, sizeof( sContext ) );
@@ -422,7 +424,7 @@ void handle_signal_ptrace( Thread_s *psThread, SysCallRegs_s *psRegs )
 
 int handle_signals( int dummy )
 {
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) & dummy;
+	SysCallRegs_s *psRegs = syscall_regs( &dummy );
 	Thread_s *psThread = CURRENT_THREAD;
 	Process_s *psProc = psThread->tr_psProcess;
 	sigset_t sOldBlockMask = psThread->tr_sSigBlock;
@@ -560,6 +562,56 @@ int handle_signals( int dummy )
 	return ( 0 );
 }
 
+/* Interval timers (setitimer(), alarm()).
+ *
+ * One node per (thread, timer): ITIMER_REAL counts wall time and raises
+ * SIGALRM, ITIMER_VIRTUAL counts the thread's CPU time and raises
+ * SIGVTALRM.  ITIMER_PROF counts the CPU time of the whole process: each
+ * timer tick that interrupts a thread of the owner's process uses up one
+ * tick, and on expiry SIGPROF goes to that interrupted thread, so the
+ * signal frame holds the PC that was running.  That is what profil() (and
+ * gprof's gmon) samples, and why every thread of a program is profiled.
+ *
+ * Times are kept in whole timer ticks: values and intervals are rounded up
+ * to the tick, and setitimer() reports the rounded interval back.  glibc's
+ * __profile_frequency() reads the tick rate that way (set a 1us interval,
+ * read it back).  A timer with a zero value but an interval is kept,
+ * disarmed, so that read-back works.
+ */
+
+#define TIMER_TICK_US	( 1000000 / INT_FREQ )
+
+static bigtime_t timeval_to_us( const struct kernel_timeval *psTime )
+{
+	return ( ( bigtime_t )psTime->tv_sec ) * 1000000 + psTime->tv_usec;
+}
+
+static void round_timeval_to_tick( struct kernel_timeval *psTime )
+{
+	bigtime_t nTime = timeval_to_us( psTime );
+
+	if( nTime <= 0 )
+	{
+		psTime->tv_sec = psTime->tv_usec = 0;
+		return;
+	}
+	nTime = ( ( nTime + TIMER_TICK_US - 1 ) / TIMER_TICK_US ) * TIMER_TICK_US;
+	psTime->tv_sec = nTime / 1000000;
+	psTime->tv_usec = nTime % 1000000;
+}
+
+/* Called with g_sTimerListSpinLock held */
+static void unlink_timer( TimerNode_s *psNode )
+{
+	if( psNode->psNext != NULL )
+		psNode->psNext->psPrev = psNode->psPrev;
+	if( psNode->psPrev != NULL )
+		psNode->psPrev->psNext = psNode->psNext;
+	if( g_psFirstTimerNode == psNode )
+		g_psFirstTimerNode = psNode->psNext;
+	psNode->psNext = psNode->psPrev = NULL;
+}
+
 static status_t remove_timer( int nWhich, TimerNode_s **ppsOld )
 {
 	TimerNode_s *psNode = NULL;
@@ -573,13 +625,7 @@ static status_t remove_timer( int nWhich, TimerNode_s **ppsOld )
 	{
 		if( psNode->hThread == hThread && psNode->nWhich == nWhich )
 		{
-			if( psNode->psNext != NULL )
-				psNode->psNext->psPrev = psNode->psPrev;
-			if( psNode->psPrev != NULL )
-				psNode->psPrev->psNext = psNode->psNext;
-			if( g_psFirstTimerNode == psNode )
-				g_psFirstTimerNode = NULL;
-
+			unlink_timer( psNode );
 			break;
 		}
 	}
@@ -590,6 +636,24 @@ static status_t remove_timer( int nWhich, TimerNode_s **ppsOld )
 
 	spinunlock_enable( &g_sTimerListSpinLock, nOldFlags );
 	return nError;
+}
+
+/* (Re)start a node's countdown from nTime microseconds */
+static void arm_timer( TimerNode_s *psNode, bigtime_t nTime, bigtime_t nNow, Thread_s *psThread )
+{
+	switch( psNode->nWhich )
+	{
+		case ITIMER_REAL:
+			psNode->nTimeOut = nNow + nTime;
+			break;
+		case ITIMER_VIRTUAL:
+			psNode->nTimeOut = ( psThread != NULL ? psThread->tr_nCPUTime : 0 ) + nTime;
+			break;
+		default:	/* ITIMER_PROF: process CPU time still to run */
+			psNode->nTimeOut = nTime;
+			break;
+	}
+	psNode->bArmed = ( nTime > 0 );
 }
 
 static status_t insert_timer( int nWhich, struct kernel_itimerval *psValue )
@@ -606,20 +670,16 @@ static status_t insert_timer( int nWhich, struct kernel_itimerval *psValue )
 	}
 	else
 	{
-		bigtime_t nTimeOut;
-
 		psNode->psPrev = NULL;
 		psNode->psNext = NULL;
 
 		memcpy( &psNode->sValue, psValue, sizeof( struct kernel_itimerval ) );
+		round_timeval_to_tick( &psNode->sValue.it_value );
+		round_timeval_to_tick( &psNode->sValue.it_interval );
 
-		nTimeOut = get_system_time();
-		nTimeOut += (psNode->sValue.it_value.tv_sec * 1000000);
-		nTimeOut += psNode->sValue.it_value.tv_usec;
-
-		psNode->nTimeOut = nTimeOut;
 		psNode->hThread = hThread;
 		psNode->nWhich = nWhich;
+		arm_timer( psNode, timeval_to_us( &psNode->sValue.it_value ), get_system_time(), CURRENT_THREAD );
 
 		nOldFlags = spinlock_disable( &g_sTimerListSpinLock );
 
@@ -646,70 +706,96 @@ static status_t insert_timer( int nWhich, struct kernel_itimerval *psValue )
 	return nError;
 }
 
+/* From the timer interrupt, once a tick */
 void send_timer_signals( bigtime_t nCurTime )
 {
 	TimerNode_s *psNode;
+	TimerNode_s *psNext;
+	Thread_s *psCurrent = CURRENT_THREAD;
 	int nOldFlags;
 	int i = 0;
 
 	nOldFlags = spinlock_disable( &g_sTimerListSpinLock );
 
-	for( psNode = g_psFirstTimerNode; psNode != NULL; psNode = psNode->psNext )
+	for( psNode = g_psFirstTimerNode; psNode != NULL; psNode = psNext )
 	{
 		Thread_s *psThread;
+		Thread_s *psTarget = NULL;
 		int nSignal = 0;
 
-		if( psNode->nWhich == ITIMER_REAL && psNode->nTimeOut < nCurTime )
-		{
-			nSignal = SIGALRM;
-		}
-		else
-		{
-			psThread = get_thread_by_handle( psNode->hThread );
-			if( NULL == psThread )
-				continue;
-
-			if( psNode->nTimeOut < psThread->tr_nCPUTime )
-			{
-				if( psNode->nWhich == ITIMER_VIRTUAL )
-					nSignal = SIGVTALRM;
-				else if( psNode->nWhich == ITIMER_PROF )
-					nSignal = SIGTRAP;
-			}
-		}
-		if( nSignal == 0 )
-			continue;
-
-		sys_kill( psNode->hThread, nSignal );
-
-		if( psNode->sValue.it_interval.tv_sec > 0 || psNode->sValue.it_interval.tv_usec > 0 )
-		{
-			/* Re-schedule the timer */
-			bigtime_t nTimeOut;
-
-			nTimeOut = nCurTime;
-			nTimeOut += (psNode->sValue.it_interval.tv_sec * 1000000);
-			nTimeOut += psNode->sValue.it_interval.tv_usec;
-
-			psNode->nTimeOut = nTimeOut;
-		}
-		else
-		{
-			/* Remove the timer */
-			if( psNode->psNext != NULL )
-				psNode->psNext->psPrev = psNode->psPrev;
-			if( psNode->psPrev != NULL )
-				psNode->psPrev->psNext = psNode->psNext;
-			if( g_psFirstTimerNode == psNode )
-				g_psFirstTimerNode = NULL;
-
-			kfree( psNode );
-		}
+		psNext = psNode->psNext;
 
 		if( i++ > 10000 )
 		{
 			printk( "send_timer_signals() looped 10000 times, give up\n" );
 			break;
+		}
+
+		psThread = get_thread_by_handle( psNode->hThread );
+		if( NULL == psThread || psThread->tr_nState == TS_ZOMBIE )
+		{
+			/* The owner has gone: drop its timer */
+			unlink_timer( psNode );
+			kfree( psNode );
+			continue;
+		}
+		if( !psNode->bArmed )
+			continue;
+
+		switch( psNode->nWhich )
+		{
+			case ITIMER_REAL:
+				if( psNode->nTimeOut < nCurTime )
+				{
+					nSignal = SIGALRM;
+					psTarget = psThread;
+				}
+				break;
+			case ITIMER_VIRTUAL:
+				if( psNode->nTimeOut < psThread->tr_nCPUTime )
+				{
+					nSignal = SIGVTALRM;
+					psTarget = psThread;
+				}
+				break;
+			case ITIMER_PROF:
+				if( psCurrent != NULL && psCurrent->tr_psProcess == psThread->tr_psProcess )
+				{
+					SigAction_s *psOwnerHandler = &psThread->tr_apsSigHandlers[SIGPROF - 1];
+					SigAction_s *psCurHandler = &psCurrent->tr_apsSigHandlers[SIGPROF - 1];
+
+					/* Handlers are per thread here and spawn_thread() gives a
+					   new thread none, so SIGPROF would kill a thread started
+					   after profil() set its handler: give it the owner's */
+					if( psOwnerHandler->sa_handler == SIG_DFL || psOwnerHandler->sa_handler == SIG_IGN )
+						break;
+					if( psCurHandler->sa_handler == SIG_DFL )
+						*psCurHandler = *psOwnerHandler;
+
+					psNode->nTimeOut -= TIMER_TICK_US;
+					if( psNode->nTimeOut <= 0 )
+					{
+						nSignal = SIGPROF;
+						psTarget = psCurrent;
+					}
+				}
+				break;
+		}
+		if( nSignal == 0 )
+			continue;
+
+		sys_kill( psTarget->tr_hThreadID, nSignal );
+
+		if( psNode->sValue.it_interval.tv_sec > 0 || psNode->sValue.it_interval.tv_usec > 0 )
+		{
+			/* Re-schedule the timer */
+			arm_timer( psNode, timeval_to_us( &psNode->sValue.it_interval ), nCurTime, psThread );
+		}
+		else
+		{
+			/* Expired: remove the timer */
+			unlink_timer( psNode );
+			kfree( psNode );
 		}
 	}
 
@@ -718,25 +804,34 @@ void send_timer_signals( bigtime_t nCurTime )
 
 int sys_setitimer( int nWhich, struct kernel_itimerval *psNew, struct kernel_itimerval *psOld )
 {
+	TimerNode_s *psOldNode;
+	struct kernel_itimerval sValue;
+	struct kernel_itimerval sOldValue;
 	int nError = 0;
 
-	if( nWhich > ITIMER_PROF )
-		nError = -EINVAL;
-	else
+	if( nWhich < ITIMER_REAL || nWhich > ITIMER_PROF )
+		return -EINVAL;
+
+	/* A NULL new value disarms the timer, as on Linux */
+	memset( &sValue, 0, sizeof( sValue ) );
+	if( psNew != NULL && memcpy_from_user( &sValue, psNew, sizeof( sValue ) ) < 0 )
+		return -EFAULT;
+
+	memset( &sOldValue, 0, sizeof( sOldValue ) );
+	if( remove_timer( nWhich, &psOldNode ) == EOK )
 	{
-		TimerNode_s *psOldNode;
-		struct kernel_itimerval sValue;
+		sOldValue = psOldNode->sValue;
+		kfree( psOldNode );
+	}
+	if( psOld != NULL && memcpy_to_user( psOld, &sOldValue, sizeof( sOldValue ) ) < 0 )
+		nError = -EFAULT;
 
-		if( remove_timer( nWhich, &psOldNode ) == EOK )
-		{
-			if( NULL != psOld )
-				memcpy_to_user( psOld, &psOldNode->sValue, sizeof( struct kernel_itimerval ) );
-			kfree( psOldNode );
-		}
+	if( timeval_to_us( &sValue.it_value ) > 0 || timeval_to_us( &sValue.it_interval ) > 0 )
+	{
+		int nInsertError = insert_timer( nWhich, &sValue );
 
-		memcpy_from_user( &sValue, psNew, sizeof( sValue ) );
-		if( sValue.it_value.tv_sec > 0 || sValue.it_value.tv_usec > 0 )
-			nError = insert_timer( nWhich, &sValue );
+		if( nInsertError != EOK )
+			nError = -nInsertError;
 	}
 
 	return nError;
@@ -746,28 +841,30 @@ int sys_getitimer( int nWhich, struct kernel_itimerval *psValue )
 {
 	TimerNode_s *psNode;
 	thread_id hThread = sys_get_thread_id( NULL );
+	struct kernel_itimerval sValue;
 	int nOldFlags;
-	int nError = 0;
 
-	if( nWhich > ITIMER_PROF || psValue == NULL )
-		nError = -EINVAL;
-	else
+	if( nWhich < ITIMER_REAL || nWhich > ITIMER_PROF || psValue == NULL )
+		return -EINVAL;
+
+	memset( &sValue, 0, sizeof( sValue ) );
+
+	nOldFlags = spinlock_disable( &g_sTimerListSpinLock );
+
+	for( psNode = g_psFirstTimerNode; psNode != NULL; psNode = psNode->psNext )
 	{
-		nOldFlags = spinlock_disable( &g_sTimerListSpinLock );
-
-		for( psNode = g_psFirstTimerNode; psNode != NULL; psNode = psNode->psNext )
+		if( psNode->hThread == hThread && psNode->nWhich == nWhich )
 		{
-			if( psNode->hThread == hThread && psNode->nWhich == nWhich )
-			{
-				memcpy_to_user( psValue, &psNode->sValue, sizeof( struct kernel_itimerval ) );
-				break;
-			}
+			sValue = psNode->sValue;
+			break;
 		}
-
-		spinunlock_enable( &g_sTimerListSpinLock, nOldFlags );
 	}
 
-	return nError;
+	spinunlock_enable( &g_sTimerListSpinLock, nOldFlags );
+
+	if( memcpy_to_user( psValue, &sValue, sizeof( sValue ) ) < 0 )
+		return -EFAULT;
+	return 0;
 }
 
 unsigned int sys_alarm( const unsigned int nSeconds )

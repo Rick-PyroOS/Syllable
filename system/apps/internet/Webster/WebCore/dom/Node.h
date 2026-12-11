@@ -23,6 +23,7 @@
 
 #ifndef Node_h
 #define Node_h
+#include <stdio.h>
 
 #include "DeprecatedString.h"
 #include "DocPtr.h"

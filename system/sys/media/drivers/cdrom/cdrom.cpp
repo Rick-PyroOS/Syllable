@@ -17,6 +17,8 @@
  *  MA 02111-1307, USA
  */
  
+#include <string.h>
+#include <stdlib.h>
 #include <media/input.h>
 #include <media/addon.h>
 #include <atheos/cdrom.h>

@@ -161,11 +161,13 @@ void EditorClientSyllable::clearUndoRedoOperations()
 bool EditorClientSyllable::canUndo() const
 {
     //return m_page->undoStack()->canUndo();
+    return false;
 }
 
 bool EditorClientSyllable::canRedo() const
 {
     //return m_page->undoStack()->canRedo();
+    return false;
 }
 
 void EditorClientSyllable::undo()

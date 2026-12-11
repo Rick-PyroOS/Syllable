@@ -8,6 +8,7 @@
 
 #ifndef OBJECT_H
 #define OBJECT_H
+#include <stdlib.h>
 
 #include <aconf.h>
 

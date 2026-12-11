@@ -20,6 +20,10 @@
 #ifndef	__F_KERNEL_THREADS_H__
 #define	__F_KERNEL_THREADS_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <syllable/threads.h>
 
@@ -51,5 +55,9 @@ status_t sys_rename_thread( thread_id hThread, const char* pzNewName );
 status_t sys_snooze( bigtime_t nTimeout );
 int	sys_exit( int nCode );
 int	do_exit( int nCode );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_THREADS_H__ */

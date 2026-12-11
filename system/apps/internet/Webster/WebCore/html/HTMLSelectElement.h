@@ -23,6 +23,7 @@
 
 #ifndef HTMLSelectElement_h
 #define HTMLSelectElement_h
+#include <stdio.h>
 
 #include "Event.h"
 #include "HTMLCollection.h"

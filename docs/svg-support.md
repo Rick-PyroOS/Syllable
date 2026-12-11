@@ -1,6 +1,6 @@
 # SVG support: what we have, its limits, and the road to full SVG
 
-2026-11-08. Written from `~/Code/Rick-PyroOS/Syllable` (branch `feat/svg`) after the first working build of the SVG translator. Version numbers and dependency floors marked **verify** come from memory, not from the source tarballs; check them against each package's `configure.ac` / `meson.build` before planning work on them.
+2026-11-08, pruned 2026-12-06 (the GLib, libffi, HarfBuzz and Pango upgrades are done). Written from `~/Code/Rick-PyroOS/Syllable` (branch `feat/svg`) after the first working build of the SVG translator. Version numbers and dependency floors marked **verify** come from memory, not from the source tarballs; check them against each package's `configure.ac` / `meson.build` before planning work on them.
 
 ## 1. What we have today
 
@@ -9,11 +9,11 @@
 | librsvg 2.22.3 (2008) | `cmake/ports/30-cairo.cmake`, `Builder/packages/librsvg-2.22.3` | Built from GNOME's release tarball, downloaded like the other ports. Library only, with the port's own Makefile and `config.h`: upstream `configure` requires gdk-pixbuf. The port's patch includes the GdkPixbuf stand-in and skips embedded raster images. Installed in `/usr/librsvg/2.22.3`. |
 | GdkPixbuf stand-in | `Builder/packages/librsvg-2.22.3/patches/gdk-pixbuf.[ch]` | A small GObject holding an RGB(A) buffer, with the accessors librsvg uses. Enough for filters and `rsvg_handle_get_pixbuf()`. It has no image loaders. |
 | SVG translator | `system/sys/translators/svg/svgtrans.cpp` | Reads the whole document, has librsvg draw it with cairo into a buffer, un-premultiplies the alpha, and emits one `CS_RGB32` frame. Identify looks for the opening `svg` tag in the first 8 KB. Links libpthread. |
-| `BitmapImage::Load()` fix | `system/sys/appserver/libsyllable/gui/image.cpp` | Sends the final `AddData()` call even when the file size is an exact multiple of 8 KB (the translator draws only on that call). |
+| `BitmapImage::Load()` fix | `system/sys/libraries/libsyllable/gui/image.cpp` | Sends the final `AddData()` call even when the file size is an exact multiple of 8 KB (the translator draws only on that call). |
 | File type | AView (`main.cpp`, `MSG_MIMETYPE_IMAGE_SVG` in all 13 catalogs), `system/image/registrar-types.json`, `system/other/icons/filetypes/image_svg.png` | `image/svg+xml`, extension `svg`, handled by AView. |
 | Test files | `system/image/home/root/Desktop/SVG-Examples/` | Jonas' svgviewer examples, `transparency.svg`, `exactly-16384-bytes.svg`. |
 
-Dependencies, all from `30-cairo.cmake` and built with GCC 9.5.0: GLib 2.14.4 (no threads), cairo 1.4.14, Pango 1.20.2, FreeType 2.3.9, fontconfig 2.5.0, libxml2 2.7.8 (shared).
+Dependencies, all from `30-cairo.cmake` and built with GCC 9.5.0: GLib 2.90.2 (with threads), cairo 1.18.4, Pango 1.58.2, FreeType 2.14.3, fontconfig 2.18.4, libxml2 2.7.8 (shared).
 
 ## 2. Limits
 
@@ -46,19 +46,19 @@ The translator API turns a file into pixels once. That decides several things:
 
 | Dependency | 2.40 needs (approx.) | We have | Gap |
 |---|---|---|---|
-| GLib | ≥ 2.12, GIO | 2.14.4 | 2.40's GIO use (GFile, GInputStream) needs a newer GLib. 2.30.3 is in `Syllable-Ports/archives`. GLib ≥ 2.29 needs libffi, a new port. |
+| GLib | ≥ 2.12, GIO | 2.90.2, with libffi 3.8.3 | Done. |
 | gdk-pixbuf | ≥ 2.20, real (not optional) | stand-in | Port gdk-pixbuf 2.24.1 (in `Syllable-Ports/archives`). It needs GLib ≥ 2.25 (**verify**), so it comes after the GLib upgrade. Build its PNG and JPEG loaders built-in (`--with-included-loaders`), since GModule loading is off. |
 | libcroco | ≥ 0.6.1, **required** in 2.40 | none | New port, Section 4. |
-| cairo | ≥ 1.2 (newer for some features) | 1.4.14 | Probably fine; check `configure.ac`. |
-| Pango | ≥ 1.38 (**verify**) | 1.20.2 | Pango 1.29.4 is in `Syllable-Ports/archives`; 1.38+ needs HarfBuzz (another port). This is likely the biggest chain. |
+| cairo | ≥ 1.2 (newer for some features) | 1.18.4 | Fine. |
+| Pango | ≥ 1.38 (**verify**) | 1.58.2, with HarfBuzz 15.2.0 | Done. |
 | libxml2 | ≥ 2.7 | 2.7.8 shared | Fine. |
 
 ### 3.3 Order
 
-1. libffi port, then GLib 2.30.3 (shared, SYSROOT) in place of 2.14.4. Rebuild Pango and anything else that links GLib.
-2. gdk-pixbuf 2.24.1 with built-in loaders.
+1. ~~libffi and a newer GLib~~ Done (GLib 2.90.2, `30-cairo.cmake`).
+2. gdk-pixbuf with built-in loaders (2.24.1 was picked for GLib 2.30; with GLib 2.90 a current gdk-pixbuf may fit better, **verify**).
 3. libcroco (Section 4).
-4. HarfBuzz and a newer Pango, if 2.40 really needs Pango ≥ 1.38 (**verify** first; if an older 2.3x librsvg works with Pango 1.29, stopping there is a reasonable midpoint).
+4. ~~HarfBuzz and a newer Pango~~ Done (HarfBuzz 15.2.0, Pango 1.58.2).
 5. librsvg 2.40.x with its own `configure` (no more custom Makefile or stand-in). Its public API is the same `rsvg_handle_*` plus `rsvg_handle_render_cairo()`, so the translator should need no changes beyond dropping `rsvg_init()` (deprecated) and possibly `g_type_init()`.
 6. Retire `Builder/packages/librsvg-2.22.3` and the stand-in.
 
@@ -96,6 +96,8 @@ Draw the first frame (the document's state before any animation), which is what 
 
 ## 6. Scalable SVG in the GUI (beyond the translator)
 
+Partly done on `cairo`: libos has `graphics::SvgImage` (nanosvg, `svgimage.cpp`, c5e64de3), which rasterises an SVG at any size. The theme's control glyphs, title bar buttons and cursors use it. Still to do is the general image class for icons and AView:
+
 To draw SVGs sharply at any size (icons, AView zoom, HiDPI), add an `os::Image` subclass, for example `SVGImage` in libsyllable:
 
 - holds the `RsvgHandle` (parsed once);
@@ -115,7 +117,6 @@ The translator stays for generic code paths that only know `BitmapImage`.
 | 3 | `.svgz` through zlib in the translator (2.2.2) | small | — |
 | 4 | Stand-in `GdkPixbufLoader` over Syllable translators (2.2.1) | medium | — |
 | 5 | `SVGImage` class, used by AView zoom and icons (Section 6) | medium | — |
-| 6 | libffi, GLib 2.30, gdk-pixbuf 2.24 | large | — |
-| 7 | HarfBuzz and newer Pango, if needed | large | 6 |
-| 8 | librsvg 2.40.x, retire the 2.22 port | medium | 2, 6, 7 |
-| 9 | Animation and scripting through WebKit | large | `docs/webster-webkit-upgrade.md` |
+| 6 | gdk-pixbuf (libffi and GLib are done) | medium | — |
+| 7 | librsvg 2.40.x, retire the 2.22 port | medium | 2, 6 |
+| 8 | Animation and scripting through WebKit | large | `docs/webster-webkit-upgrade.md` |

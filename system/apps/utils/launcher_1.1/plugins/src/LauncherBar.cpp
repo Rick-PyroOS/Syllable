@@ -30,6 +30,7 @@
 	
 ************************************************************/
 
+#include <stdio.h>
 #include "../../include/launcher_plugin.h"
 #include "../../include/launcher_bar.h"
 

@@ -20,6 +20,7 @@
 
 #ifndef KJS_IDENTIFIER_H
 #define KJS_IDENTIFIER_H
+#include <stdio.h>
 
 #include "ustring.h"
 

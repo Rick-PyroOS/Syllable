@@ -25,6 +25,7 @@
 
 
 #include "config.h"
+#include <string.h>
 #include "CString.h"
 #include "DeprecatedCString.h"
 

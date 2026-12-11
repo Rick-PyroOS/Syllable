@@ -17,6 +17,9 @@
  * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#include <limits.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include "posix/errno.h"
 #include <unistd.h>
 

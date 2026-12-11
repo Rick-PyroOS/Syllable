@@ -20,10 +20,18 @@
 #ifndef __F_KERNEL_UIO_H__
 #define __F_KERNEL_UIO_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <posix/uio.h>
 
 ssize_t	readv( int nFile, const struct iovec* psVector, int nCount );
 ssize_t	writev( int nFile, const struct iovec* psVector, int nCount );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_UIO_H__ */

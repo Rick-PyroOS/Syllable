@@ -14,6 +14,8 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 
+#include <stdlib.h>
+#include <unistd.h>
 #include "exe.h"
 
 ExeWindow::ExeWindow(Window* pcWindow) : Window(Rect(0,0,250,140),"EXE","Make Self-Extracting File",WND_NOT_RESIZABLE | WND_NO_DEPTH_BUT | WND_NO_ZOOM_BUT | WND_NOT_MOVEABLE)

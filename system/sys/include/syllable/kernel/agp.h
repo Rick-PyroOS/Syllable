@@ -54,6 +54,10 @@
 #ifndef __F_KERNEL_AGP_H_
 #define __F_KERNEL_AGP_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <kernel/pci.h>
 #include <kernel/agpgart.h>
@@ -222,6 +226,10 @@ typedef struct
 } AGP_bus_s;
 
 void memory_info(void *pHandle, AGP_Memory_Info_s *psMemInfo);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_AGP_H_ */
 

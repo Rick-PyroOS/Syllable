@@ -1,3 +1,5 @@
+#include <string.h>
+#include <unistd.h>
 #include "extract.h"
 
 ExtractWindow::ExtractWindow(Window* pcParent, const String& cExtract, const String& cPath): Window(Rect(0,0,200,75),"extract_win","Extract To:", WND_NO_ZOOM_BUT | WND_NO_DEPTH_BUT | WND_NOT_MOVEABLE | WND_NOT_RESIZABLE | WID_TRANSPARENT)

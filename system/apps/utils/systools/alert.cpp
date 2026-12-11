@@ -2,6 +2,9 @@
 // by jonas.sundstrom@kirilla.com 
 // with enhancements by Rick Caudill(cau0730@cup.edu)
 
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include <util/application.h>
 #include <gui/requesters.h>
 #include <util/string.h>

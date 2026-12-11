@@ -21,6 +21,7 @@
 /* THIS IS A HACK OF THE LIBSYLLABLE IMAGEBUTTON CLASS WITH SUPPORT FOR MOUSEOVER IMAGES */
  
  
+#include <algorithm>
 #include "cimagebutton.h"
 #include <storage/memfile.h>
 #include <typeinfo>

@@ -15,6 +15,10 @@
 // Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 
 
+#include <limits.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include <gui/textview.h>
 #include <gui/font.h>
 #include <gui/layoutview.h>

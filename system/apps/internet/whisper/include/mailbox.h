@@ -195,7 +195,7 @@ class MailboxId
 		os::String GetName( void ){return m_cName;};
 		void SetName( os::String cName ){m_cName = cName;};
 
-		MailboxId & operator=( MailboxId &cId )
+		MailboxId & operator=( const MailboxId &cId )
 		{
 			m_cIdentifier = cId.m_cIdentifier;
 			m_cName = cId.m_cName;

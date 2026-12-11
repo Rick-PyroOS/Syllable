@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "transferthread.h"
 #include "job.h"
 #include "server.h"

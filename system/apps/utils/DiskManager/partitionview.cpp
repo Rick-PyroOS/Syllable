@@ -1,3 +1,5 @@
+#include <limits.h>
+#include <string.h>
 #include <stdio.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
@@ -1934,7 +1936,7 @@ void PartitionView::HandleMessage( os::Message * pcMessage )
 				break;
 			}
 			int nSpacing = ( m_pcParent->IsExtended(  ) )? 1 : 0;
-			off_t nValue = ( off_t )floor( m_pcStartSpinner->GetValue(  ) );
+			off_t nValue = ( off_t )floor( m_pcStartSpinner->GetValue(  ).AsDouble() );
 
 			m_pcPInfo->m_nStart = nValue;
 
@@ -1966,7 +1968,7 @@ void PartitionView::HandleMessage( os::Message * pcMessage )
 				break;
 			}
 			int nSpacing = ( m_pcParent->IsExtended(  ) )? 1 : 0;
-			off_t nValue = ( off_t )floor( m_pcEndSpinner->GetValue(  ) );
+			off_t nValue = ( off_t )floor( m_pcEndSpinner->GetValue(  ).AsDouble() );
 
 			m_pcPInfo->m_nEnd = nValue;
 			uint nIndex = std::find( m_pcParent->m_cPartitionViews.begin(  ), m_pcParent->m_cPartitionViews.end(  ), this ) - m_pcParent->m_cPartitionViews.begin(  );

@@ -70,6 +70,7 @@
 
 #ifndef FTPDirectoryParser_h
 #define FTPDirectoryParser_h
+#include <string.h>
 
 #include "PlatformString.h"
 

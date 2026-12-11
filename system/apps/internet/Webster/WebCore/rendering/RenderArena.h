@@ -34,6 +34,7 @@
 
 #ifndef RenderArena_h
 #define RenderArena_h
+#include <stdlib.h>
 
 #include "Arena.h"
 

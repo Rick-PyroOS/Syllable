@@ -9,6 +9,10 @@
 #ifndef __F_KERNEL_RESOURCE_H__
 #define __F_KERNEL_RESOURCE_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 typedef struct __Resource_s	Resource_s;
@@ -88,6 +92,10 @@ int insert_resource(Resource_s * psParent, Resource_s * psNew);
 int adjust_resource(Resource_s * psRes, uint nStart, uint nSize);
 Resource_s * __request_region(Resource_s * psParent, uint nStart, uint nSize, const char * pzName);
 void __release_region(Resource_s * psParent, uint nStart, uint nSize);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_RESOURCE_H__ */
 

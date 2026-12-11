@@ -10,7 +10,7 @@
 #include <gui/frameview.h>
 #include <gui/stringview.h>
 #include <util/message.h>
-#include <fstream.h>
+#include <fstream>	// pre-standard <fstream.h> is gone from GCC 9.5's libstdc++
 #include <storage/filereference.h>
 #include <gui/tabview.h>
 #include <gui/requesters.h>

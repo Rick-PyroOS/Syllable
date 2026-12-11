@@ -1,3 +1,5 @@
+#include <string.h>
+#include <stdio.h>
 #include "application.h"
 #include "commonfuncs.h"
 #include "messages.h"

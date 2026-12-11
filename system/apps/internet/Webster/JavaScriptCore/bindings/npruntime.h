@@ -67,6 +67,7 @@
  */
 #ifndef _NP_RUNTIME_H_
 #define _NP_RUNTIME_H_
+#include <string.h>
 
 #ifdef __cplusplus
 extern "C" {

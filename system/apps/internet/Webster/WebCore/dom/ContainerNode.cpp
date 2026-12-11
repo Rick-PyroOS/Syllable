@@ -21,6 +21,7 @@
  */
 
 #include "config.h"
+#include <unistd.h>
 #include "ContainerNode.h"
 
 #include "DeleteButtonController.h"

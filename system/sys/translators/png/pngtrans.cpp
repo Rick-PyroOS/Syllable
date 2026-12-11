@@ -154,7 +154,7 @@ PNGTrans::PNGTrans( bool bWriteMode )
 			throw std::bad_alloc();
 		}
 
-		if ( setjmp( m_psPNGStruct->jmpbuf ) ) {
+		if ( setjmp( png_jmpbuf( m_psPNGStruct ) ) ) {
 			png_destroy_write_struct( &m_psPNGStruct, (png_infopp)NULL);
 			throw std::bad_alloc();
 		}
@@ -176,7 +176,7 @@ PNGTrans::PNGTrans( bool bWriteMode )
 			throw std::bad_alloc();
 		}
 
-		if ( setjmp( m_psPNGStruct->jmpbuf ) ) {
+		if ( setjmp( png_jmpbuf( m_psPNGStruct ) ) ) {
 			png_destroy_read_struct( &m_psPNGStruct, &m_psPNGInfo, (png_infopp)NULL );
 			throw std::bad_alloc();
 		}
@@ -363,9 +363,13 @@ bool PNGTrans::AppendToRowBuffer( void )
 
 status_t PNGTrans::AddData( const void* pData, size_t nLen, bool bFinal )
 {
+	/* a libpng error earlier destroyed the png struct */
+	if( m_psPNGStruct == NULL )
+		return -1;
+
 	if( !m_bWriteMode ) {
 	//	dbprintf("PNG-Read: AddData()\n");
-		if ( setjmp( m_psPNGStruct->jmpbuf ) ) {
+		if ( setjmp( png_jmpbuf( m_psPNGStruct ) ) ) {
 			png_destroy_read_struct( &m_psPNGStruct, &m_psPNGInfo, (png_infopp)NULL );
 			return -1;
 		}
@@ -373,6 +377,14 @@ status_t PNGTrans::AddData( const void* pData, size_t nLen, bool bFinal )
 		png_process_data( m_psPNGStruct, m_psPNGInfo, (png_bytep)pData, nLen );
 		return 0;
 	} else {
+		/* libpng reports write errors (bad dimensions, a failed write) by
+		   longjmp(); without this it would jump into the constructor's
+		   stack frame, which is gone */
+		if ( setjmp( png_jmpbuf( m_psPNGStruct ) ) ) {
+			png_destroy_write_struct( &m_psPNGStruct, &m_psPNGInfo );
+			return -1;
+		}
+
 		m_cInBuffer.Write( pData, nLen );
 	//	dbprintf("PNG-Write: Data added!\n");
 		if( m_eState == STATE_INIT && m_cInBuffer.Size() > (ssize_t)sizeof( BitmapHeader ) ) {
@@ -440,7 +452,7 @@ public:
 	if ( nLen < 4 ) {
 	    return( TranslatorFactory::ERR_NOT_ENOUGH_DATA );
 	}
-	if ( png_check_sig( (png_bytep)pData, nLen ) ) {
+	if ( png_sig_cmp( (png_bytep)pData, 0, nLen ) == 0 ) {
 	    return( 0 );
 	}
 	return( TranslatorFactory::ERR_UNKNOWN_FORMAT );

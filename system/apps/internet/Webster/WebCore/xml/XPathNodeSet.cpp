@@ -24,6 +24,8 @@
  */
 
 #include "config.h"
+#include <algorithm>
+#include <limits.h>
 
 #if ENABLE(XPATH)
 #include "XPathNodeSet.h"

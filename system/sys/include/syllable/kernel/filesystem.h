@@ -20,6 +20,10 @@
 #ifndef	__F_KERNEL_FILESYSTEM_H__
 #define	__F_KERNEL_FILESYSTEM_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <kernel/fs_attribs.h>
 #include <kernel/atomic.h>
@@ -260,5 +264,9 @@ status_t notify_node_monitors( int nEvent, dev_t nDevice, ino_t nOldDir, ino_t n
 
 int	get_vnode( int nDev, ino_t nInode, void** pNode );
 int	put_vnode( int nDev, ino_t nInode );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/*	__F_KERNEL_FILESYSTEM_H__	*/

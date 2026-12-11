@@ -24,6 +24,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "DeprecatedStringList.h"
 
 namespace WebCore {

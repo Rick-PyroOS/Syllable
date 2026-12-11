@@ -19,6 +19,8 @@
  */
 
 #include "config.h"
+#include <stdlib.h>
+#include <stdio.h>
 #include "property_map.h"
 
 #include "object.h"

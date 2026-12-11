@@ -1,3 +1,4 @@
+#include <string.h>
 #include "radiomenu.h"
 
 using namespace os;

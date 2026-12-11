@@ -8,6 +8,7 @@
 
 #ifndef GHASH_H
 #define GHASH_H
+#include <stdio.h>
 
 #include <aconf.h>
 

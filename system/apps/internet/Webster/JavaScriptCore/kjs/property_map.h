@@ -21,6 +21,7 @@
 
 #ifndef KJS_PROPERTY_MAP_H_
 #define KJS_PROPERTY_MAP_H_
+#include <stdio.h>
 
 #include "identifier.h"
 #include "protect.h"

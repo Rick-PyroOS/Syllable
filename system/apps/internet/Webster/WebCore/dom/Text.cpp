@@ -20,6 +20,8 @@
  */
 
 #include "config.h"
+#include <algorithm>
+#include <string.h>
 #include "Text.h"
 
 #include "Document.h"

@@ -23,6 +23,7 @@
 
 #ifndef HTMLTokenizer_h
 #define HTMLTokenizer_h
+#include <unistd.h>
 
 #include "DeprecatedPtrQueue.h"
 #include "NamedMappedAttrMap.h"

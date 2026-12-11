@@ -20,6 +20,7 @@
  
 /* This plugins registers coldfish in the registrar server */
 
+#include <stdio.h>
 #include "../../coldfish/CFPlugin.h"
 #include <util/event.h>
 

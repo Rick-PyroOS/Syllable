@@ -30,6 +30,7 @@
  */
 
 #include "config.h"
+#include <algorithm>
 #include "ScrollView.h"
 #include "FloatRect.h"
 #include "IntPoint.h"

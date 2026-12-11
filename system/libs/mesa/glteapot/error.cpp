@@ -3,6 +3,7 @@
 	This file may be used under the terms of the Be Sample Code License.
 */
 
+#include <stdio.h>
 #include "error.h"
 
 void

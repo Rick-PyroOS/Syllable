@@ -29,3 +29,16 @@ images and releases after it: `out/syllable-VERSION.qcow2`,
 
 
 
+
+Building libos (system/sys/libraries/libos)
+---
+The CMake build makes what libos needs as ports (`cmake/ports/30-cairo.cmake`),
+cross-built with GCC 9.5.0, most of them with Meson: cairo 1.18, Pango 1.58,
+GLib 2.90 (with PCRE2 and libffi), HarfBuzz, FriBidi, fontconfig 2.18,
+FreeType 2.14, pixman 0.46, Expat and librsvg 2.22.  `sb build libos` builds
+them first.  libos's public headers don't include Pango or GLib; its graphics
+sources share one Pango font map, lock and set of font options
+(`graphics/pangosupport.h`).
+
+
+

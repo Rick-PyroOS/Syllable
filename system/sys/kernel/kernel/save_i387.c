@@ -244,6 +244,10 @@ void restore_i387( struct _fpstate *buf )
 }
 
 
+/* These two are plain (non-static) "inline" and are called from other files
+ * (fault.c, schedule.c, fork.c), so they rely on GNU89 inline semantics to get
+ * an external symbol.  GCC 4.3+ needs -fgnu89-inline for that; it is set for
+ * every C target in cmake/Syllable.cmake. */
 inline void load_fpu_state( union i3FPURegs_u *pState )
 {
 	if ( g_asProcessorDescs[g_nBootCPU].pi_bHaveFXSR )

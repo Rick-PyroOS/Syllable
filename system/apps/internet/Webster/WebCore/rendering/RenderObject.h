@@ -24,6 +24,8 @@
 
 #ifndef RenderObject_h
 #define RenderObject_h
+#include <limits.h>
+#include <stdio.h>
 
 #include "CachedResourceClient.h"
 #include "Document.h"

@@ -21,6 +21,8 @@
 
 #ifndef WTF_ListHashSet_h
 #define WTF_ListHashSet_h
+#include <string.h>
+#include <stdio.h>
 
 #include "Assertions.h"
 #include "HashSet.h"
@@ -381,7 +383,8 @@ namespace WTF {
         std::swap(m_head, other.m_head);
         std::swap(m_tail, other.m_tail);
         m_allocator.swap(other.m_allocator);
-        return *this;
+        // (was "return *this;" in a void function: GCC 4.1.2 never checked it in a
+        // template that wasn't instantiated, GCC 9.5 does)
     }
 
     template<typename T, typename U>

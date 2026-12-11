@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <util/application.h>
 #include <gui/image.h>
 #include <gui/requesters.h>

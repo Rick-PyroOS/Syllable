@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_NET_DEVICE_H__
 #define __F_KERNEL_NET_DEVICE_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <net/nettypes.h>
 #include <net/if.h>
 
@@ -125,5 +129,9 @@ struct net_device_stats
 /* Get the private data from the net_device */
 #define netdev_priv(dev) \
 	(dev)->priv
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_NET_DEVICE__H__ */

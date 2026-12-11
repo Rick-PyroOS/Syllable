@@ -56,8 +56,11 @@
 #else
 #define	__assertw( expr ) do {if ( !( __likely(expr) ) ) 					\
   dbprintf( "Assertion failure (" #expr ")\n"							\
-	  "file: " __FILE__ " function: %s() line: %d\n%p\n%p\n",				\
-	  __FUNCTION__, __LINE__, __builtin_return_address(0), __builtin_return_address(1)	\
+	  "file: " __FILE__ " function: %s() line: %d\n%p\n",				\
+	  __FUNCTION__, __LINE__, __builtin_return_address(0)	\
 	  ); } while(0)
+/* (__builtin_return_address(1) was dropped: it walks the %ebp chain, and
+   userland is built without frame pointers since GCC 9.5 (-O2 omits them), so
+   it could crash inside a failing assertion.) */
 #endif
 

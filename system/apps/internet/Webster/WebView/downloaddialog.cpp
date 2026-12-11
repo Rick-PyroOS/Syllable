@@ -18,6 +18,9 @@
  *  MA 02111-1307, USA
  */
 
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include <webview/downloaddialog.h>
 
 #include <ResourceRequest.h>

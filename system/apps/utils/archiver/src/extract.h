@@ -6,7 +6,7 @@
 #include <gui/textview.h>
 #include <gui/desktop.h>
 #include <util/message.h>
-#include <fstream.h>
+#include <fstream>	// pre-standard <fstream.h> is gone from GCC 9.5's libstdc++
 #include <string.h>
 #include <unistd.h>
 #include <stdio.h>

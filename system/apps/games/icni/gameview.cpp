@@ -1,3 +1,5 @@
+#include <time.h>
+#include <stdlib.h>
 #include "gameview.h"
 #include "ids.h"
 #include <util/locale.h>

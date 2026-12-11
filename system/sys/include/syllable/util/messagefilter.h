@@ -21,6 +21,7 @@
 #ifndef __F_UTIL_MESSAGEFILTER_H__
 #define __F_UTIL_MESSAGEFILTER_H__
 
+#include <atheos/types.h>
 #include <list>
 
 namespace os

@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_SPINLOCK_H__
 #define __F_KERNEL_SPINLOCK_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <kernel/atomic.h>
 #include <kernel/irq.h>
@@ -93,6 +97,11 @@ static inline void spinunlock( SpinLock_s* psLock )
   atomic_dec( &psLock->sl_nNest );
   if ( atomic_read( &psLock->sl_nNest ) == 0 ) {
     psLock->sl_nProc = -1;
+    /* Compiler barrier: atomic_set() is a plain (volatile) store, and GCC 9.5
+       may otherwise sink the critical section's ordinary stores past it, out
+       of the lock.  (x86 keeps stores in order in hardware; this stops the
+       compiler.)  atomic_swap() in spinlock() already has "memory". */
+    __asm__ __volatile__( "" : : : "memory" );
     atomic_set( &psLock->sl_nLocked, 0 );
   }
 }
@@ -143,5 +152,9 @@ status_t  spinunlock_and_suspend( sem_id hWaitQueue, SpinLock_s* psLock, uint32_
 
 #define spinlock_cli( lock, flags ) flags = cli(); spinlock( lock )
 #define spinunlock_restore( lock, flags ) spinunlock( lock ); put_cpu_flags( flags )
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_SPINLOCK_H__ */

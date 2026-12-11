@@ -24,6 +24,7 @@
  */
 
 #include "config.h"
+#include <unistd.h>
 #include "RenderTreeAsText.h"
 
 #include "CharacterNames.h"

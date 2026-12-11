@@ -23,6 +23,7 @@
  */
 
 #include "config.h"
+#include <string.h>
 #include "StringImpl.h"
 
 #include "AtomicString.h"

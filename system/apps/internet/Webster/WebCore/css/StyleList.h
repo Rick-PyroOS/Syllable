@@ -23,6 +23,7 @@
 
 #ifndef StyleList_h
 #define StyleList_h
+#include <stdio.h>
 
 #include "StyleBase.h"
 #include <wtf/PassRefPtr.h>

@@ -9,6 +9,7 @@
 
 #ifndef LIBPST_H
 #define LIBPST_H
+#include <limits.h>
 
 #ifndef  _MSC_VER
 

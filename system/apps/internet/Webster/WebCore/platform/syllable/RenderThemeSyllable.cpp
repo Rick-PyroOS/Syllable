@@ -24,6 +24,7 @@
  */
 
 #include "config.h"
+#include <unistd.h>
 #include <gui/view.h>
 
 #include "Document.h"

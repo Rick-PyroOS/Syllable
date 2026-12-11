@@ -15,6 +15,8 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 
+#include <string.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <gui/image.h>
 #include <util/application.h>
@@ -24,6 +26,8 @@
 #include "mainwindow.h"
 #include "messages.h"
 #include "resources/Font.h"
+// libos's, by path (CMakeLists.txt): it needs only <gui/font.h>, the same here
+#include "fontdefaults.h"
 
 MainWindow::MainWindow(const os::Rect& cFrame) : os::Window(cFrame, "MainWindow", MSG_MAINWND_TITLE, /*os::WND_NOT_RESIZABLE*/ 0)
 {
@@ -409,26 +413,33 @@ void MainWindow::Revert()
 
 void MainWindow::Default()
 {
-  // Set sane system defaults
-  cNorDefFam = "DejaVu Sans";
-  cNorDefSty = "Book";
-  cNorDefSiz = 8.5f;
+  // The system's defaults (os/gui/fontdefaults.h, shared with the appserver)
+  const os::default_font_s* psFont;
 
-  cBldDefFam = "DejaVu Sans";
-  cBldDefSty = "Bold";
-  cBldDefSiz = 8.0f;
+  psFont = os::get_default_font( DEFAULT_FONT_REGULAR );
+  cNorDefFam = psFont->pzFamily;
+  cNorDefSty = psFont->pzStyle;
+  cNorDefSiz = psFont->vSize;
 
-  cFxdDefFam = "DejaVu Sans Mono";
-  cFxdDefSty = "Book";
-  cFxdDefSiz = 8.5f;
+  psFont = os::get_default_font( DEFAULT_FONT_BOLD );
+  cBldDefFam = psFont->pzFamily;
+  cBldDefSty = psFont->pzStyle;
+  cBldDefSiz = psFont->vSize;
 
-  cWndDefFam = "DejaVu Sans";
-  cWndDefSty = "Condensed";
-  cWndDefSiz = 8.0f;
+  psFont = os::get_default_font( DEFAULT_FONT_FIXED );
+  cFxdDefFam = psFont->pzFamily;
+  cFxdDefSty = psFont->pzStyle;
+  cFxdDefSiz = psFont->vSize;
 
-  cTWdDefFam = "DejaVu Sans";
-  cTWdDefSty = "Condensed";
-  cTWdDefSiz = 7.0f;
+  psFont = os::get_default_font( DEFAULT_FONT_WINDOW );
+  cWndDefFam = psFont->pzFamily;
+  cWndDefSty = psFont->pzStyle;
+  cWndDefSiz = psFont->vSize;
+
+  psFont = os::get_default_font( DEFAULT_FONT_TOOL_WINDOW );
+  cTWdDefFam = psFont->pzFamily;
+  cTWdDefSty = psFont->pzStyle;
+  cTWdDefSiz = psFont->vSize;
 
   // And redisplay drop downs
   ShowData();

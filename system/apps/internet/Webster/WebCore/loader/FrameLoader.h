@@ -28,6 +28,7 @@
 
 #ifndef FrameLoader_h
 #define FrameLoader_h
+#include <unistd.h>
 
 #include "CachedResource.h"
 #include "CachePolicy.h"

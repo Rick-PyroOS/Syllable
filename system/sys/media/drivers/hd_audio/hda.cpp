@@ -19,6 +19,10 @@
  */
 
 
+#include <limits.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include <gui/layoutview.h>
 #include <gui/separator.h>
 #include <atheos/kernel.h>
@@ -543,6 +547,7 @@ os::MediaInput* HDAAudioDriver::GetInput( uint32 nIndex )
 	if( !m_bRecord )
 		return( NULL );
 //	return( new HDAAudioInputStream( this, m_zDevice ) );
+	return( NULL );
 }
 #if 0
 /** Load mixer settings.

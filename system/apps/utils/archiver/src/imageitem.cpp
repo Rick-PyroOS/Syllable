@@ -1,3 +1,4 @@
+#include <string.h>
 #include "imageitem.h"
 
 #include <stdio.h>

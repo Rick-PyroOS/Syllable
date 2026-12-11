@@ -1,3 +1,4 @@
+#include <unistd.h>
 #include "execute.h" //<util/execute.h>
 
 class Execute::Private

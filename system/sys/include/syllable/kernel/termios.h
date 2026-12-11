@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_TERMIOS_H_
 #define __F_KERNEL_TERMIOS_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /*	intr=^C		quit=^\		erase=del	kill=^U
 	eof=^D		vtime=\0	vmin=\1		sxtc=\0
 	start=^Q	stop=^S		susp=^Z		eol=\0
@@ -58,5 +62,9 @@ extern inline void trans_to_termio(struct termios * termios,
 	termio->c_line	= termios->c_line;
 	memcpy(termio->c_cc, termios->c_cc, NCC);
 }
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_TERMIOS_H_ */

@@ -23,6 +23,8 @@
  */
 
 #include "config.h"
+#include <limits.h>
+#include <stdio.h>
 #include "CSSStyleSelector.h"
 
 #include "CSSBorderImageValue.h"

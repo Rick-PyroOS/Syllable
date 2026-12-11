@@ -52,7 +52,8 @@
 # Userland targets see the Syllable headers through C_INCLUDE_PATH and
 # CPLUS_INCLUDE_PATH, as the Makefiles did: system headers (so GCC overlooks
 # what it overlooks in system headers), and, unlike -isystem, not wrapped in
-# extern "C" for C++ by this target's GCC.
+# extern "C" for C++ by GCC 4.1.2 (see syllable_driver() for why that no
+# longer matters with GCC 9.5).
 #
 # Every target helper also takes STRIP: strip it after linking (the
 # Makefiles' install -s / strip).
@@ -63,6 +64,17 @@
 # gdb through gdbserver shows their source.  ./sb image mirrors the stage to
 # out/sysroot for the Mac's gdb.
 option(SYLLABLE_DEBUG_INFO "Userland built with debug info and not stripped" OFF)
+option(SYLLABLE_FRAME_POINTERS "Userland keeps frame pointers (-fno-omit-frame-pointer), for the sampling profiler's call chains" ON)
+
+# SYLLABLE_PROFILE (sb profile picks them; or sb configure
+# -DSYLLABLE_PROFILE="appserver;aterm"): the userland programs named (CMake
+# target names) are built for gprof: -pg (mcount calls; linked with gcrt1.o,
+# which starts profiling before main() and writes the profile when the
+# program exits), SYLLABLE_PROFILE defined, debug info, and not stripped.
+# Each writes /tmp/gmon.<target>.<pid> (cmake/profile/gmon-prefix.c), and sb
+# profile report reads them.  The build tree's syllable-programs.txt lists
+# the programs sb profile offers: "target<TAB>/path/on/the/boot/volume".
+set(SYLLABLE_PROFILE "" CACHE STRING "Userland targets built with -pg for gprof (a ;-list of target names)")
 
 # Header views.  Userland code includes the tree's headers as they are
 # (system/sys/include/syllable).  Kernel code was written when <syllable/...>
@@ -87,16 +99,62 @@ set(SYLLABLE_KERNEL_LIBDIR ${CMAKE_BINARY_DIR}/system/sys/kernel/kernel)
 set(_SYLLABLE_ONE INSTALL OUTPUT_NAME SONAME)
 set(_SYLLABLE_MULTI SOURCES INCLUDES DEFINES OPTIONS LIBS LINKS)
 
+# C inline semantics: keep GNU89 rules for every C target (kernel, drivers and
+# userland alike).  GCC 4.1.2 always used GNU89 inline: a plain "inline"
+# function definition also emits a normal external symbol, and "extern inline"
+# never does.  From GCC 4.3 on, -std=gnu99/gnu11 (GCC 9.5's default is gnu11)
+# use C99 rules instead, which swap those meanings: a plain "inline"
+# definition emits no symbol, so callers in other files fail to link (e.g.
+# load_fpu_state() in kernel/save_i387.c, called from fault.c), and
+# "extern inline" in headers emits one in every file ("multiple definition").
+# The old AtheOS/Syllable sources rely on the GNU89 meaning throughout, so
+# -fgnu89-inline restores it.  GCC 4.1.2 doesn't know the flag (and doesn't
+# need it), so only pass it to newer compilers.
+if(CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL 4.3)
+  add_compile_options($<$<COMPILE_LANGUAGE:C>:-fgnu89-inline>)
+endif()
+
+# A C++ function returning a value that falls off its end without a return is
+# undefined behaviour, and GCC 8+ acts on it: it emits no ret at all, so the
+# function runs on into whatever code follows (this crashed Webster at
+# startup in BookmarksMenu::SetTargetForItems).  GCC 4.1.2 just returned
+# garbage in %eax, so the old tree has many of these.  Make them errors so
+# none can slip through.
+if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 8)
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Werror=return-type>)
+endif()
+
 # Settings shared by every kind of target (A_* from the caller's parse)
 macro(_syllable_common name)
   target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${A_INCLUDES})
   target_compile_definitions(${name} PRIVATE ${A_DEFINES})
+  # Userland is optimised at -O2 unless the target picks its own -O level
+  # (sb configure sets no CMAKE_BUILD_TYPE, so nothing else adds one).
+  # -fno-strict-aliasing: much of the old code type-puns through casts.
+  if(_syllable_userland AND NOT "${A_OPTIONS}" MATCHES "(^|;)-O")
+    target_compile_options(${name} PRIVATE -O2 -fno-strict-aliasing)
+  endif()
+  # Frame pointers (SYLLABLE_FRAME_POINTERS, on by default): GCC 9.5's -O2
+  # on i386 uses %ebp as a spare register, and the sampling profiler (sb
+  # profile samples) follows the %ebp chain for call graphs, so without them
+  # a function's callers are lost.  Costs one register: see docs/profiling.md.
+  if(_syllable_userland AND SYLLABLE_FRAME_POINTERS)
+    target_compile_options(${name} PRIVATE -fno-omit-frame-pointer)
+  endif()
   target_compile_options(${name} PRIVATE ${A_OPTIONS})
   target_link_libraries(${name} PRIVATE ${A_LIBS})
   if(A_OUTPUT_NAME)
     set_target_properties(${name} PROPERTIES OUTPUT_NAME ${A_OUTPUT_NAME})
   endif()
-  if(SYLLABLE_DEBUG_INFO AND _syllable_userland)
+  if(_syllable_userland AND "${name}" IN_LIST SYLLABLE_PROFILE)
+    target_compile_options(${name} PRIVATE -pg -gdwarf-2)
+    target_compile_definitions(${name} PRIVATE SYLLABLE_PROFILE)
+    target_link_options(${name} PRIVATE -pg)
+    # where its profile goes: /tmp/gmon.<target>.<pid>
+    target_sources(${name} PRIVATE ${SYLLABLE_SOURCE_DIR}/cmake/profile/gmon-prefix.c)
+    set_source_files_properties(${SYLLABLE_SOURCE_DIR}/cmake/profile/gmon-prefix.c
+      TARGET_DIRECTORY ${name} PROPERTIES COMPILE_DEFINITIONS "SYLLABLE_PROFILE_NAME=\"${name}\"")
+  elseif(SYLLABLE_DEBUG_INFO AND _syllable_userland)
     target_compile_options(${name} PRIVATE -gdwarf-2)
   elseif(A_STRIP)
     # stripped in the build tree (the Makefiles' install -s), so installing is
@@ -122,6 +180,45 @@ function(syllable_userland_headers target)
   set_target_properties(${target} PROPERTIES
     C_COMPILER_LAUNCHER "${CMAKE_COMMAND};-E;env;C_INCLUDE_PATH=${SYLLABLE_HEADERS}"
     CXX_COMPILER_LAUNCHER "${CMAKE_COMMAND};-E;env;CPLUS_INCLUDE_PATH=${SYLLABLE_HEADERS}")
+  # A target that links libos (LIBS libos, A_LIBS of the syllable_program(),
+  # syllable_library()... that called this) is built against libos's headers
+  # instead: in the tree, and for sb compile (cmake/sdk)
+  if("libos" IN_LIST A_LIBS)
+    syllable_libos_headers(${target})
+  endif()
+endfunction()
+
+# libos (system/sys/libraries/libos) has its own headers: libsyllable's plus
+# the cairo graphics stack.  syllable_libos_headers(target...) builds targets
+# against them instead of libsyllable's: the libos header tree on the
+# compiler launcher's include path and first on -I, and the cairo/Pango/GLib
+# headers its graphics/ headers include (no cairo libraries are linked).
+set(SYLLABLE_OS_HEADERS ${SYLLABLE_SOURCE_DIR}/system/sys/include/os)
+function(syllable_libos_headers)
+  foreach(target ${ARGN})
+    set_target_properties(${target} PROPERTIES
+      C_COMPILER_LAUNCHER "${CMAKE_COMMAND};-E;env;C_INCLUDE_PATH=${SYLLABLE_OS_HEADERS}"
+      CXX_COMPILER_LAUNCHER "${CMAKE_COMMAND};-E;env;CPLUS_INCLUDE_PATH=${SYLLABLE_OS_HEADERS}")
+    target_include_directories(${target} BEFORE PRIVATE ${SYLLABLE_OS_HEADERS})
+    target_include_directories(${target} SYSTEM PRIVATE
+      $<TARGET_PROPERTY:syllable_cairo,INTERFACE_INCLUDE_DIRECTORIES>)
+    # libos.so needs libcairo, libpango...: where the linker finds them
+    target_link_options(${target} PRIVATE -Wl,-rpath-link=${SYLLABLE_STAGING}/lib)
+    add_dependencies(${target} pango)
+  endforeach()
+endfunction()
+
+# syllable_libos_headers() for every target in a directory and those below it
+# (the appserver's drivers and decorators)
+function(syllable_libos_headers_in_dir dir)
+  get_property(targets DIRECTORY ${dir} PROPERTY BUILDSYSTEM_TARGETS)
+  if(targets)
+    syllable_libos_headers(${targets})
+  endif()
+  get_property(subdirs DIRECTORY ${dir} PROPERTY SUBDIRECTORIES)
+  foreach(sub ${subdirs})
+    syllable_libos_headers_in_dir(${sub})
+  endforeach()
 endfunction()
 
 function(syllable_driver name)
@@ -129,8 +226,21 @@ function(syllable_driver name)
   add_executable(${name} ${A_SOURCES})
   _syllable_common(${name})
   target_include_directories(${name} BEFORE PRIVATE ${SYLLABLE_KERNEL_HEADER_VIEW})
+  # -isystem: GCC 4.1.2 treated every header in an -isystem directory as if
+  # wrapped in extern "C" (Syllable's target never defined
+  # NO_IMPLICIT_EXTERN_C), so C++ drivers (bfs, fatfs's textencoding, cpia)
+  # saw the kernel's C API with C linkage without the headers saying so.  Newer
+  # GCC made that opt-in (SYSTEM_IMPLICIT_EXTERN_C, set only for AIX), so with
+  # GCC 9.5 the kernel headers (include/syllable/kernel/) carry their own
+  # #ifdef __cplusplus extern "C" guards.  Without them C++ drivers declare
+  # kernel functions with C++ linkage: "conflicting declaration ... with 'C'
+  # linkage" errors, and mangled names libkernel.so doesn't export.
   target_include_directories(${name} SYSTEM PRIVATE ${SYLLABLE_HEADERS})
-  target_compile_options(${name} PRIVATE -kernel -fno-PIC)
+  # -fno-omit-frame-pointer: as the kernel (its CMakeLists.txt): GCC 9.5's -O2
+  # omits it, and the kernel's trace_stack() walks the %ebp chain through
+  # driver frames too.  The NULL-check and overflow flags: also as the kernel.
+  target_compile_options(${name} PRIVATE -kernel -fno-PIC -fno-omit-frame-pointer
+    -fno-delete-null-pointer-checks -fno-strict-overflow)
   target_link_options(${name} PRIVATE -kernel -L${SYLLABLE_KERNEL_LIBDIR})
   add_dependencies(${name} libkernel)
 endfunction()
@@ -142,7 +252,24 @@ function(syllable_program name)
   _syllable_common(${name})
   syllable_userland_headers(${name})
   target_compile_options(${name} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions>)
+  # for sb profile: which programs there are and where they are installed
+  if(A_INSTALL)
+    set(_out ${name})
+    if(A_OUTPUT_NAME)
+      set(_out ${A_OUTPUT_NAME})
+    endif()
+    set_property(GLOBAL APPEND PROPERTY SYLLABLE_PROGRAMS "${name}\t/${A_INSTALL}/${_out}")
+  endif()
 endfunction()
+
+# Written at the end of configuring: the programs sb profile offers
+function(_syllable_write_programs)
+  get_property(programs GLOBAL PROPERTY SYLLABLE_PROGRAMS)
+  list(SORT programs)
+  string(REPLACE ";" "\n" programs "${programs}")
+  file(WRITE ${CMAKE_BINARY_DIR}/syllable-programs.txt "${programs}\n")
+endfunction()
+cmake_language(DEFER DIRECTORY ${CMAKE_SOURCE_DIR} CALL _syllable_write_programs)
 
 function(syllable_library name)
   cmake_parse_arguments(A "STRIP" "${_SYLLABLE_ONE}" "${_SYLLABLE_MULTI}" ${ARGN})
@@ -169,7 +296,8 @@ function(syllable_static_library name)
     _syllable_common(${name})
     target_include_directories(${name} BEFORE PRIVATE ${SYLLABLE_KERNEL_HEADER_VIEW})
     target_include_directories(${name} SYSTEM PRIVATE ${SYLLABLE_HEADERS})
-    target_compile_options(${name} PRIVATE -kernel -fno-PIC -ffreestanding)
+    target_compile_options(${name} PRIVATE -kernel -fno-PIC -ffreestanding -fno-omit-frame-pointer
+    -fno-delete-null-pointer-checks -fno-strict-overflow)
   else()
     set(_syllable_userland TRUE)
     _syllable_common(${name})

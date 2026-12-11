@@ -1,5 +1,6 @@
 #ifndef _MPLAYERCOMP_H_
 #define _MPLAYERCOMP_H_
+#include <stdio.h>
 
 #include "cpudetect.h"
 

@@ -18,6 +18,7 @@
  */
  
 
+#include <stdio.h>
 #include <atheos/image.h>
 #include <appserver/protocol.h>
 #include <gui/requesters.h>
@@ -190,7 +191,7 @@ void DockView::Paint( const os::Rect& cUpdateRect )
 		os::Rect cIconFrame;
 		os::Point cIconPos;
 		
-		if( !m_pcWin->GetIcons()[i]->GetVisible( nDesktopMask ) )
+		if( !m_pcWin->GetIcons()[i]->GetVisible( nDesktopMask ) || m_pcWin->GetIcons()[i]->IsModal())
 			continue;
 			
 		if( bHorizontal )
@@ -1098,6 +1099,7 @@ void DockWin::UpdateWindows( os::Message* pcMessage )
 	bool bDefaultIcon = true;
 	if( pcMessage->FindInt64( "icon_handle", &nHandle ) == 0 )
 	{
+
 		/* Map icon */
 		bool bIconChanged = false;
 		pcMessage->FindBool( "icon_changed", &bIconChanged );
@@ -1129,7 +1131,15 @@ void DockWin::UpdateWindows( os::Message* pcMessage )
 		pcIcon->GetBitmap()->SetBitmapData( m_pcDefaultWindowIcon->LockBitmap()->LockRaster(), 
 		os::IPoint( m_pcDefaultWindowIcon->GetSize() ), m_pcDefaultWindowIcon->GetColorSpace() );
 	}
-		
+
+
+	bool bModal = false;
+	if (pcMessage->FindBool("modal",&bModal) == 0){
+		pcIcon->SetModal(bModal);
+	} else{
+			pcIcon->SetModal(bModal);
+	}
+
 	bool bVisible;
 	if( pcMessage->FindBool( "visible", &bVisible ) == 0 )
 	{

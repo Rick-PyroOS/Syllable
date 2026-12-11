@@ -24,6 +24,8 @@
  */
 
 #include "config.h"
+#include <limits.h>
+#include <string.h>
 #include "Element.h"
 
 #include "CSSStyleSelector.h"
@@ -699,7 +701,7 @@ void Element::detach()
 void Element::recalcStyle(StyleChange change)
 {
     RenderStyle* currentStyle = renderStyle();
-    bool hasParentStyle = parentNode() ? parentNode()->renderStyle() : false;
+    bool hasParentStyle = parentNode() ? static_cast<bool>(parentNode()->renderStyle()) : false;   // GCC 9.5: ?: needs one type
     bool hasPositionalChildren = currentStyle && (currentStyle->childrenAffectedByFirstChildRules() || currentStyle->childrenAffectedByLastChildRules() ||
                                                   currentStyle->childrenAffectedByPositionalRules());
 

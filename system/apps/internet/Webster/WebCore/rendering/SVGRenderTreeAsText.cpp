@@ -26,6 +26,7 @@
  */
 
 #include "config.h"
+#include <unistd.h>
 
 #if ENABLE(SVG)
 #include "SVGRenderTreeAsText.h"

@@ -25,6 +25,7 @@
  */
 
 #include "config.h"
+#include <algorithm>
 #include "CanvasGradient.h"
 
 #include "CSSParser.h"

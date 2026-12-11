@@ -8,6 +8,10 @@
 #ifndef __F_NET_MII_H__
 #define __F_NET_MII_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Indicates what features are supported by the interface. */
 #define SUPPORTED_10baseT_Half		(1 << 0)
 #define SUPPORTED_10baseT_Full		(1 << 1)
@@ -212,5 +216,9 @@
 #define LPA_1000REMRXOK         0x1000  /* Link partner remote receiver status */
 #define LPA_1000FULL            0x0800  /* Link partner 1000BASE-T full duplex */
 #define LPA_1000HALF            0x0400  /* Link partner 1000BASE-T half duplex */
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_NET_MII_H__ */

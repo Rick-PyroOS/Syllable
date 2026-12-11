@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_CTYPE_H__
 #define __F_KERNEL_CTYPE_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define __ISALNUM 	0x0001
 #define __ISALPHA	0x0002
 #define __ISCNTRL	0x0004
@@ -53,5 +57,9 @@ extern unsigned char __ctype_tolower[];
 
 #define isascii(c) (!((c)&(~0x7f)))
 #define toascii(c) ((c)&0x7f)
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_CTYPE_H__ */

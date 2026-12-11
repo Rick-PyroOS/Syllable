@@ -24,6 +24,8 @@
  */
 
 #include "config.h"
+#include <string.h>
+#include <stdio.h>
 #include "TextStream.h"
 
 #include "DeprecatedString.h"

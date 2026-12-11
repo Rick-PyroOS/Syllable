@@ -1,3 +1,4 @@
+#include <string.h>
 #include <curl/curl.h>
 #include <storage/file.h>
 #include <storage/directory.h>

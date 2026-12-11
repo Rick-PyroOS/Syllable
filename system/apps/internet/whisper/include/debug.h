@@ -20,6 +20,7 @@
 
 #ifndef WHISPER_SYLLABLE__DEBUG_H_
 #define WHISPER_SYLLABLE__DEBUG_H_
+#include <stdio.h>
 
 extern int g_nDebug;
 

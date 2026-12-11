@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_STDLIB_H__
 #define __F_KERNEL_STDLIB_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdarg.h>
 #include <kernel/types.h>
 #include <kernel/string.h>
@@ -59,5 +63,9 @@ int sprintf(char * buf, const char *fmt, ...);
 /* From qsort.c */
 
 void qsort(void *base0, size_t n, size_t size, int (*compar)(const void *, const void *));
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_STDLIB_H__ */

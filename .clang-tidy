@@ -26,6 +26,8 @@ CheckOptions:
   readability-identifier-naming.PrivateMemberHungarianPrefix: On
   readability-identifier-naming.PrivateMemberIgnoredRegexp: '^m_[a-z]+[A-Z].*'
   readability-identifier-naming.ProtectedMemberPrefix: m_
+  readability-identifier-naming.PrivateMemberIgnoredRegexp: '^m$'
+  readability-identifier-naming.MemberIgnoredRegexp: '^m$'
   readability-identifier-naming.ProtectedMemberCase: CamelCase
   readability-identifier-naming.ProtectedMemberHungarianPrefix: On
   readability-identifier-naming.ProtectedMemberIgnoredRegexp: '^m_[a-z]+[A-Z].*'

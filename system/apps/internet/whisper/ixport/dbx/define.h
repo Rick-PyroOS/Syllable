@@ -19,6 +19,7 @@
 
 #ifndef DEFINEH_H
 #define DEFINEH_H
+#include <stdlib.h>
 
 //variable number of arguments to this macro. will expand them into 
 // ## args, then exit with status of 1

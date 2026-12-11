@@ -1,3 +1,4 @@
+#include <string.h>
 #include "labels.h"
 #include <util/typecodes.h>
 

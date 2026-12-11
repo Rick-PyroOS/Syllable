@@ -57,6 +57,7 @@ class wxKeyEvent;
 #endif
 
 #if PLATFORM(SYLLABLE)
+#include <atheos/types.h>	// uint32 (GCC 4.1.2's headers used to bring it in)
 namespace os
 {
 	class String;

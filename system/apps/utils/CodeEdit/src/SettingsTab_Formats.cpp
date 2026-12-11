@@ -16,6 +16,8 @@
 	Software Foundation, Inc., 59 Temple Place - Suite 330, Boston,
 	MA 02111-1307, USA
 */
+#include <stdlib.h>
+#include <stdio.h>
 #include "SettingsTab_Formats.h"
 
 #include <gui/button.h>

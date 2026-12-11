@@ -54,6 +54,10 @@
 #ifndef __F_KERNEL_AGPGART_H_
 #define __F_KERNEL_AGPGART_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/pci.h>
 #include <kernel/device.h>
 #include <kernel/areas.h>
@@ -181,6 +185,10 @@ AGP_Memory_s *generic_alloc_memory(int, size_t);
 int	generic_free_memory(AGP_Memory_s *);
 int	generic_bind_memory(AGP_Memory_s *, uint32);
 int	generic_unbind_memory(AGP_Memory_s *);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_AGPGART_H_ */
 

@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include "editwin.h"
 #include "editstring.h"
 #include "mainwin.h"

@@ -10,7 +10,7 @@
 #include <gui/button.h>
 #include <gui/textview.h>
 #include <gui/stringview.h>
-#include <fstream.h>
+#include <fstream>	// pre-standard <fstream.h> is gone from GCC 9.5's libstdc++
 #include <string.h>
 #include <unistd.h>
 #include "messages.h"

@@ -467,7 +467,7 @@ thread_id sys_Fork( const char *const pzName )
 	Process_s *psProc;
 	Process_s *psParent;
 	MemContext_s *psMemSeg;
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) & pzName;
+	SysCallRegs_s *psRegs = syscall_regs( &pzName );
 	proc_id hParentID;
 	thread_id hNewThread = -1;
 	int i;

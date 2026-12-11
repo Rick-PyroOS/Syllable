@@ -6,7 +6,9 @@
 set(_xpdf ${CMAKE_CURRENT_BINARY_DIR}/xpdf-build)
 set(_env ${CMAKE_COMMAND} -E env
   PATH=${SYLLABLE_HOST_DIR}/bin:${SYLLABLE_TOOL_PATH}:${_cross_bin}:$ENV{PATH}
-  CC=i586-pc-syllable-gcc CXX=i586-pc-syllable-g++ AR=i586-pc-syllable-ar
+  # -Werror=return-type: see cmake/Syllable.cmake (a missing return makes
+  # GCC 8+ run on into the next function)
+  CC=i586-pc-syllable-gcc "CXX=i586-pc-syllable-g++ -Werror=return-type" AR=i586-pc-syllable-ar
   RANLIB=i586-pc-syllable-ranlib
   CPLUS_INCLUDE_PATH=${SYLLABLE_HEADERS}:${SYLLABLE_STAGING}/include:${SYLLABLE_STAGING}/include/freetype2
   C_INCLUDE_PATH=${SYLLABLE_HEADERS}:${SYLLABLE_STAGING}/include
@@ -26,7 +28,8 @@ ExternalProject_Add(xpdf
   CONFIGURE_COMMAND ${_env} sh ./configure --build=x86_64-pc-linux-gnu --host=i586-pc-syllable
                     --with-freetype2-includes=${SYLLABLE_STAGING}/include/freetype2
                     --with-freetype2-library=${SYLLABLE_STAGING}/lib
-  BUILD_COMMAND ${_env} make xpdf
+  # -k: report every failing file in one build, not just the first
+  BUILD_COMMAND ${_env} make -k xpdf
   INSTALL_COMMAND ""
   BUILD_BYPRODUCTS ${_xpdf}/xpdf/Xpdf
   LOG_CONFIGURE ON LOG_BUILD ON LOG_OUTPUT_ON_FAILURE ON)

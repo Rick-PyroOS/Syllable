@@ -1,6 +1,10 @@
 #ifndef __KERNEL_ISA_IO_H_
 #define __KERNEL_ISA_IO_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /*
  * This file contains the definitions for the x86 IO instructions
  * inb/inw/inl/outb/outw/outl and the "string versions" of the same
@@ -68,5 +72,9 @@
 #define memcpy_toio(a,b,c)	__memcpy((void *)(a),(b),(c))
 
 #include <syllable/isa_io.h>
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __KERNEL_ISA_IO_H_ */

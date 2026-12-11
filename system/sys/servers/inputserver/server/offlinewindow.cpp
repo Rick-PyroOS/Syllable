@@ -2,6 +2,7 @@
 
 
 
+#include <string.h>
 #include <syllable/types.h>
 #include <syllable/kernel.h>
 #include <syllable/time.h>
@@ -90,5 +91,6 @@ status_t OfflineWindow::HandleInputEventMessage( Message *pcMessage, MessageList
 		
 		nOffset = nNextOffset;
 	}
+	return EOK;
 }
 

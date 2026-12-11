@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_IF_ARP_H__
 #define __F_KERNEL_IF_ARP_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <syllable/inttypes.h>
 #include <net/if_arp.h>
 
@@ -38,5 +42,9 @@ struct _ArpHeader
 	uint8 ar_anHwTarget[6];		/* target hardware address	*/
 	ipaddr_t ar_anIpTarget;		/* target IP address		*/
 };
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_IF_ARP_H__ */

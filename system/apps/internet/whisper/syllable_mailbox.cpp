@@ -18,6 +18,9 @@
  * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA
  */
 
+#include <string.h>
+#include <stdlib.h>
+#include <limits.h>	// _POSIX_PATH_MAX
 #include <syllable_mailbox.h>
 #include <storage/file.h>
 #include <storage/filereference.h>

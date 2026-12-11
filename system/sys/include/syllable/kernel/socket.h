@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_SOCKET_H__
 #define __F_KERNEL_SOCKET_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <kernel/filesystem.h>
 #include <net/nettypes.h>
@@ -214,5 +218,9 @@ int closesocket(int nFile);
 int setsockopt(int nFile, int nLevel, int nOptName, const void *pOptVal, int nOptLen);
 int getsockopt(int nFile, int nLevel, int nOptName, void *pOptVal, int nOptLen);
 int shutdown(int nFile, int nHow);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_SOCKET_H__ */

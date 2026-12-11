@@ -18,6 +18,8 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 */
 
+#include <string.h>
+#include <stdio.h>
 #include <storage/file.h>
 #include <gui/exceptions.h>
 #include <gui/requesters.h>

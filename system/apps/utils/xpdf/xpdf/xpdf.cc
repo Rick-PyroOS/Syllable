@@ -7,6 +7,8 @@
 //========================================================================
 
 #include <aconf.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include "gtypes.h"
 #include "GString.h"
 #include "parseargs.h"

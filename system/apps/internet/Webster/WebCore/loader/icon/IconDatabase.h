@@ -26,6 +26,7 @@
  
 #ifndef IconDatabase_h
 #define IconDatabase_h
+#include <unistd.h>
 
 #if ENABLE(ICONDATABASE)
 #include "SQLiteDatabase.h"

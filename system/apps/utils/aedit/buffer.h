@@ -18,7 +18,7 @@
 #define __BUFFER_H_
 
 #include <string.h>
-#include <list.h>
+#include <list>	// pre-standard <list.h> is gone from GCC 9.5's libstdc++
 #include "editview.h"
 #include "appwindow.h"
 

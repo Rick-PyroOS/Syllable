@@ -25,7 +25,7 @@ The model (document, positions, style runs, undo, the rich text stream) should h
 
 | Piece | Where (on `cairo`) | Use for the editor |
 |---|---|---|
-| `graphics::TextLayout` | `libos/graphics/textlayout.cpp`, header `include/pyro/pyro/graphics/textlayout.h` | Wraps a `PangoLayout`. `GetPangoLayout()` returns it, so the editor can set attribute lists and query positions directly. |
+| `graphics::TextLayout` | `libos/graphics/textlayout.cpp`, header `include/os/graphics/textlayout.h` | Wraps a `PangoLayout`. `GetPangoLayout()` returns it, so the editor can set attribute lists and query positions directly. |
 | `graphics::GFont` | `libos/graphics/gfont.cpp` | Wraps `PangoFontDescription` (family, style, weight, stretch, size). Good for the font UI and for named styles. |
 | `graphics::GraphicsImage` | `libos/graphics/graphics_image.cpp` | Cairo on an `os::Bitmap` in the app process. This is the render target. |
 | `graphics::GraphicsBackend::DrawTextLayout()` | `graphics_backend.cpp:429-436` | Draws the app's own `PangoLayout`, with all attributes. |
@@ -103,11 +103,11 @@ system/libs/richtext/
   view/       richtextview.cpp richtextedit.{h,cpp} caret.cpp selection.cpp keymap.cpp
               inputrules.cpp (Markdown shortcuts)
   tests/      host unit tests for model/ and layout/
-system/sys/include/pyro/pyro/gui/richtextview.h     public header
+system/sys/include/os/gui/richtextview.h     public header
 system/apps/utils/Scribe/                           the app
 system/libs/syntax/                                 libsyntax: format.h, format_*.cpp from libcodeview, registry
 system/sys/translators/text/{plaintext,html,markdown,rtf}/
-system/sys/include/pyro/pyro/translation/richtextstream.h
+system/sys/include/os/translation/richtextstream.h
 ```
 
 `system/libs/codeview` is the precedent for a widget library outside `libos`.

@@ -24,6 +24,7 @@
  */
 
 #include "config.h"
+#include <string.h>
 #include "DeprecatedCString.h"
 
 #include <wtf/ASCIICType.h>

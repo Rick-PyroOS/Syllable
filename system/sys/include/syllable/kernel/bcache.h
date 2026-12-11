@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_BCACHE_H__
 #define __F_KERNEL_BCACHE_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 typedef void cache_callback( off_t nBlockNum, int nNumBlocks, void* arg );
@@ -53,5 +57,9 @@ ssize_t read_phys_blocks( dev_t nDev, off_t nBlockNum, void *pBuffer,
 			   count_t nBlockCount, size_t nBlockSize);
 ssize_t write_phys_blocks( dev_t nDev, off_t nBlockNum, const void *pBuffer,
 			   count_t nBlockCount, size_t nBlockSize );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_BCACHE_H__ */

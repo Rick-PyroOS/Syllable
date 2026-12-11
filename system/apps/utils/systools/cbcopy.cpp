@@ -1,3 +1,5 @@
+#include <stdlib.h>
+#include <stdio.h>
 #include <util/application.h>
 #include <util/clipboard.h>
 #include <util/message.h>

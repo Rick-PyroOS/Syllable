@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_PGROUPS_H__
 #define __F_KERNEL_PGROUPS_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 int handle_signals( int dummy );
@@ -46,5 +50,9 @@ int getgroups(int _size, gid_t *grouplist);
 uid_t getuid(void);
 int setgid(gid_t _gid);
 int setuid( uid_t uid );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_PGROUPS_H__ */

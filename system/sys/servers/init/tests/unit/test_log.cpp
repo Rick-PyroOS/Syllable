@@ -4,6 +4,7 @@
  *  file names, --since, sizes, rotation, the replay's duplicate check and
  *  which kernel log lines are init's.
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 #include <sys/stat.h>
@@ -356,6 +357,18 @@ TEST( log_already_written )
 	r4.push_back( "same" );
 	nFrom = 0;
 	CHECK_EQ( log_already_written( w2, r4, &nFrom ), (size_t)1 );
+}
+
+TEST( log_strip_uptime )
+{
+	CHECK_EQ( log_strip_uptime( "2026-12-05 17:58:07.123 0:appserver::appserver : hi" ), "0:appserver::appserver : hi" );
+	CHECK_EQ( log_strip_uptime( "1970-01-01 00:00:00.000 PYRO-INIT: appserver ready" ), "PYRO-INIT: appserver ready" );
+	CHECK( log_is_init_echo( log_strip_uptime( "2026-12-05 17:58:07.123 init_server: started x (pid 3): /x" ) ) );
+	/* not a stamp: left as it is */
+	CHECK_EQ( log_strip_uptime( "[12]: y" ), "[12]: y" );
+	CHECK_EQ( log_strip_uptime( "2026-12-05 17:58:07 x" ), "2026-12-05 17:58:07 x" );
+	CHECK_EQ( log_strip_uptime( "2026-12-05 17:58:07.123x" ), "2026-12-05 17:58:07.123x" );
+	CHECK_EQ( log_strip_uptime( "" ), "" );
 }
 
 TEST( log_init_echo )

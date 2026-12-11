@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_ROUTE_H__
 #define __F_KERNEL_ROUTE_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <net/route.h>
 
 #include <kernel/types.h>
@@ -96,5 +100,9 @@ int delete_route_entry( struct rtentry* psREntry );
  * into kernel.so.
  */
 int init_route_table( void );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_ROUTE_H__ */

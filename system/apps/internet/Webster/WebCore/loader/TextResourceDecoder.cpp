@@ -21,6 +21,7 @@
 
 
 #include "config.h"
+#include <string.h>
 #include "TextResourceDecoder.h"
 
 #include "CString.h"

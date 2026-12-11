@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_ELF_H__
 #define __F_KERNEL_ELF_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <syllable/elf.h>
 
@@ -251,5 +255,9 @@ enum
 {
 	STN_UNDEF
 };
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_ELF_H__ */

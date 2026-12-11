@@ -21,6 +21,7 @@
 */
 
 #include "config.h"
+#include <stdio.h>
 #include "Cache.h"
 
 #include "CachedCSSStyleSheet.h"

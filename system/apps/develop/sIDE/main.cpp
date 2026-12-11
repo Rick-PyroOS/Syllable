@@ -15,6 +15,7 @@
 // Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 //
 //
+#include <stdio.h>
 #include <atheos/threads.h>
 #include <gui/window.h>
 #include <gui/menu.h>

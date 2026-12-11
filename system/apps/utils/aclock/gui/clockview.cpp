@@ -17,6 +17,9 @@
  *  MA 02111-1307, USA
  */
 
+#include <time.h>
+#include <algorithm>
+#include <stdio.h>
 #include <gui/font.h>
 #include "clockview.h"
 #include <macros.h>

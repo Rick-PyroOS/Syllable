@@ -14,9 +14,18 @@ Base flags (target, macros, header tiers) come from tools/base_flags.txt
 compile_flags.txt files: clangd reads only compile_commands.json, and gives a
 file that isn't in it (a new file) the flags of its nearest neighbour.
 
-Header lookup order: system/sys/include (Syllable's headers), then system/libs
-and other repo library folders, then .sysroot/ (the box's glibc, libstdc++ and
-third-party headers, copied by tools/sync_sysroot.py).
+Header lookup order: system/sys/include/syllable (libsyllable's headers) or,
+for code built against libos, system/sys/include/os (libos's headers), then
+system/libs and other repo library folders, then .sysroot/ (the box's glibc,
+libstdc++ and third-party headers, copied by tools/sync_sysroot.py).
+
+Which code is built against libos is read from the CMakeLists.txt files, the
+same way cmake/Syllable.cmake decides it: a directory whose CMakeLists.txt
+links libos (LIBS ... libos), uses SYLLABLE_OS_HEADERS, or calls
+syllable_libos_headers_in_dir(dir) gets libos's headers for itself and the
+folders below it. The headers in system/sys/include/os and .../syllable get
+their own entries, so clangd never guesses one header set from the other's
+neighbour (libos/gui/window.cpp and libsyllable/gui/window.cpp look alike).
 
 Usage (from anywhere):
     python3 tools/gen_compile_commands.py           # pulls .sysroot/ first if it's missing
@@ -35,22 +44,82 @@ SYSROOT = os.path.join(ROOT, ".sysroot")                             # box heade
 KERNEL_DIR = os.path.join(ROOT, "system", "sys", "kernel")
 # Kernel-side code: built with the kernel's flags, and its <inc/...>, <acpi/...>
 # includes never leak onto userland's include path.
+INCLUDE_DIR = os.path.join(ROOT, "system", "sys", "include")
+SYLLABLE_HEADERS = os.path.join(INCLUDE_DIR, "syllable")   # libsyllable's headers
+OS_HEADERS = os.path.join(INCLUDE_DIR, "os")               # libos's headers
 KERNEL_DIRS = [
     KERNEL_DIR,
     os.path.join(ROOT, "misc", "drivers"),
-    os.path.join(ROOT, "system", "sys", "include", "syllable", "kernel"),
+    os.path.join(SYLLABLE_HEADERS, "kernel"),
+    os.path.join(OS_HEADERS, "kernel"),
 ]
+# The ports' headers (<cjson/cJSON.h>, <libxml/...>, <gtest/gtest.h>, and for
+# libos <cairo/cairo.h>, <pango/pango.h>, GLib) are built into the Docker
+# build volume's staging sysroot, /build/sysroot/usr (cmake/SyllablePorts.cmake,
+# cmake/Ports.cmake, cmake/ports/30-cairo.cmake). Copy its headers to
+# .sysroot/staging/usr to let clangd see them (the command is in
+# tools/README.md). Folders that aren't there are skipped.
+STAGING = os.path.join(SYSROOT, "staging", "usr")
+STAGING_INCLUDES = [os.path.join(STAGING, p) for p in (
+    "include", "libxml2-2.15/include/libxml2")]
+CAIRO_INCLUDES = [os.path.join(STAGING, p) for p in (
+    "include/cairo", "include/pango-1.0", "include/glib-2.0",
+    "lib/glib-2.0/include", "include/freetype2")]
 
 
 def is_kernel(dirpath):
     return any(dirpath == k or dirpath.startswith(k + os.sep) for k in KERNEL_DIRS)
+
+
+def under(dirpath, roots):
+    return any(dirpath == r or dirpath.startswith(r + os.sep) for r in roots)
+
+
+def libos_dirs():
+    """
+    Folders built against libos's headers (system/sys/include/os), read from
+    CMakeLists.txt as cmake/Syllable.cmake decides it: LIBS ... libos,
+    SYLLABLE_OS_HEADERS, or syllable_libos_headers_in_dir(<dir>). Each counts
+    for the folders below it too.
+    """
+    found = {OS_HEADERS}
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        if skipped(dirpath):
+            dirnames[:] = []
+            continue
+        if "CMakeLists.txt" not in filenames:
+            continue
+        try:
+            text = open(os.path.join(dirpath, "CMakeLists.txt"), errors="replace").read()
+        except OSError:
+            continue
+        text = re.sub(r"#[^\n]*", "", text)
+        hit = "SYLLABLE_OS_HEADERS" in text
+        for m in re.finditer(r"\bLIBS\b([^)]*)", text):
+            for tok in m.group(1).split():
+                if re.fullmatch(r"[A-Z_]+", tok):
+                    break             # next keyword (INSTALL, SOURCES...)
+                if tok == "libos":
+                    hit = True
+        if hit:
+            found.add(dirpath)
+        for m in re.finditer(r"syllable_libos_headers_in_dir\s*\(\s*([^)\s]+)", text):
+            d = m.group(1).replace("${CMAKE_CURRENT_SOURCE_DIR}", dirpath)
+            found.add(os.path.normpath(os.path.join(dirpath, d)))
+    return sorted(found)
+
+
+def os_flags(flags, cairo=True):
+    """The same flags with libos's header tree in place of libsyllable's (and cairo's)."""
+    out = ["-I" + OS_HEADERS if f == "-I" + SYLLABLE_HEADERS else f for f in flags]
+    return out + (["-isystem" + d for d in CAIRO_INCLUDES if os.path.isdir(d)] if cairo else [])
 
 # Directories that aren't built, or are source fragments (patches), or bring
 # their own autotools build. clangd still opens their files with the fallback flags.
 SKIP_DIRS = [
     ".git", ".idea", ".vscode", ".cache", ".sysroot", "objs",
     "system/libs/glibc", "system/libs/glibc-2.3.2",
-    "system/sys/appserver/libatheos",        # legacy, not in appserver SUBDIRS
+    "system/sys/libraries/libatheos",        # legacy, not in appserver SUBDIRS
     "system/apps/utils/Builder/packages",    # patches for third-party packages
 ]
 
@@ -241,10 +310,16 @@ def repo_include_dirs(base_flags, kernel):
                     return True
         return False
 
+    # Neither system header tree is a fallback for the other: libsyllable code
+    # must not find libos-only headers (<graphics/...>), and the other way round.
+    header_trees = (rel(SYLLABLE_HEADERS), rel(OS_HEADERS))
+
     chosen, covered = [], set()
     for prefix, specs in sorted(by_prefix.items(), key=lambda kv: (-len(kv[1]), len(kv[0]))):
         new = specs - covered
         if not new or shadows_system(prefix):
+            continue
+        if any(prefix == t or prefix.startswith(t + "/") for t in header_trees):
             continue
         chosen.append(os.path.join(ROOT, prefix))
         covered |= specs
@@ -290,8 +365,12 @@ def main():
 
     repo_dirs, unresolved = repo_include_dirs(base_user, kernel=False)
     k_dirs, _ = repo_include_dirs(base_kernel, kernel=True)
-    base_user = base_user + ["-I" + d for d in repo_dirs]
+    base_user = base_user + ["-I" + d for d in repo_dirs] + \
+        ["-isystem" + d for d in STAGING_INCLUDES if os.path.isdir(d)]
     base_kernel = base_kernel + ["-I" + d for d in k_dirs]
+    base_os = os_flags(base_user)
+    base_os_kernel = os_flags(base_kernel, cairo=False)
+    os_dirs = libos_dirs()
 
     entries = []
     mk_cache = {}          # dir -> (flags, dir) of nearest Makefile at or above
@@ -310,11 +389,26 @@ def main():
             mk_cache[dirpath] = mk_cache.get(parent, ([], dirpath))
         mk_flags, mk_dir = mk_cache[dirpath]
 
-        base = base_kernel if is_kernel(dirpath) else base_user
+        libos = under(dirpath, os_dirs)
+        if is_kernel(dirpath):
+            base = base_os_kernel if libos else base_kernel
+        else:
+            base = base_os if libos else base_user
+        # The public headers get entries of their own (see the top of this file).
+        header_tree = under(dirpath, (SYLLABLE_HEADERS, OS_HEADERS))
 
         for name in sorted(filenames):
             ext = os.path.splitext(name)[1]
             lang = SRC_EXT.get(ext)
+            if header_tree and ext in HDR_EXT:
+                src = os.path.join(dirpath, name)
+                if is_kernel(dirpath):
+                    args = ["clang", "-x", "c-header", "-std=gnu99"]
+                else:
+                    args = ["clang++", "-x", "c++-header", "-std=gnu++98"]
+                args += base + ["-c", src]
+                entries.append({"directory": dirpath, "file": src, "arguments": args})
+                continue
             if not lang:
                 continue
             src = os.path.join(dirpath, name)
@@ -328,6 +422,14 @@ def main():
     with open(out, "w") as f:
         json.dump(entries, f, indent=1)
     print(f"wrote {len(entries)} entries to {rel(out)}")
+
+    print("\nbuilt against libos's headers (system/sys/include/os):")
+    for d in os_dirs:
+        print("  " + rel(d))
+    if not os.path.isdir(STAGING):
+        print("\nnote: no ports headers in " + rel(STAGING) + ", so <cairo/...>, <pango/...>,\n"
+              "      <cjson/...>, <libxml/...> and <gtest/...> won't resolve. tools/README.md\n"
+              "      has the command that copies them out of the build volume.")
 
     print("\nrepo folders added for <lib/header.h> includes:")
     for d in repo_dirs:

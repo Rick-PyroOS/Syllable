@@ -24,6 +24,8 @@
  */
   
 #include "config.h"
+#include <limits.h>
+#include <stdio.h>
 #include "SelectionController.h"
 
 #include "DeleteSelectionCommand.h"

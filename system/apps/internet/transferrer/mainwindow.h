@@ -1,5 +1,6 @@
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
+#include <stdio.h>
 
 #include <gui/window.h>
 #include <gui/image.h>

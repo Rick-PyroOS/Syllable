@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_UDP_H__
 #define __F_KERNEL_UDP_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <net/nettypes.h>
 
 #include <kernel/if.h>
@@ -61,5 +65,9 @@ struct _UDPPort
 int init_udp( void );
 
 int udp_open( Socket_s* psSocket );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_UDP_H__ */

@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_KDEBUG_H__
 #define __F_KERNEL_KDEBUG_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 void trace_stack( uint32 nEIP, uint32* pStack );
@@ -72,5 +76,9 @@ enum debug_level{
 #define kerndbg(level,format,arg...)
 #define CALLED()
 #endif	/* __ENABLE_DEBUG__ */
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_KDEBUG_H__ */

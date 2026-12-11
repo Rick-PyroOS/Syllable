@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_BOOTMODULE_H_
 #define __F_KERNEL_BOOTMODULE_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 typedef struct
@@ -35,5 +39,9 @@ BootModule_s* get_boot_module( int nIndex );
 void	      put_boot_module( BootModule_s* psModule );
 
 int get_kernel_arguments( int* argc, const char* const** argv );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_BOOTMODULE_H_ */

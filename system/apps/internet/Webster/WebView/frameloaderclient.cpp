@@ -17,6 +17,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <string.h>
 #include <gui/window.h>
 #include <gui/requesters.h>
 

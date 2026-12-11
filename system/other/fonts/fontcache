@@ -1,0 +1,13 @@
+# fontconfig's cache of the system fonts (/var/cache/fontconfig): fc-cache
+# rebuilds it when /system/fonts has changed (a new image, an installed font),
+# and otherwise only checks it.  Without it the first Pango text in each
+# program scans every font file.  It runs beside the appserver, not before it:
+# the appserver's own first text makes the cache too if this hasn't yet.
+# Each user's fonts (~/Settings/Fonts) are cached by their own programs, in
+# ~/.cache/fontconfig.
+description = Font cache (fc-cache)
+exec        = /usr/index/bin/fc-cache --system-only
+type        = oneshot
+ready       = started
+restart     = never
+boot        = normal text

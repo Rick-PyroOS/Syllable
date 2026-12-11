@@ -20,9 +20,17 @@
 #ifndef	__F_KERNEL_RANDOM_H__
 #define	__F_KERNEL_RANDOM_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 void seed(int32 seed_val);
 uint32 rand(void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_RANDOM_H__ */

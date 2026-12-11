@@ -21,6 +21,7 @@
 
 #ifndef ARRAY_INSTANCE_H
 #define ARRAY_INSTANCE_H
+#include <algorithm>
 
 #include "object.h"
 

@@ -20,6 +20,7 @@
 
 #ifndef InlineBox_h
 #define InlineBox_h
+#include <stdio.h>
 
 #include "RenderObject.h" // needed for RenderObject::PaintInfo
 

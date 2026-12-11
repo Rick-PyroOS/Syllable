@@ -1,4 +1,8 @@
 
+#include <algorithm>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include <util/catalog.h>
 #include <util/application.h>
 #include <gui/exceptions.h>

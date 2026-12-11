@@ -28,6 +28,8 @@
 **
 ***********************************************/ 
 
+#include <stdlib.h>
+#include <stdio.h>
 #include "locator.h"
 
 #include <iostream>

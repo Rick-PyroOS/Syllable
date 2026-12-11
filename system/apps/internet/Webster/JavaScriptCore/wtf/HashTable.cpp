@@ -20,6 +20,7 @@
 */
 
 #include "config.h"
+#include <stdio.h>
 #include "HashTable.h"
 
 namespace WTF {

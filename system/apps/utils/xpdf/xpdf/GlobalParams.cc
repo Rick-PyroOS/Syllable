@@ -7,6 +7,7 @@
 //========================================================================
 
 #include <aconf.h>
+#include <stdlib.h>
 
 #ifdef USE_GCC_PRAGMAS
 #pragma implementation

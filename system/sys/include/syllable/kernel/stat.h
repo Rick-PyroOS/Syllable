@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_STAT_H_
 #define __F_KERNEL_STAT_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define S_IFMT  00170000
 #define S_IFSOCK 0140000
 #define S_IFLNK	 0120000
@@ -73,5 +77,9 @@ int chmod(const char *_path, mode_t _mode);
 int mkdir(const char *_path, mode_t _mode);
 int mkfifo(const char *_path, mode_t _mode);
 mode_t umask(mode_t _cmask);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_STAT_H_ */

@@ -24,6 +24,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "FrameView.h"
 
 #include "AXObjectCache.h"

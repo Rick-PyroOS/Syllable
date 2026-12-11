@@ -23,7 +23,7 @@
 #include <gui/image.h>
 #include <util/resources.h>
 #include <atheos/image.h>
-#include <kernel/sysinfo.h>
+#include <atheos/sysinfo.h>	// userland get_system_info(); <kernel/sysinfo.h> is the kernel's (C linkage since GCC 9.5, so the two now conflict)
 
 //codeview specific
 #include <codeview/format.h>

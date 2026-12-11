@@ -193,7 +193,7 @@ public:
 	void InsertText(const os::String &str, const os::IPoint &p){
 		InsertText(str, p.x, p.y);
 	}
-	void RemoveText(uint startx, uint starty, uint startx, uint starty, bool addUndo=true);
+	void RemoveText(uint startx, uint starty, uint endx, uint endy, bool addUndo=true);
 	void RemoveText(const os::IPoint &p0, const os::IPoint &p1){
 		RemoveText(p0.x, p0.y, p1.x, p1.y);
 	}

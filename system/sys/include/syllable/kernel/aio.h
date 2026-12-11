@@ -20,9 +20,17 @@
 #ifndef	__F_KERNEL_AIO_H_
 #define	__F_KERNEL_AIO_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <kernel/siginfo.h>
 
 #include <posix/aio.h>
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_AIO_H_ */

@@ -16,6 +16,7 @@
 
 #ifndef FONT_HANDLE_H
 #define FONT_HANDLE_H
+#include <string.h>
 
 #include <gui/font.h>
 

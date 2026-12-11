@@ -24,6 +24,7 @@
  */
 
 #include "config.h"
+#include <string.h>
 #include "RenderTable.h"
 
 #include "AutoTableLayout.h"

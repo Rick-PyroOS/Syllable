@@ -23,6 +23,7 @@
  */
 
 #include "config.h"
+#include <unistd.h>
 #include "PluginDocument.h"
 
 #include "DocumentLoader.h"

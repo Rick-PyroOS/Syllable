@@ -76,9 +76,33 @@ static void __pt_cleanup_data(void *data)
 		__pt_release( (pthread_t)data );
 }
 
+/* The TLD keys, made on first use: the constructors of libraries that use
+   libpthread (GLib's) can run before __pt_init(), and until then both keys
+   are 0, which is TLD_THID, so pthread_self() took the thread id for its
+   record.  Before the constructors are done the process has one thread. */
+static void __pt_keys(void)
+{
+	if( selfKey != 0 )
+		return;
+	cleanupKey = alloc_tld( NULL );
+	selfKey = alloc_tld( __pt_cleanup_data );
+}
+
+static inline pthread_key_t __pt_self_key(void)
+{
+	__pt_keys();
+	return selfKey;
+}
+
+static inline pthread_key_t __pt_cleanup_key(void)
+{
+	__pt_keys();
+	return cleanupKey;
+}
+
 static void __pt_handle_cancel( int signo )
 {
-	pthread_t thread = pthread_getspecific( selfKey );
+	pthread_t thread = pthread_getspecific( __pt_self_key() );
 	pthread_attr_t *attr = ( thread != NULL ) ? PT_ATTR(thread) : NULL;
 
 	debug( "cancellation requested\n" );
@@ -95,8 +119,7 @@ static void __pt_handle_cancel( int signo )
 
 void __attribute__((constructor)) __pt_init(void)
 {
-	cleanupKey = alloc_tld( NULL );
-	selfKey = alloc_tld( __pt_cleanup_data );
+	__pt_keys();
 }
 
 void __attribute__((destructor)) __pt_uninit(void)
@@ -118,7 +141,7 @@ static void *__pt_entry(void *arg)
 	struct sigaction sa;
 	void *result;
 
-	pthread_setspecific( selfKey, (void *)entry_data->pthread );
+	pthread_setspecific( __pt_self_key(), (void *)entry_data->pthread );
 
 	/* catch SIGCANCEL from pthread_cancel() */
 	sa.sa_handler = __pt_handle_cancel;
@@ -144,23 +167,23 @@ void pthread_cleanup_push(void (*routine)(void*), void *arg)
 	cleanup = malloc( sizeof( __pt_cleanup ) );
 	cleanup->routine = routine;
 	cleanup->arg = arg;
-	cleanup->prev = (__pt_cleanup *) pthread_getspecific( cleanupKey );
+	cleanup->prev = (__pt_cleanup *) pthread_getspecific( __pt_cleanup_key() );
 
-	pthread_setspecific( cleanupKey, (void *) cleanup );
+	pthread_setspecific( __pt_cleanup_key(), (void *) cleanup );
 }
 
 void pthread_cleanup_pop(int execute)
 {
 	__pt_cleanup *cleanup;
 
-	cleanup = (__pt_cleanup *) pthread_getspecific( cleanupKey );
+	cleanup = (__pt_cleanup *) pthread_getspecific( __pt_cleanup_key() );
 	if ( cleanup )
 	{
 		debug( "running cleanup for thread %d\n", PT_TID(pthread_self()) );
 
 		if ( execute && cleanup->routine )
 			(*cleanup->routine) (cleanup->arg);
-		pthread_setspecific( cleanupKey, (void *) cleanup->prev );
+		pthread_setspecific( __pt_cleanup_key(), (void *) cleanup->prev );
 		free( cleanup );
 	}
 }
@@ -200,7 +223,14 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start_
 	{
 		debug( "using supplied attributes\n" );
 
-		thread_attr = (pthread_attr_t*)attr;
+		/* A copy: the thread keeps it, and callers (GLib among them)
+		   destroy theirs, often a local, straight after pthread_create() */
+		thread_attr = malloc( sizeof( pthread_attr_t ) );
+		if( thread_attr == NULL )
+			return ENOMEM;
+
+		*thread_attr = *attr;
+		thread_attr->internal_malloc = true;
 	}
 
 	/* joinable: one reference for the thread, one for its joiner */
@@ -282,7 +312,7 @@ void pthread_exit(void *value_ptr)
 	debug( "exit thread %d\n", PT_TID(pthread_self()) );
 
 	/* call all cleanup routines */
-	cleanup = (__pt_cleanup *) pthread_getspecific( cleanupKey );
+	cleanup = (__pt_cleanup *) pthread_getspecific( __pt_cleanup_key() );
 	while ( cleanup )
 	{
 		if ( cleanup->routine )
@@ -291,10 +321,10 @@ void pthread_exit(void *value_ptr)
 		free( cleanup );
 		cleanup = prev;
 	}
-	pthread_setspecific( cleanupKey, NULL );
+	pthread_setspecific( __pt_cleanup_key(), NULL );
 
 	/* hand the value to pthread_join(), which may come before or after this */
-	self = pthread_getspecific( selfKey );
+	self = pthread_getspecific( __pt_self_key() );
 	if( self != NULL && PT_PRIV(self)->done >= 0 )
 	{
 		PT_PRIV(self)->result = value_ptr;
@@ -420,7 +450,7 @@ pthread_t pthread_self(void)
 {
 	pthread_t thread;
 
-	thread = (pthread_t)get_tld( selfKey );
+	thread = (pthread_t)get_tld( __pt_self_key() );
 	/* if the calling thread is the "main" thread then no selfKey will have
 	   been set, so we must create one */
 	if( thread == NULL )
@@ -438,7 +468,7 @@ pthread_t pthread_self(void)
 		pthread_attr_init( thread->attr );		/* Use default values */
 		thread->attr->internal_malloc = true;
 
-		pthread_setspecific( selfKey, (void *)thread );
+		pthread_setspecific( __pt_self_key(), (void *)thread );
 	}
 	__pt_assert( thread != NULL );
 
@@ -504,7 +534,7 @@ int pthread_setspecific(pthread_key_t key, const void *data)
 
 void pthread_testcancel(void)
 {
-	pthread_t thread = pthread_getspecific( selfKey );
+	pthread_t thread = pthread_getspecific( __pt_self_key() );
 	pthread_attr_t *attr;
 
 	/* no self record: the main thread, which nothing can have cancelled */

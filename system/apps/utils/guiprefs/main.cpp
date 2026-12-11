@@ -1,3 +1,6 @@
+#include <limits.h>
+#include <string.h>
+#include <stdlib.h>
 #include <assert.h>
 #include <stdio.h>
 #include <sys/stat.h>

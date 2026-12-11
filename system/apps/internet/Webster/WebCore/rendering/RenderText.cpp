@@ -23,6 +23,7 @@
  */
 
 #include "config.h"
+#include <limits.h>
 #include "RenderText.h"
 
 #include "CharacterNames.h"

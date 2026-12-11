@@ -108,18 +108,17 @@ Ordered by value for the effort. Each item would be its own branch and pull requ
 
 **Tier 2: high value, moderate effort**
 
-7. **`man`:** port mandoc (one C program, reads the roff pages directly, no groff). Then link each port's `share/man` into `/usr/index/manuals` so `MANPATH` finds them.
-8. **coreutils 8.x:** brings `timeout`, `realpath`, `nproc`, `truncate`, `stdbuf`, `base32` and many option fixes that modern build scripts expect. The 8.4 recipe is a starting point. Most of the risk is in gnulib's fallbacks for the missing `*at()` calls.
-9. **vim 9:** gives `vi`, `vim` and `xxd`. It builds with gcc 9.5 against ncurses 5.7.
-10. **netcat, zstd, dos2unix, watch, column, rev:** each is small. `column` and `rev` can come from a BSD.
+7. **coreutils 8.x:** brings `timeout`, `realpath`, `nproc`, `truncate`, `stdbuf`, `base32` and many option fixes that modern build scripts expect. The 8.4 recipe is a starting point. Most of the risk is in gnulib's fallbacks for the missing `*at()` calls.
+8. **vim 9:** gives `vi`, `vim` and `xxd`. It builds with gcc 9.5 against ncurses 5.7.
+9. **netcat, zstd, dos2unix, watch, column, rev:** each is small. `column` and `rev` can come from a BSD.
 
 **Tier 3: larger projects, or blocked on the kernel**
 
-11. **pgrep and pkill:** write native ones over Syllable's process API, next to `ps` and `kill_all`.
-12. **passwd and useradd:** native command-line tools, or build the Users app.
-13. **cmake and python3:** large. Python especially hits the gaps in the posix audit (threads, semaphores, AF\_UNIX).
-14. **sudo:** wait until the VFS enforces permissions, otherwise it adds little.
-15. **tmux:** blocked on AF\_UNIX sockets. screen is the fallback.
+10. **pgrep and pkill:** write native ones over Syllable's process API, next to `ps` and `kill_all`.
+11. **passwd and useradd:** native command-line tools, or build the Users app.
+12. **cmake and python3:** large. Python especially hits the gaps in the posix audit (threads, semaphores, AF\_UNIX).
+13. **sudo:** wait until the VFS enforces permissions, otherwise it adds little.
+14. **tmux:** blocked on AF\_UNIX sockets. screen is the fallback.
 
 ## Out of reach for now
 

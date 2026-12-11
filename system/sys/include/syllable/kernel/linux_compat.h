@@ -20,6 +20,10 @@
 #ifndef	__F_SYLLABLE_LINUX_COMPAT_H__
 #define	__F_SYLLABLE_LINUX_COMPAT_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <kernel/bitops.h>
 #include <kernel/malloc.h>
@@ -487,6 +491,10 @@ static inline is_valid_ether_addr( uint8 * addr )
 	netif_link_down(dev)
 #define netif_carrier_ok(dev) \
 	((dev)->flags & IFF_RUNNING)
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_SYLLABLE_LINUX_COMPAT_H__ */
 

@@ -17,6 +17,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <string.h>
 #include <media/output.h>
 #include <media/addon.h>
 #include <gui/point.h>

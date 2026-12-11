@@ -26,6 +26,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "CanvasRenderingContext2D.h"
 
 #include "AffineTransform.h"

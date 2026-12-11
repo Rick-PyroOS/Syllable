@@ -18,7 +18,7 @@ local M = {}
 
 local SYS_INC = "system/sys/include/syllable"
 -- Same list as KERNEL_DIRS in tools/gen_compile_commands.py.
-local KERNEL_DIRS = { "system/sys/kernel/", "misc/drivers/", SYS_INC .. "/kernel/" }
+local KERNEL_DIRS = { "system/sys/kernel/", "misc/drivers/", SYS_INC .. "/kernel/", "system/sys/include/os/kernel/" }
 
 local function is_dir(p) local st = vim.uv.fs_stat(p); return st ~= nil and st.type == "directory" end
 local function is_file(p) local st = vim.uv.fs_stat(p); return st ~= nil and st.type == "file" end

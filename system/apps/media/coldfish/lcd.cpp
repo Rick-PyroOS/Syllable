@@ -14,6 +14,7 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 
+#include <stdio.h>
 #include "lcd.h"
 #include "resources/coldfish.h"
 #include <time.h>
@@ -45,8 +46,8 @@ Lcd::Lcd( const Rect & cFrame, Message* pcMessage, uint32 nResizeMask ):Control(
 	m_nTime = 0;
 	SetValue( 0, false );
 
-	m_pcLcdFont = new Font();
-	m_pcLcdFont->SetFamilyAndStyle( "Luxi Sans", "Regular" );
+	// The system's regular font (Luxi Sans, which this used, is no longer shipped)
+	m_pcLcdFont = new Font( DEFAULT_FONT_REGULAR );
 	m_pcLcdFont->SetSize( 10 );
 	m_pcLcdFont->SetFlags( GetFont()->GetFlags(  ) );
 

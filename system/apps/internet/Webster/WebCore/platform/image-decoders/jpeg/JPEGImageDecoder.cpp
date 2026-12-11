@@ -36,6 +36,9 @@
  */
 
 #include "config.h"
+#include <algorithm>
+#include <string.h>
+#include <unistd.h>
 #include "JPEGImageDecoder.h"
 #include <assert.h>
 

@@ -23,6 +23,7 @@
  */
 
 #include "config.h"
+#include <unistd.h>
 #include "ImageDocument.h"
 
 #include "CachedImage.h"

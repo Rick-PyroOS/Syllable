@@ -288,10 +288,12 @@ void SyslogServer::KernelThread()
 
 void SyslogServer::HandleKernel( Message *pcMessage )
 {
-	std::string cLine;
+	std::string cRaw;
 	bigtime_t nNow = get_real_time();
-	for( int i = 0; pcMessage->FindString( "line", &cLine, i ) == 0; i++ )
+	for( int i = 0; pcMessage->FindString( "line", &cRaw, i ) == 0; i++ )
 	{
+		/* the record has its own time: the kernel's stamp goes */
+		std::string cLine = log_strip_uptime( cRaw );
 		if( log_is_init_echo( cLine ) )
 			continue;			/* init sent it as a record itself */
 		LogRecord cRecord;

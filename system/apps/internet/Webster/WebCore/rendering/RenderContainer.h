@@ -20,6 +20,7 @@
 
 #ifndef RenderContainer_h
 #define RenderContainer_h
+#include <limits.h>
 
 #include "RenderBox.h"
 

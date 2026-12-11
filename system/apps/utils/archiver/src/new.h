@@ -12,7 +12,7 @@
 #include <util/message.h>
 #include <gui/dropdownmenu.h>
 #include <gui/desktop.h>
-#include <fstream.h>
+#include <fstream>	// pre-standard <fstream.h> is gone from GCC 9.5's libstdc++
 #include <stdio.h>
 #include <stdlib.h>
 #include <gui/imagebutton.h>

@@ -1,5 +1,6 @@
 #ifndef __PROVIDER__H__
 #define __PROVIDER__H__
+#include <limits.h>
 
 #include <cerrno>
 #include <typeinfo>

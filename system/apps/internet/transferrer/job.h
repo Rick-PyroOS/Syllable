@@ -1,5 +1,6 @@
 #ifndef __JOB_H__
 #define __JOB_H__
+#include <stdio.h>
 
 #include <storage/file.h>
 #include <util/string.h>

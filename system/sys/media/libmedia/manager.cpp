@@ -17,6 +17,8 @@
  *  MA 02111-1307, USA
  */
 
+#include <limits.h>
+#include <string.h>
 #include <media/manager.h>
 #include <media/server.h>
 #include <media/addon.h>

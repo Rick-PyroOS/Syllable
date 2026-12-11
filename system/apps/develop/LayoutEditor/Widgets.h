@@ -1,5 +1,7 @@
 #ifndef _WIDGETS_H_
 #define _WIDGETS_H_
+#include <string.h>
+#include <stdio.h>
 
 #include <util/string.h>
 #include <util/variant.h>

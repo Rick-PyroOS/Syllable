@@ -1,6 +1,10 @@
 #ifndef __F_NET_IN_H__
 #define __F_NET_IN_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define IP_TOS		1
 #define IP_TTL		2
 #define IP_HDRINCL	3
@@ -56,6 +60,10 @@ struct in_pktinfo
 	struct in_addr	ipi_spec_dst;
 	struct in_addr	ipi_addr;
 };
+#endif
+
+#ifdef __cplusplus
+}
 #endif
 
 #endif	/* __F_NET_IN_H__ */

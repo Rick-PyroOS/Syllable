@@ -26,6 +26,7 @@
 
 #ifndef Cache_h
 #define Cache_h
+#include <stdio.h>
 
 #include "CachePolicy.h"
 #include "CachedResource.h"

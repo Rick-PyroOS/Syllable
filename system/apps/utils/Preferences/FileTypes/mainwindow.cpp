@@ -1,3 +1,5 @@
+#include <string.h>
+#include <stdlib.h>
 #include <storage/file.h>
 #include "mainwindow.h"
 #include "messages.h"

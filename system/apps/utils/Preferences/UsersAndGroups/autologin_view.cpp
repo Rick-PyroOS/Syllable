@@ -1,4 +1,5 @@
 
+#include <stdio.h>
 #include <pwd.h>
 #include <grp.h>
 #include <unistd.h>
@@ -198,6 +199,7 @@ status_t AutoLoginView::SaveChanges()
 	
 	m_pcSettings->Save();
 	m_pcFile->Flush();
+	return( 0 );
 }
 
 void AutoLoginView::HandleMessage( Message* pcMessage )

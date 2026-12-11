@@ -1,2 +1,2 @@
-SUBDIRS := syllable
+SUBDIRS := syllable os
 include $(ATHEOS_SRC)/recurse.rules

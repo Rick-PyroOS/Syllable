@@ -35,6 +35,7 @@
 #include <kernel/semaphore.h>
 #include <kernel/irq.h>
 #include <kernel/dma.h>
+#include <kernel/udelay.h>
 #include <kernel/spinlock.h>
 #include <syllable/soundcard.h>
 #include <macros.h>
@@ -94,11 +95,11 @@ sb_dsp_reset( void )
 	DEBUG( "Resetting device.\n" );
 	
 	dsp_out( SB_DSP_RESET, 1 );
-	for( i = 0; i < SB_TIMEOUT; i++ ) ;
-	/*udelay( 10 );*/
+	/* Was an empty "for( i = 0; i < SB_TIMEOUT; i++ ) ;" delay: GCC 9.5 deletes
+	   empty loops, so the DSP reset pulse had no width at all. */
+	udelay( 10 );
 	dsp_out( SB_DSP_RESET, 0 );
-	for( i = 0; i < SB_TIMEOUT; i++ ) ;
-	/*udelay( 30 );*/
+	udelay( 30 );
 	
 	for (i = 0; i < SB_TIMEOUT && !(dsp_in( SB_DSP_DATA_AVL )&0x80); i++);
 

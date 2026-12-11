@@ -20,6 +20,7 @@
  
 #define DEBUG( level, fmt, args... ) do { if ( level < g_nDebugLevel ) printf( fmt, ## args ); } while(0)
  
+#include <limits.h>
 #include <stdio.h>
 #include <errno.h>
 #include <string.h>

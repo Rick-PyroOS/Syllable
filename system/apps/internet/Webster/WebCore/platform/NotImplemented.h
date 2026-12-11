@@ -25,6 +25,8 @@
 
 #ifndef NotImplemented_h
 #define NotImplemented_h
+#include <stdlib.h>
+#include <stdio.h>
 
 #include "Logging.h"
 #include <wtf/Assertions.h>

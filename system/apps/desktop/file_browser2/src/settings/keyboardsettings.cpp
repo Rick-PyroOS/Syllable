@@ -42,6 +42,7 @@ os::String RemoveSpecialChars(const os::String& cString)
 
 os::String UpcaseWords(const os::String& cString)
 {
+	return cString;
 }
 
 KeysDrop::KeysDrop(const os::String& cName) : os::DropdownMenu(os::Rect(),cName)

@@ -27,7 +27,7 @@ Names: Rick's message used `on_mouseenter`, `on_mouseclick`, `on_single/double_c
 
 These are the facts the design depends on.
 
-**Target library.** On `cairo` the new GUI library is `system/sys/appserver/libos` (`libos.so.1`, headers under `system/sys/include/pyro/pyro/`), linked against cairo and pango. `libsyllable` sits next to it unchanged apart from the `ToolTip` edits in `gui/view.cpp`. This plan targets libos. Section 9.4 covers backporting to libsyllable.
+**Target library.** On `cairo` the new GUI library is `system/sys/libraries/libos` (`libos.so.1`, headers under `system/sys/include/os/`), linked against cairo and pango. `libsyllable` sits next to it unchanged apart from the `ToolTip` edits in `gui/view.cpp`. This plan targets libos. Section 9.4 covers backporting to libsyllable.
 
 **Mouse dispatch** (`libos/gui/window.cpp`):
 

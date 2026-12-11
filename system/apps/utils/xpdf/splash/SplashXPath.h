@@ -6,6 +6,7 @@
 
 #ifndef SPLASHXPATH_H
 #define SPLASHXPATH_H
+#include <algorithm>
 
 #include <aconf.h>
 

@@ -92,7 +92,7 @@ The toolchain image (`Syllable-Build-System/toolchain`) builds from `Syllable/sy
 
 ### 3.5 libsyllable, appserver and headers
 
-- `system/sys/appserver/libsyllable/CMakeLists.txt:43`: `syllable_library(libsyllable SONAME libsyllable.so.8 ...)`. Every GUI binary has `DT_NEEDED libsyllable.so.8`, including the apps on the 0.6.x golden image that `sb` compares against, and the ports. There are 174 `-lsyllable` link flags.
+- `system/sys/libraries/libsyllable/CMakeLists.txt:43`: `syllable_library(libsyllable SONAME libsyllable.so.8 ...)`. Every GUI binary has `DT_NEEDED libsyllable.so.8`, including the apps on the 0.6.x golden image that `sb` compares against, and the ports. There are 174 `-lsyllable` link flags.
 - `os::` is the C++ namespace, so no API symbols contain "syllable". Renaming the library is a soname and file-name change, not an API change.
 - The Doxygen docs (`main.ddoc`: "The Syllable GUI API", `libatheos.dox`).
 - appserver config: the default fixed font is `"Syllable-Console"` (`server/config.cpp:51`), backed by `system/other/fonts/base/SyllableConsole-Regu.ttf`. User font settings store the family name, so a rename needs a fallback mapping.
@@ -120,7 +120,7 @@ The toolchain image (`Syllable-Build-System/toolchain`) builds from `Syllable/sy
 
 - `system/sys/include/syllable/atheos/`: 39 headers. 35 are byte-for-byte copies of `syllable/`, and 4 have diverged (`types.h`, `fs_attribs.h`, `messages.h`, `ptrace.h`). The README calls it "a synonym for syllable, for backwards compatibility only", but the **kernel actually builds against it**, through the `kernel-headers/syllable -> atheos` symlink in `cmake/Syllable.cmake`.
 - 4,713 "atheos" hits in 1,801 files: `atheos` 3,347, `AtheOS` 801 (mostly credits), `__ATHEOS__` 138 (GCC still defines it), `libatheos` 117, `ATHEOS_SRC`/`ATHEOS_INCLUDE_PATH` ~190 (old Makefiles), `<atheos/...>` includes 1,221.
-- `system/sys/appserver/libatheos`: not built (`appserver/CMakeLists.txt` only builds libsyllable, appserver and registrar).
+- `system/sys/libraries/libatheos`: not built (`appserver/CMakeLists.txt` only builds libsyllable, appserver and registrar).
 - `system/libs/glibc/sysdeps/unix/sysv/atheos` and `glibc-2.3.2`: not built.
 - linux-afs (Linux driver for the AFS file system): "Syllable's (and AtheOS's) native file system", and the Linux file system type is `sylafs` (105 hits in 21 files).
 
@@ -142,7 +142,7 @@ Each phase leaves a bootable system that passes `sb boot-test` and the desktop t
 
 ### Phase 0: clean up first (about 1 day; shrinks the job by about a third)
 
-1. Delete the dead code: `system/libs/glibc-2.3.2` (removes the 61k Unicode false positives as well), `system/libs/glibc`, `system/libs/libpthread-1`, `system/libs/compatibility`, `system/sys/appserver/libatheos`, the generated `config.status` files under `system/apps/gnu`, and possibly `system/build-tools` (check `do_install.rb` is still needed for the installer first).
+1. Delete the dead code: `system/libs/glibc-2.3.2` (removes the 61k Unicode false positives as well), `system/libs/glibc`, `system/libs/libpthread-1`, `system/libs/compatibility`, `system/sys/libraries/libatheos`, the generated `config.status` files under `system/apps/gnu`, and possibly `system/build-tools` (check `do_install.rb` is still needed for the installer first).
 2. Move the 6 live toolchain packages out of `Builder/packages/Syllable/` to `Syllable-Ports` (which already mirrors GCC 9.5.0 and binutils 2.35) or to `toolchain/ports/` in the Build-System, so the toolchain no longer reaches into the Builder tree. After that, leave the rest of `Builder/packages` alone as an archive, or move it out of the main repo.
 3. Reconcile the 4 diverged `atheos/` headers with `syllable/`, make every `atheos/*.h` a one-line `#include <syllable/x.h>`, and delete the `kernel-headers/syllable -> atheos` symlink in `cmake/Syllable.cmake`. **Check:** the kernel and all drivers build, and the ABI-sensitive structs (`types.h`, `ptrace.h`, `messages.h`) haven't changed size (compile-time `static_assert`s on `sizeof`).
 4. Add `scripts/rename-audit.sh`: `git grep -ciE 'syllable'` minus an allow-list (credits, dated docs, the Builder archive, compatibility aliases), so each phase can show what's left.

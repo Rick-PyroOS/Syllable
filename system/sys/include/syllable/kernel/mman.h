@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_MMAN_H__
 #define __F_KERNEL_MMAN_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define __USE_MISC
 #include <posix/mman.h>
 #undef __USE_MISC
@@ -49,6 +53,10 @@ int sys_munlockall( void );
 #define MADV_SEQUENTIAL	2	/* Expect sequential page references */
 #define MADV_WILLNEED	3	/* Will need these pages: read them in now */
 #define MADV_DONTNEED	4	/* Don't need these pages: drop them */
+#endif
+
+#ifdef __cplusplus
+}
 #endif
 
 #endif	/* __F_KERNEL_MMAN_H__ */

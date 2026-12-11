@@ -19,6 +19,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "CSSStyleSheet.h"
 
 #include "CSSImportRule.h"

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Pyro control glyph: a magnifier (the start of a search field).  One colour: the control look draws it in the
+     theme's colour (SVGImage::Draw() with a tint), so only its shape and
+     alpha count.  16x16, with its own padding. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <circle cx="7" cy="7" r="3.75" fill="none" stroke="#000" stroke-width="1.6"/>
+  <path d="M9.8 9.8 L13 13" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

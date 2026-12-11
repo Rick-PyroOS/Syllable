@@ -22,6 +22,8 @@
 
 #ifndef WTF_HashTable_h
 #define WTF_HashTable_h
+#include <string.h>
+#include <stdio.h>
 
 #include "FastMalloc.h"
 #include "HashTraits.h"
@@ -248,8 +250,9 @@ namespace WTF {
 
     using std::swap;
 
-#if !COMPILER(MSVC)
-    // Visual C++ has a swap for pairs defined.
+#if !COMPILER(MSVC) && __cplusplus < 201103L
+    // Visual C++ has a swap for pairs defined, and so does C++11's <utility>
+    // (std::swap(pair&, pair&)), which makes this one ambiguous with GCC 9.5.
 
     // swap pairs by component, in case of pair members that specialize swap
     template<typename T, typename U> inline void swap(pair<T, U>& a, pair<T, U>& b)

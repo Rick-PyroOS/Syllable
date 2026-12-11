@@ -15,6 +15,9 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include <gui/font.h>
 #include <gui/checkmenu.h>
 #include <gui/textview.h>
@@ -29,7 +32,7 @@
 #include "resources/aedit.h"
 #include "buffer.h"
 #include "editview.h"
-#include <fstream.h>
+#include <fstream>	// pre-standard <fstream.h> is gone from GCC 9.5's libstdc++
 
 using namespace os;
 

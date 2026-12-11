@@ -18,6 +18,7 @@
  * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA
  */
 
+#include <stdlib.h>
 #include <pop3_transport.h>
 
 Transport * Pop3TransportNode::GetTransport( void )

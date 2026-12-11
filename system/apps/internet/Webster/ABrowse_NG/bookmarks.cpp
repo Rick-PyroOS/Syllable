@@ -18,6 +18,9 @@
  * MA 02111-1307, USA
  */
 
+#include <limits.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include <gui/menu.h>
 #include <gui/image.h>
 #include <util/string.h>
@@ -196,7 +199,10 @@ BookmarksMenu::~BookmarksMenu()
 status_t BookmarksMenu::SetTargetForItems( Handler* pcTarget )
 {
 	m_pcTargetForItems = pcTarget;
-	Menu::SetTargetForItems( m_pcTargetForItems );
+	/* This used to fall off the end without a return.  GCC 8+ treats that as
+	 * unreachable in C++ and emits no ret, so execution ran on into the next
+	 * function and Webster crashed at startup. */
+	return Menu::SetTargetForItems( m_pcTargetForItems );
 }
 
 void BookmarksMenu::Reload()

@@ -178,6 +178,10 @@ size_t log_already_written( const std::vector<std::string> &cWritten, const std:
    "tag[pid]: text"): init sends those as records itself, so syslogserver
    leaves them out of the kernel's */
 bool log_is_init_echo( const std::string &cLine );
+/* A kernel log line without the date and time the kernel puts in front of
+   each line ("2026-12-05 17:58:07.123 "); a line without one comes back as
+   it is */
+std::string log_strip_uptime( const std::string &cLine );
 /* How init copies a service's line into the kernel log */
 std::string log_init_echo( const std::string &cTag, int nPid, const std::string &cText );
 

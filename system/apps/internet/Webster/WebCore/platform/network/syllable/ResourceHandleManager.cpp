@@ -27,6 +27,8 @@
  */
 
 #include "config.h"
+#include <string.h>
+#include <stdlib.h>
 
 
 #include <util/looper.h>
@@ -1063,5 +1065,8 @@ const String& ProxyManager::getProxy(const String& cProto)
 		return m_cHTTPSProxy;
 	else if (cProto == "ftp")
 		return m_cFTPProxy;
+
+	static const String cNoProxy;
+	return cNoProxy;
 }
 

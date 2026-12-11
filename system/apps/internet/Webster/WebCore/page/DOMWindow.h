@@ -25,6 +25,7 @@
 
 #ifndef DOMWindow_h
 #define DOMWindow_h
+#include <unistd.h>
 
 #include "PlatformString.h"
 #include <wtf/RefCounted.h>

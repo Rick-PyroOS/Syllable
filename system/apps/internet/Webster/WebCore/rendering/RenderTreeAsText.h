@@ -25,6 +25,7 @@
 
 #ifndef RenderTreeAsText_h
 #define RenderTreeAsText_h
+#include <unistd.h>
 
 #include "TextStream.h"
 

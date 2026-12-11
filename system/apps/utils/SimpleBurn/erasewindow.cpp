@@ -1,3 +1,5 @@
+#include <string.h>
+#include <stdio.h>
 #include "erasewindow.h"
 using namespace os;
 

@@ -98,6 +98,7 @@ public:
 	inline status_t			SetActiveMethod( InputServerMethod *pcMethod) { 
 					//CALLED();	
 					m_pcActiveMethod = pcMethod; 																		
+		return EOK;
 	}
 	
 	static bool				IsRestart( void )		

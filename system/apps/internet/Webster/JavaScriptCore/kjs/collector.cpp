@@ -20,6 +20,7 @@
  */
 
 #include "config.h"
+#include <string.h>
 #include "collector.h"
 
 #include "ExecState.h"

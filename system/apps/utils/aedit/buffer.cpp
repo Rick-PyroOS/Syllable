@@ -14,8 +14,10 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 
+#include <stdio.h>
 #include <list>
-#include <fstream.h>
+#include <fstream>	// pre-standard <fstream.h> is gone from GCC 9.5's libstdc++
+#include <iostream>	// cerr, endl (<fstream.h> used to bring them in)
 #include <string>
 
 using namespace std;

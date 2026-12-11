@@ -33,6 +33,10 @@
 #ifndef __F_KERNEL_USB_H_
 #define __F_KERNEL_USB_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <kernel/atomic.h>
 #include <kernel/semaphore.h>
@@ -376,5 +380,9 @@ static inline unsigned int __default_pipe( USB_device_s *psDev )
 	(a)->pCompleteData=f;\
 	(a)->nTimeout=g;\
     } while (0)
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_USB_H_ */

@@ -10,6 +10,7 @@
 
 #ifndef GFILE_H
 #define GFILE_H
+#include <string.h>
 
 #include <stdio.h>
 #include <stdlib.h>

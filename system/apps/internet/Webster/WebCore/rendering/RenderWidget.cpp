@@ -23,6 +23,7 @@
  */
 
 #include "config.h"
+#include <stdio.h>
 #include "RenderWidget.h"
 
 #include "AnimationController.h"

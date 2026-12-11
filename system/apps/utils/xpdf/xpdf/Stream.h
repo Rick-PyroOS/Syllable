@@ -8,6 +8,7 @@
 
 #ifndef STREAM_H
 #define STREAM_H
+#include <unistd.h>
 
 #include <aconf.h>
 

@@ -8,6 +8,7 @@
 
 #ifndef OUTLINE_H
 #define OUTLINE_H
+#include <unistd.h>
 
 #include <aconf.h>
 

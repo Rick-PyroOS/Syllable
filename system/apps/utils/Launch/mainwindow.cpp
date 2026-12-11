@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include "mainwindow.h"
 #include "commonfuncs.h"
 #include "resources/Launch.h"

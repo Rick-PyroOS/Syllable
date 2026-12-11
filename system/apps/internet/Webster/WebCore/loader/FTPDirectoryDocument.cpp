@@ -23,6 +23,8 @@
  */
 
 #include "config.h"
+#include <time.h>
+#include <unistd.h>
 #if ENABLE(FTPDIR)
 #include "FTPDirectoryDocument.h"
 

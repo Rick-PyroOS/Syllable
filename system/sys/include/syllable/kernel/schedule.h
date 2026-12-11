@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_SCHEDULE_H__
 #define __F_KERNEL_SCHEDULE_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <kernel/timer.h>
 #include <posix/types.h>
@@ -41,5 +45,9 @@ status_t  sys_suspend_thread( const thread_id hThread );
 status_t  sys_resume_thread( const thread_id hThread );
 int	  wait_for_thread( thread_id hThread );
 pid_t	  sys_wait4( const pid_t hPid, int* const pnStatLoc, const int nOptions, struct rusage* const psRUsage );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_SCHEDULE_H__ */

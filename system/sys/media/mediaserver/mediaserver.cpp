@@ -17,6 +17,12 @@
  *  MA 02111-1307, USA
  */
  
+#include <algorithm>
+#include <limits.h>
+#include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <stdio.h>
 #include "mediaserver.h" 
 #include "mediacontrols.h"
 #include <cassert>

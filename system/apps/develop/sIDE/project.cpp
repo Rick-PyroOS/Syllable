@@ -14,6 +14,8 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 
+#include <limits.h>
+#include <stdlib.h>
 #include <fstream>
 #include <gui/window.h>
 #include <util/string.h>

@@ -24,6 +24,7 @@
 
 #ifndef Document_h
 #define Document_h
+#include <unistd.h>
 
 #include "Attr.h"
 #include "Color.h"

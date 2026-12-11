@@ -5,6 +5,8 @@
 
 #ifndef UTIL_H
 #define UTIL_H
+#include <string.h>
+#include <stdio.h>
 
 #include <memory.h>
 #include <stdlib.h>

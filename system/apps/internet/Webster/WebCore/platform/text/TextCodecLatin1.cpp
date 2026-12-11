@@ -24,6 +24,8 @@
  */
 
 #include "config.h"
+#include <string.h>
+#include <stdio.h>
 #include "TextCodecLatin1.h"
 
 #include "CString.h"

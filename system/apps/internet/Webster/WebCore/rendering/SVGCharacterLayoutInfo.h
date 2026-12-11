@@ -22,6 +22,7 @@
 
 #ifndef SVGCharacterLayoutInfo_h
 #define SVGCharacterLayoutInfo_h
+#include <limits.h>
 
 #if ENABLE(SVG)
 #include <wtf/Assertions.h>

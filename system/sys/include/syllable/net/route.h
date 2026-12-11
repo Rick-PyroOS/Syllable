@@ -21,6 +21,10 @@
 #ifndef __F_NET_ROUTE_H_
 #define __F_NET_ROUTE_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <syllable/inttypes.h>
 
 /* This structure gets passed by the SIOCADDRT and SIOCDELRT ioctl calls. */
@@ -137,5 +141,9 @@ struct rttable
 #define RTMSG_CONTROL		0x40
 
 #define RTMSG_AR_FAILED		0x51	/* Address Resolution failed.  */
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* net/route.h */

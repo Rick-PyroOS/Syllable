@@ -20,6 +20,14 @@
 #ifndef __F_KERNEL_ATOMIC_H__
 #define __F_KERNEL_ATOMIC_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <syllable/atomic.h>
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_ATOMIC_H__ */

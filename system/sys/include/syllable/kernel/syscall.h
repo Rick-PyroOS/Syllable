@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_SYSCALL_H__
 #define __F_KERNEL_SYSCALL_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 /* This struct defines the way the registers are stored on the
@@ -46,10 +50,28 @@ typedef struct
     uint16	oldss, __ssu;
 } SysCallRegs_s;
 
+/* syscall_regs( &nFirstArg ): the register frame a syscall handler (or a
+ * handler called the same way from syscall.s) sits on.  Its first stack
+ * argument is the frame's ebx slot, so the code used to write
+ * "(SysCallRegs_s *) &nFirstArg".  GCC 9.5 then knows the pointer points at a
+ * 4-byte parameter: writes to the other fields (eip, oldesp, eax...) are out
+ * of bounds, and as stores to a parameter that dies at return it may drop
+ * them.  The empty asm hides where the pointer came from, so every access goes
+ * to the frame as it did with GCC 4.1.2. */
+static inline SysCallRegs_s *syscall_regs( void *pFirstArg )
+{
+	__asm__( "" : "+r" ( pFirstArg ) : : "memory" );
+	return ( ( SysCallRegs_s * ) pFirstArg );
+}
+
 void print_registers( SysCallRegs_s* psRegs );
 
 int exit_from_sys_call( void );
 
 #include <syllable/syscall.h>
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_SYSCALL_H__ */

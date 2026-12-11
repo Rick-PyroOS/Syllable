@@ -1,6 +1,10 @@
 #ifndef __F_KERNEL_SEQLOCK_H_
 #define __F_KERNEL_SEQLOCK_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /** \file seqlock.h
  * Reader/writer consistent mechanism without starving writers. This type of
  * lock for data where the reader wants a consitent set of information
@@ -182,5 +186,9 @@ static inline void write_sequnlock_enable( SeqLock_s* psLock, uint32_t nFlg )
 		put_cpu_flags(flags);					\
 		ret;							\
 	})
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif	/* __F_KERNEL_SEQLOCK_H_ */

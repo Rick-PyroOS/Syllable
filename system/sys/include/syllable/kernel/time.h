@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_TIME_H_
 #define __F_KERNEL_TIME_H_
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 #include <syllable/time.h>
 #include <posix/time.h>
@@ -69,5 +73,9 @@ int	sys_get_raw_idle_time( bigtime_t* pRes, int nProcessor );
 
 uint32	ClockToSec( ClockTime_s* psTime );
 void	SecToClock( uint32 lSecs, ClockTime_s* psTime );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_TIME_H_ */

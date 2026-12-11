@@ -17,6 +17,7 @@
 #include <unistd.h>
 #include <sys/time.h>
 #include <assert.h>
+#include <errno.h>
 
 #include <posix/errno.h>
 #include <atheos/atomic.h>
@@ -27,45 +28,79 @@
 
 int __pt_mutex_cannot_unlock(pthread_mutex_t *mutex);
 
-static void __pt_timer_thread_entry( __pt_timer_args *arg );
-static int __pt_do_cond_wait( pthread_cond_t *cond, pthread_mutex_t *mutex );
+/* How waiting works
+ *
+ * Every waiter has a semaphore of its own, created with a count of 0, and
+ * sleeps on it.  pthread_cond_signal() and pthread_cond_broadcast() take
+ * waiters off the list and unlock their semaphores, always while holding
+ * cond->__lock.  A semaphore keeps the count, so a wakeup given before the
+ * waiter has gone to sleep is not lost: its lock_semaphore_x() returns at
+ * once.  Nobody waits for another thread to reach some state.
+ *
+ * (It used to be suspend_thread() and resume_thread().  A resume before the
+ * suspend is lost, so the signaller spun on get_thread_info() until the
+ * waiter was asleep.  A waiter of lower priority than the signaller never
+ * got the CPU to get there, and the signaller, with every thread below its
+ * priority, hung.)
+ *
+ * A timed wait that times out takes cond->__lock and looks for itself on the
+ * list.  Still there: it takes itself off and returns ETIMEDOUT.  Gone: a
+ * signal took it off and unlocked its semaphore (both under the lock, so that
+ * has happened by now), and it counts as woken: it takes that count and
+ * returns 0.  Either way no count is left over, and the semaphore is deleted.
+ */
+typedef struct
+{
+	__pt_thread_list_t node;	/* first: cond->__head lists these */
+	sem_id wakeup;
+} __pt_cond_waiter;
+
+static int __pt_do_cond_wait( pthread_cond_t *cond, pthread_mutex_t *mutex, const struct timespec *abstime );
+
+/* Take w off cond's list.  cond->__lock is held and w is on the list. */
+static void __pt_cond_unlink( pthread_cond_t *cond, __pt_thread_list_t *w )
+{
+	if( cond->__head == w )
+	{
+		cond->__head = w->__next;
+		if( cond->__head != NULL )
+			cond->__head->__prev = w->__prev;
+	}
+	else
+	{
+		w->__prev->__next = w->__next;
+		if( w->__next != NULL )
+			w->__next->__prev = w->__prev;
+		else
+			cond->__head->__prev = w->__prev;	/* w was the tail */
+	}
+	atomic_dec( (atomic_t*)&cond->__count );
+}
+
+/* Wake w, already off the list; cond->__lock is held.  The waiter deletes
+   the semaphore and frees w once it is awake, so w is not touched after. */
+static void __pt_cond_wake( __pt_thread_list_t *w )
+{
+	unlock_semaphore_x( ( (__pt_cond_waiter*)w )->wakeup, 1, 0 );
+}
 
 int pthread_cond_broadcast(pthread_cond_t *cond)
 {
-	__pt_thread_list_t* __current_thread;
-	__pt_thread_list_t* __next_thread;
+	__pt_thread_list_t* w;
+	__pt_thread_list_t* next;
 
 	if( cond == NULL )
 		return( EINVAL );
 
-	if( cond->__head == NULL )
-		return( 0 );	/* There are no threads to signal, so we return immediatly */
-
 	__pt_lock_mutex( cond->__lock );
 
-	/* All we need to do is walk the list and resume every thread there, */
-	/* free()'ing as we go.                                              */
-
-	__current_thread = cond->__head;
-
-	do
+	/* Wake every thread waiting now.  One that waits after we let go of
+	   the lock waits for the next signal. */
+	for( w = cond->__head; w != NULL; w = next )
 	{
-		/* The thread might not sleep yet */
-		thread_info sInfo;
-		while( get_thread_info( PT_TID(__current_thread->__thread_id), &sInfo ) == 0 )
-		{
-			if( sInfo.ti_state != TS_READY )
-				break;
-		}
-		resume_thread( PT_TID(__current_thread->__thread_id) );
-		__next_thread = __current_thread->__next;
-
-		free( __current_thread );
-
-		__current_thread = __next_thread;
+		next = w->__next;	/* w may be freed once woken */
+		__pt_cond_wake( w );
 	}
-	while( __current_thread != NULL );
-
 	cond->__head = NULL;
 	cond->__count = 0;
 
@@ -111,14 +146,13 @@ int pthread_cond_init(pthread_cond_t *cond, const pthread_condattr_t *attr)
 								/* FIXME: This is a little dodgy, as we don't know what      */
 								/* values will be held in an uninitialised cond...           */
 	#endif
+	/* Our own copy of the attributes: callers (GLib's GCond among them)
+	   destroy theirs, often a local, straight after pthread_cond_init() */
+	cond_attr = &cond->__def_attr;
 	if( attr == NULL )
-	{
-		cond_attr = &cond->__def_attr;
-
-		pthread_condattr_init( cond_attr ); 
-	}
+		pthread_condattr_init( cond_attr );
 	else
-		cond_attr = (pthread_condattr_t*)attr;
+		*cond_attr = *attr;
 
 	cond->__owner = pthread_self();
 	cond->__count = 0;				/* Number of threads waiting on this conditional  */
@@ -132,216 +166,171 @@ int pthread_cond_init(pthread_cond_t *cond, const pthread_condattr_t *attr)
 
 int pthread_cond_signal(pthread_cond_t *cond)
 {
-	__pt_thread_list_t* __waiting_thread;
-	//printf( "pthread_cond_signal() %x\n", (uint)cond );
+	__pt_thread_list_t* w;
 
 	if( cond == NULL )
-	{
 		return( EINVAL );
-	}
-	
-	__pt_lock_mutex( cond->__lock );
-	
 
-	if( cond->__head == NULL )
-	{
-		__pt_unlock_mutex( cond->__lock );
-		return( 0 );	/* There are no threads to signal, so we return immediatly */
-	}
+	__pt_lock_mutex( cond->__lock );
 
 	/* We wake up threads in a FIFO manner.  The spec tells us we should wake threads */
 	/* according to the scheduling policy, but we don't have one, so this will do.    */
-
-	__waiting_thread = cond->__head;
-	
-	cond->__head = __waiting_thread->__next;
-	if( cond->__head != NULL )
-		cond->__head->__prev = __waiting_thread->__prev;
-		
-	atomic_dec( (atomic_t*)&cond->__count );
+	w = cond->__head;
+	if( w != NULL )
+	{
+		__pt_cond_unlink( cond, w );
+		__pt_cond_wake( w );
+	}
 
 	__pt_unlock_mutex( cond->__lock );
-	
-	/* The thread might not sleep yet */
-	thread_info sInfo;
-	while( get_thread_info( PT_TID(__waiting_thread->__thread_id), &sInfo ) == 0 )
-	{
-		if( sInfo.ti_state != TS_READY )
-			break;
-	}
-	
-	resume_thread( PT_TID(__waiting_thread->__thread_id) );
-
-	free( __waiting_thread );
 
 	return( 0 );
 }
 
 int pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex, const struct timespec *abstime)
 {
-	//printf("pthread_cond_timed_wait %i\n", get_thread_id( NULL ));
-	thread_id kthread;
-	__pt_timer_args* arg;	
-	int ret;
-	
 	if( cond == NULL )
 		return( EINVAL );
 
 	if( mutex == NULL )
 		return( EINVAL );
 
-	if( abstime == NULL )
+	if( abstime == NULL || abstime->tv_nsec < 0 || abstime->tv_nsec >= 1000000000 )
 		return( EINVAL );
-		
-	arg = malloc( sizeof( __pt_timer_args ) );
-	arg->abstime = (struct timespec*)abstime;
-	arg->thread = pthread_self();
-	arg->cond = cond;
-	arg->error = 0;
 
-	kthread = spawn_thread( "pthread_cond_timer", __pt_timer_thread_entry, NORMAL_PRIORITY, PTHREAD_STACK_MIN, arg);
-
-	if( kthread < 0 )
-		return( kthread );
-
-	/* Start the "timer" running */
-	resume_thread( kthread );
-
-	/* Wait on the conditional.  Either pthread_signal(), pthread_broadcast() or the */
-	/* timer thread will wake us up, whichever comes first                           */
-	ret = __pt_do_cond_wait( cond, mutex );
-	if( arg->error == 0 )
-	{
-		/* Wakeup up -> tell the timer to exit */
-		resume_thread( kthread );
-	} else
-		ret = ETIMEDOUT;
-	
-	return( ret );
+	return( __pt_do_cond_wait( cond, mutex, abstime ) );
 }
 
-void __pt_timer_thread_entry( __pt_timer_args *arg )
+/* pthread_cond_timedwait() with a time to wait (reltime) instead of a time of
+   day to wait until, as macOS has it.  GLib's GCond waits this way: its
+   deadlines are on the monotonic clock, which a wait until a time of day
+   can't express (and there is no pthread_condattr_setclock()). */
+int pthread_cond_timedwait_relative_np(pthread_cond_t *cond, pthread_mutex_t *mutex, const struct timespec *reltime)
 {
 	struct timeval now;
-	(void)gettimeofday(&now, NULL);
-	__pt_thread_list_t* __current_thread;
-	__pt_thread_list_t* __next_thread;
-	pthread_cond_t *cond = arg->cond;
-	
-	long int sleeptime = arg->abstime->tv_sec * 1000000UL + arg->abstime->tv_nsec / 1000;
-	sleeptime -= now.tv_sec * 1000000UL + now.tv_usec;
-		
-	if( sleeptime < 0 )
-		sleeptime = 0;
-		
-	//printf( "Sleep %i\n", sleeptime / 1000 );
-		
-	sleep( sleeptime / 1000000 );
-	snooze( sleeptime % 1000000 );
-	
-	/* Remove ourself from the list */
-	__pt_lock_mutex( cond->__lock );
+	struct timespec abstime;
 
-	if( cond->__head != NULL )
+	if( reltime == NULL || reltime->tv_sec < 0 || reltime->tv_nsec < 0 || reltime->tv_nsec >= 1000000000 )
+		return( EINVAL );
+
+	(void)gettimeofday( &now, NULL );
+	abstime.tv_sec = now.tv_sec + reltime->tv_sec;
+	abstime.tv_nsec = now.tv_usec * 1000 + reltime->tv_nsec;
+	if( abstime.tv_nsec >= 1000000000 )
 	{
-		__current_thread = cond->__head;
-
-		do
-		{
-			__next_thread = __current_thread->__next;
-			if( pthread_equal( __current_thread->__thread_id, arg->thread ) )
-			{
-				if( cond->__head == __current_thread )
-				{
-					atomic_dec( (atomic_t*)&cond->__count );
-					cond->__head = __current_thread->__next;
-					if( cond->__head != NULL )
-						cond->__head->__prev = __current_thread->__prev;
-					free( __current_thread );
-				} else 
-				{
-					atomic_dec( (atomic_t*)&cond->__count );
-					__current_thread->__prev->__next = __current_thread->__next;
-					if( __current_thread->__next != NULL )
-						__current_thread->__next->__prev = __current_thread->__prev;
-					else {
-						assert( cond->__head->__prev == __current_thread );
-						cond->__head->__prev = __current_thread->__prev;
-					}
-					free( __current_thread );
-				}
-			}
-			__current_thread = __next_thread;
-		} while( __current_thread != NULL );
+		abstime.tv_sec++;
+		abstime.tv_nsec -= 1000000000;
 	}
-	__pt_unlock_mutex( cond->__lock );
-	arg->error = -ETIMEDOUT;
-	
-	/* The thread might not sleep yet */
-	thread_info sInfo;
-	while( get_thread_info( PT_TID(arg->thread), &sInfo ) == 0 )
-	{
-		if( sInfo.ti_state != TS_READY )
-			break;
-	}
-	resume_thread( PT_TID(arg->thread) );
-
-	free( arg );
-
-	return;
+	return( pthread_cond_timedwait( cond, mutex, &abstime ) );
 }
 
 int pthread_cond_wait(pthread_cond_t *cond, pthread_mutex_t *mutex)
 {
-	//printf("pthread_cond_wait %i\n", get_thread_id( NULL ));
 	if( cond == NULL )
 		return( EINVAL );
 
 	if( mutex == NULL )
 		return( EINVAL );
-		
-	return( __pt_do_cond_wait( cond, mutex ) );
+
+	return( __pt_do_cond_wait( cond, mutex, NULL ) );
 }
 
-int __pt_do_cond_wait( pthread_cond_t *cond, pthread_mutex_t *mutex )
+/* Wait on cond, until abstime (a time of day) when it isn't NULL */
+static int __pt_do_cond_wait( pthread_cond_t *cond, pthread_mutex_t *mutex, const struct timespec *abstime )
 {
-	__pt_thread_list_t* __waiting_thread;
-	
+	__pt_cond_waiter* waiter;
+	__pt_thread_list_t* w;
+	int ret = 0;
+
 	if( __pt_mutex_cannot_unlock(mutex) )
  		return( EINVAL );
-	
-	__waiting_thread = malloc( sizeof( __pt_thread_list_t ) );
-	if( __waiting_thread == NULL )
-		return( ENOMEM );		/* We're not supposed to return ENOMEM, but we do */
 
-	__waiting_thread->__thread_id = pthread_self();
-	
+	waiter = malloc( sizeof( __pt_cond_waiter ) );
+	if( waiter == NULL )
+		return( ENOMEM );		/* We're not supposed to return ENOMEM, but we do */
+	waiter->wakeup = create_semaphore( "pthread_cond_wait", 0, 0 );
+	if( waiter->wakeup < 0 )
+	{
+		free( waiter );
+		return( EAGAIN );
+	}
+
+	w = &waiter->node;
+	w->__thread_id = pthread_self();
+
 	__pt_lock_mutex( cond->__lock );
 
 	if( cond->__head != NULL)
 	{
-		__waiting_thread->__next = NULL;
+		w->__next = NULL;
 		assert( cond->__head->__prev->__next == NULL );
-		__waiting_thread->__prev = cond->__head->__prev;
-		cond->__head->__prev->__next = __waiting_thread; 
-		cond->__head->__prev = __waiting_thread;
+		w->__prev = cond->__head->__prev;
+		cond->__head->__prev->__next = w;
+		cond->__head->__prev = w;
 	}
 	else
 	{
-		__waiting_thread->__prev = __waiting_thread;
-		__waiting_thread->__next = NULL;
-		cond->__head = __waiting_thread;
+		w->__prev = w;
+		w->__next = NULL;
+		cond->__head = w;
 	}
 
 	atomic_inc( (atomic_t*)&cond->__count );
 
-	__pt_unlock_mutex( cond->__lock );	
+	__pt_unlock_mutex( cond->__lock );
 	pthread_mutex_unlock( mutex );
-	suspend_thread( PT_TID(__waiting_thread->__thread_id) );
+
+	for( ;; )
+	{
+		bigtime_t timeout = INFINITE_TIMEOUT;
+		status_t error;
+
+		if( abstime != NULL )
+		{
+			struct timeval now;
+			bigtime_t until = (bigtime_t)abstime->tv_sec * 1000000LL + abstime->tv_nsec / 1000;
+
+			(void)gettimeofday( &now, NULL );
+			timeout = until - ( (bigtime_t)now.tv_sec * 1000000LL + now.tv_usec );
+			if( timeout < 0 )
+				timeout = 0;
+		}
+		error = lock_semaphore_x( waiter->wakeup, 1, 0, timeout );
+		if( error >= 0 )
+			break;		/* woken */
+		if( error == -EINTR || errno == EINTR )
+			continue;	/* a signal handler ran: wait again */
+
+		/* Timed out (or the wait failed): off the list, unless a signal
+		   took us off first */
+		__pt_lock_mutex( cond->__lock );
+		{
+			__pt_thread_list_t* p;
+
+			for( p = cond->__head; p != NULL && p != w; p = p->__next )
+				;
+			if( p == w )
+			{
+				__pt_cond_unlink( cond, w );
+				ret = ETIMEDOUT;
+			}
+		}
+		__pt_unlock_mutex( cond->__lock );
+		if( ret == 0 )
+		{
+			/* Signalled after all: its count is there, take it */
+			while( lock_semaphore_x( waiter->wakeup, 1, 0, INFINITE_TIMEOUT ) < 0 && errno == EINTR )
+				;
+		}
+		break;
+	}
+
+	delete_semaphore( waiter->wakeup );
+	free( waiter );
 
 	pthread_mutex_lock( mutex );
 
-	return( 0 );
+	return( ret );
 }
 
 int pthread_condattr_destroy(pthread_condattr_t *attr)

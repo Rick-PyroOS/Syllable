@@ -4,15 +4,15 @@
 #   cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/syllable-i586.cmake
 #
 # SYLLABLE_COMPILER picks the compiler the system is built with:
-#   4.1.2  GCC 4.1.2 + binutils 2.17, what Syllable 0.6.x was built with (default)
-#   9.5.0  GCC 9.5.0 + binutils 2.35
+#   9.5.0  GCC 9.5.0 + binutils 2.35 (default)
+#   4.1.2  GCC 4.1.2 + binutils 2.17, what Syllable 0.6.x was built with
 
 set(CMAKE_SYSTEM_NAME Syllable)
 set(CMAKE_SYSTEM_PROCESSOR i586)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
 
 set(SYLLABLE_TOOLCHAIN_ROOT /opt/syllable CACHE PATH "Syllable cross toolchain")
-set(SYLLABLE_COMPILER 4.1.2 CACHE STRING "GCC that builds the system (4.1.2 or 9.5.0)")
+set(SYLLABLE_COMPILER 9.5.0 CACHE STRING "GCC that builds the system (9.5.0 or 4.1.2)")
 set_property(CACHE SYLLABLE_COMPILER PROPERTY STRINGS 4.1.2 9.5.0)
 
 if(SYLLABLE_COMPILER STREQUAL "4.1.2")

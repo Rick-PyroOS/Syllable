@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_NET_H__
 #define __F_KERNEL_NET_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <net/nettypes.h>
 #include <kernel/socket.h>
 #include <kernel/in.h>
@@ -143,5 +147,9 @@ void dispatch_net_packet( PacketBuf_s* psPkt );
 /* Send IP packets */
 int ip_send( PacketBuf_s* psPkt );
 int ip_send_via( PacketBuf_s* psPkt, Route_s* psRoute );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_NET_H__ */

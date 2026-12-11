@@ -9,6 +9,9 @@
 //========================================================================
 
 #include <aconf.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <stdio.h>
 
 #ifndef WIN32
 #  if defined(MACOS)

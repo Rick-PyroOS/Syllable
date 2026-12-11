@@ -1,5 +1,5 @@
 add_subdirectory(kernel)
-add_subdirectory(appserver)
+add_subdirectory(libraries)
+add_subdirectory(servers)
 add_subdirectory(media)
 add_subdirectory(translators)
-add_subdirectory(servers/)

@@ -22,6 +22,7 @@
 
 #ifndef AtomicString_h
 #define AtomicString_h
+#include <stdio.h>
 
 #include "AtomicStringImpl.h"
 #include "PlatformString.h"

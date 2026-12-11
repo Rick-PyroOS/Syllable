@@ -3,6 +3,7 @@
 
 #ifndef BLURSK_H
 #define BLURSK_H
+#include <stdlib.h>
 
 #include <atheos/types.h>
 #include <gui/window.h>

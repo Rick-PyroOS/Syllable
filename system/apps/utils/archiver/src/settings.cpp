@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include "settings.h"
 using namespace os;
 

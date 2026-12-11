@@ -20,6 +20,10 @@
 #ifndef __F_KERNEL_TCP_H__
 #define __F_KERNEL_TCP_H__
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <kernel/types.h>
 
 typedef	long tcpseq;
@@ -73,5 +77,9 @@ struct _TCPHeader
 int init_tcp( void );
 
 int tcp_open( Socket_s* psSocket );
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __F_KERNEL_TCP_H__ */
