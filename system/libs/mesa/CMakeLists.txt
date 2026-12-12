@@ -46,6 +46,9 @@ ExternalProject_Add(mesa_gl
   BUILD_BYPRODUCTS ${_mesa}/lib/libGL.so.6 ${_mesa}/lib/libGLU.so.1
                    ${_mesa}/lib/libGL.so.6.5.2 ${_mesa}/lib/libGLU.so.1.3.060502
   LOG_BUILD ON LOG_OUTPUT_ON_FAILURE ON)
+if(COMMAND syllable_port_register)
+  syllable_port_register(mesa_gl)
+endif()
 # the configure step copies these: run it again (and the build) when they change
 ExternalProject_Add_StepDependencies(mesa_gl configure
   ${CMAKE_CURRENT_SOURCE_DIR}/configs-syllable ${CMAKE_CURRENT_SOURCE_DIR}/mesa-x86-Makefile)
@@ -105,6 +108,9 @@ ExternalProject_Add(mesa_glut_src
                     <SOURCE_DIR>/src/glut/glx/glutint.h
   BUILD_COMMAND "" INSTALL_COMMAND ""
   BUILD_BYPRODUCTS ${_glut_sources})
+if(COMMAND syllable_port_register)
+  syllable_port_register(mesa_glut_src)
+endif()
 ExternalProject_Add_StepDependencies(mesa_glut_src configure ${CMAKE_CURRENT_SOURCE_DIR}/glut/glutint.h)
 set_source_files_properties(${_glut_sources} PROPERTIES GENERATED ON)
 
@@ -147,6 +153,9 @@ ExternalProject_Add(mesa_demos_src
   SOURCE_DIR ${_mesademos}
   CONFIGURE_COMMAND "" BUILD_COMMAND "" INSTALL_COMMAND ""
   BUILD_BYPRODUCTS ${_demo_byproducts})
+if(COMMAND syllable_port_register)
+  syllable_port_register(mesa_demos_src)
+endif()
 set_source_files_properties(${_demo_byproducts} PROPERTIES GENERATED ON)
 
 syllable_static_library(mesademo_util SOURCES ${_demo_util}
