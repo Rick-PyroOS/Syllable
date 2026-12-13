@@ -32,6 +32,7 @@ foreach(v 4.1.2 9.5.0)
     DEPENDS ${_g} ${_b} ${PROJECT_SOURCE_DIR}/cmake/scripts/unpack-merged.sh
     COMMENT "Unpacking the native GCC ${v} and ${_bu}" VERBATIM)
   add_custom_target(native_gcc_${v} ALL DEPENDS ${_dir}/stamp)
+  syllable_port_register(native_gcc_${v})
   install(DIRECTORY ${_dir}/dest/ DESTINATION . USE_SOURCE_PERMISSIONS)
   # Both on PATH at once by version (gcc-9.5.0, g++-4.1.2...), whichever
   # use-gcc has made plain gcc; each driver finds its own binutils in its prefix
@@ -159,6 +160,7 @@ ExternalProject_Add(perl_cross
   DOWNLOAD_DIR ${CMAKE_BINARY_DIR}/downloads
   DOWNLOAD_NO_EXTRACT ON
   CONFIGURE_COMMAND "" BUILD_COMMAND "" INSTALL_COMMAND "")
+syllable_port_register(perl_cross)
 ExternalProject_Add(perl
   PREFIX ${CMAKE_BINARY_DIR}/ports/perl
   URL https://www.cpan.org/src/5.0/perl-5.40.2.tar.gz
@@ -194,6 +196,7 @@ ExternalProject_Add(perl
           COMMAND ${PROJECT_SOURCE_DIR}/cmake/scripts/strip-tree.sh ${CMAKE_STRIP} ${_perl_dest}
   DEPENDS perl_cross
   LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON LOG_OUTPUT_ON_FAILURE ON)
+syllable_port_register(perl)
 install(DIRECTORY ${_perl_dest}/ DESTINATION . USE_SOURCE_PERMISSIONS)
 _syllable_links(${_perl_prefix} @bin:/usr/index/bin bin/perl:/usr/bin/perl)
 
@@ -269,5 +272,6 @@ ExternalProject_Add(doxygen
           COMMAND ${CMAKE_COMMAND} -E env DESTDIR=${_doxygen_dest} ${CMAKE_COMMAND} --install <BINARY_DIR>
           COMMAND ${PROJECT_SOURCE_DIR}/cmake/scripts/strip-tree.sh ${CMAKE_STRIP} ${_doxygen_dest}
   LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON LOG_OUTPUT_ON_FAILURE ON)
+syllable_port_register(doxygen)
 install(DIRECTORY ${_doxygen_dest}/ DESTINATION . USE_SOURCE_PERMISSIONS)
 _syllable_links(/usr/doxygen/1.8.17 @bin:/usr/index/bin)

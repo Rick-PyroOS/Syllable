@@ -54,6 +54,14 @@ cmake_host_system_information(RESULT _cores QUERY NUMBER_OF_LOGICAL_CORES)
 set(SYLLABLE_JOBS ${_cores} CACHE STRING "Parallel jobs for the ports' and Webster's make")
 option(SYLLABLE_PORTS_KEEP "Keep each port's source and build trees after it is installed" OFF)
 
+# syllable_port_register(TARGET...): mark targets as ports, so the `ports`
+# target (CMakeLists.txt, at the end) builds them, and `sb` builds `ports`
+# before the rest of the OS.  syllable_port() registers its own target; call
+# this after every other third-party ExternalProject_Add or unpack target.
+function(syllable_port_register)
+  set_property(GLOBAL APPEND PROPERTY SYLLABLE_PORT_TARGETS ${ARGN})
+endfunction()
+
 # pkg-config for the build host, which the SHARED ports' configure scripts use
 # (the build image has none): it reads only the staging sysroot's .pc files.
 set(SYLLABLE_HOST_PKG_CONFIG ${CMAKE_BINARY_DIR}/host-pkgconfig/bin/pkg-config)
@@ -70,6 +78,7 @@ ExternalProject_Add(pkgconfig_host
   INSTALL_COMMAND env -u TARGET make install
   BUILD_BYPRODUCTS ${SYLLABLE_HOST_PKG_CONFIG}
   LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON LOG_OUTPUT_ON_FAILURE ON)
+syllable_port_register(pkgconfig_host)
 
 # Meson for the build host, which the STYLE meson ports (cairo 1.18, GLib,
 # Pango...) are built with: pure Python, run from its source (the build image
@@ -87,6 +96,7 @@ ExternalProject_Add(meson_host
   SOURCE_DIR ${CMAKE_BINARY_DIR}/host-meson
   CONFIGURE_COMMAND "" BUILD_COMMAND "" INSTALL_COMMAND ""
   BUILD_BYPRODUCTS ${SYLLABLE_HOST_MESON})
+syllable_port_register(meson_host)
 
 # The cross file the STYLE meson ports use: GCC 9.5.0 (Meson projects want
 # C99/C11; 4.1.2 is too old for them), the staging sysroot's headers,
@@ -336,6 +346,7 @@ function(syllable_port name)
     install(DIRECTORY ${dest}/ DESTINATION . USE_SOURCE_PERMISSIONS)
     _syllable_links(${A_PREFIX} ${A_LINKS})
   endif()
+  syllable_port_register(${name})
 endfunction()
 
 # glibc 2.7, built by the toolchain into its sysroot, installed in the Syllable
@@ -353,6 +364,7 @@ add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/ports/glibc/stamp
   COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_BINARY_DIR}/ports/glibc/stamp
   COMMENT "Preparing glibc 2.7")
 add_custom_target(glibc ALL DEPENDS ${CMAKE_BINARY_DIR}/ports/glibc/stamp)
+syllable_port_register(glibc)
 install(DIRECTORY ${_glibc_dest}/ DESTINATION ${SYLLABLE_GLIBC_PREFIX} USE_SOURCE_PERMISSIONS)
 file(GLOB _glibc_libs RELATIVE ${_glibc_src}/lib ${_glibc_src}/lib/lib*.so.*)
 # /system/libraries may not exist yet: on a fresh stage this runs before Layout
@@ -381,6 +393,7 @@ add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/ports/gccrt/stamp
   DEPENDS ${_gccrt_files}
   COMMENT "Preparing the GCC ${SYLLABLE_COMPILER} runtime")
 add_custom_target(gccrt ALL DEPENDS ${CMAKE_BINARY_DIR}/ports/gccrt/stamp)
+syllable_port_register(gccrt)
 install(DIRECTORY ${_gccrt_dest}/ DESTINATION ${SYLLABLE_GCCRT_PREFIX} USE_SOURCE_PERMISSIONS)
 foreach(lib libgcc_s.so.3 libstdc++.so.6)
   if(EXISTS ${_gccrt_dir}/${lib})

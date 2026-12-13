@@ -401,28 +401,45 @@ failed ports (`SB_PORTS_RETRIES`) and continuing past failures
 These are the targets pulled into the `ports` phase that are **not** created
 by `syllable_port()`:
 
-**From `SyllablePorts.cmake` (internal host/runtime targets):**
+**From `cmake/SyllablePorts.cmake` (internal host/runtime targets):**
 - `pkgconfig_host` — host pkg-config for shared ports
 - `meson_host` — host Meson build system
 - `glibc` — cross glibc runtime
 - `gccrt` — GCC runtime libraries
 
-**From `Ports.cmake` and `ports/*.cmake` (hand-written EPs and unpacks):**
-- `file_host` — host `file` utility
+**From `cmake/Ports.cmake` (top-level cmake):**
+- `file_host` — host `file` utility (used to compile `file`'s own magic database)
+
+**From `cmake/Grub.cmake` (top-level cmake):**
+- `grub_host` — host GRUB
+
+**From `cmake/Documentation.cmake` (top-level cmake):**
+- `doxygen_host` — host Doxygen
+
+**From `cmake/ports/10-compilers.cmake`:**
+- `native_gcc_4.1.2` — prebuilt GCC 4.1.2 unpack
+- `native_gcc_9.5.0` — prebuilt GCC 9.5.0 unpack
 - `perl_cross` — cross-compiled Perl
 - `perl` — native Perl for the image
 - `doxygen` — cross-compiled Doxygen
-- `native_gcc_4.1.2` — prebuilt GCC 4.1.2 unpack
-- `native_gcc_9.5.0` — prebuilt GCC 9.5.0 unpack
+
+**From `cmake/ports/20-ssl.cmake`:**
 - `cacert` — CA certificate bundle (EP)
 - `openssl3` — OpenSSL 3.x (EP)
+
+**From `cmake/ports/30-cairo.cmake`:**
+- `libpthread_staged` — stages libpthread.so for Meson-style ports
+
+**From `cmake/ports/40-cups.cmake`:**
 - `cups` — CUPS 1.3.4 (EP)
+
+**From `cmake/ports/50-git.cmake`:**
 - `git` — Git for the image
+
+**From `cmake/ports/60-man.cmake`:**
 - `mandoc_host` — host mandoc
 - `mandoc` — cross-compiled mandoc
 - `coreutils_man` — coreutils man pages
-- `grub_host` — host GRUB
-- `doxygen_host` — host Doxygen
 
 **From `system/` port trees (guarded registrations):**
 - `font_inter` — Inter font

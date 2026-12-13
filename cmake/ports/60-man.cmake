@@ -36,6 +36,7 @@ ExternalProject_Add(mandoc_host
   INSTALL_COMMAND ${CMAKE_COMMAND} -E create_symlink mandoc <SOURCE_DIR>/makewhatis
   BUILD_BYPRODUCTS ${SYLLABLE_HOST_MAKEWHATIS}
   LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON LOG_OUTPUT_ON_FAILURE ON)
+syllable_port_register(mandoc_host)
 ExternalProject_Add_StepDependencies(mandoc_host configure ${CMAKE_CURRENT_LIST_DIR}/mandoc-host.local)
 
 set(_mandoc_env ${CMAKE_COMMAND} -E env --unset=TARGET
@@ -56,6 +57,7 @@ ExternalProject_Add(mandoc
   # mandoc_host: so that `sb build mandoc` also builds what installing needs
   DEPENDS zlib mandoc_host
   LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON LOG_OUTPUT_ON_FAILURE ON)
+syllable_port_register(mandoc)
 # a changed port (configure.local) patches and configures it again
 file(GLOB_RECURSE _mandoc_port_files CONFIGURE_DEPENDS ${_mandoc_port}/*)
 ExternalProject_Add_StepDependencies(mandoc patch ${_mandoc_port_files})
@@ -76,6 +78,7 @@ ExternalProject_Add(coreutils_man
   DOWNLOAD_DIR ${CMAKE_BINARY_DIR}/downloads
   DOWNLOAD_EXTRACT_TIMESTAMP ON
   CONFIGURE_COMMAND "" BUILD_COMMAND "" INSTALL_COMMAND "")
+syllable_port_register(coreutils_man)
 add_dependencies(mandoc coreutils_man)
 install(DIRECTORY ${_coreutils_man}/ DESTINATION system/resources/coreutils/6.4/share/man/man1
         FILES_MATCHING PATTERN "*.1")

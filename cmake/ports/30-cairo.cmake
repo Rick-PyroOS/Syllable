@@ -52,6 +52,7 @@ add_custom_command(OUTPUT ${SYLLABLE_STAGING}/lib/libpthread.so
   COMMENT "Staging libpthread for the ports")
 add_custom_target(libpthread_staged DEPENDS ${SYLLABLE_STAGING}/lib/libpthread.so)
 
+
 # FreeType, shared: the only FreeType (the appserver, its drivers, xpdf,
 # fontconfig, cairo, Pango: syllable::freetype in Ports.cmake).  One copy in
 # a process: Syllable's loader has no symbol versioning, so two would mix.

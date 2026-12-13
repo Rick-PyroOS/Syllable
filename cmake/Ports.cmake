@@ -234,6 +234,7 @@ ExternalProject_Add(file_host
   BUILD_COMMAND env -u TARGET make -j${SYLLABLE_JOBS}
   INSTALL_COMMAND env -u TARGET make install
   LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON LOG_OUTPUT_ON_FAILURE ON)
+syllable_port_register(file_host)
 syllable_port(file
   PORT file-4.07
   URL ${_file_url}

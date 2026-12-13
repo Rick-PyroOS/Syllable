@@ -51,6 +51,7 @@ ExternalProject_Add(cups
   DEPENDS zlib
   BUILD_BYPRODUCTS ${SYLLABLE_STAGING}/lib/libcups.so
   LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON LOG_OUTPUT_ON_FAILURE ON)
+syllable_port_register(cups)
 install(DIRECTORY ${_cups_dest}/ DESTINATION . USE_SOURCE_PERMISSIONS)
 _syllable_links(${SYLLABLE_CUPS_PREFIX} @bin:/usr/index/bin @sbin:/usr/index/sbin
                 @lib:/usr/index/lib @include:/usr/index/include)

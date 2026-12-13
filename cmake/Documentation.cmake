@@ -25,6 +25,7 @@ ExternalProject_Add(doxygen_host
   INSTALL_COMMAND ${CMAKE_COMMAND} --install <BINARY_DIR>
   BUILD_BYPRODUCTS ${_doxygen}
   LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON LOG_OUTPUT_ON_FAILURE ON)
+syllable_port_register(doxygen_host)
 
 set(_docs ${CMAKE_BINARY_DIR}/documentation)
 set(_hdr ${PROJECT_SOURCE_DIR}/system/sys/include/syllable)
