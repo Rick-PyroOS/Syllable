@@ -391,7 +391,7 @@ endif()
 ```
 
 The `ports` umbrella target is created at the end of the top-level
-`CMakeLists.txt` (`add_custom_target(ports DEPENDS …)`). The `sb` script
+`CMakeLists.txt` (`add_custom_target(ports)` with `add_dependencies`). The `sb` script
 invokes it through `cmake/scripts/build-ports.sh`, which supports retrying
 failed ports (`SB_PORTS_RETRIES`) and continuing past failures
 (`SB_PORTS_KEEP_GOING`).
@@ -419,16 +419,13 @@ by `syllable_port()`:
 **From `cmake/ports/10-compilers.cmake`:**
 - `native_gcc_4.1.2` — prebuilt GCC 4.1.2 unpack
 - `native_gcc_9.5.0` — prebuilt GCC 9.5.0 unpack
-- `perl_cross` — cross-compiled Perl
-- `perl` — native Perl for the image
+- `perl_cross` — the perl-cross download that Perl's cross build uses
+- `perl` — Perl, cross-built for the image
 - `doxygen` — cross-compiled Doxygen
 
 **From `cmake/ports/20-ssl.cmake`:**
 - `cacert` — CA certificate bundle (EP)
 - `openssl3` — OpenSSL 3.x (EP)
-
-**From `cmake/ports/30-cairo.cmake`:**
-- `libpthread_staged` — stages libpthread.so for Meson-style ports
 
 **From `cmake/ports/40-cups.cmake`:**
 - `cups` — CUPS 1.3.4 (EP)
