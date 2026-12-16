@@ -22,7 +22,7 @@
 #include <atheos/kernel.h>
 #include <gui/requesters.h>
 #include <gui/layoutview.h>
-#include <gui/textview.h>
+#include <gui/textfield.h>
 #include <gui/button.h>
 #include <util/message.h>
 #include <util/messenger.h>
@@ -87,12 +87,10 @@ public:
 		os::HLayoutNode* pcHNode = new os::HLayoutNode( "h_node" );
 	
 		/* create input view */
-		m_pcInput = new os::TextView( os::Rect(), "input", "Name", 
+		m_pcInput = new os::TextField( os::Rect(), "input", "", NULL,
 								os::CF_FOLLOW_LEFT | os::CF_FOLLOW_RIGHT);
-		m_pcInput->SetReadOnly( false );
-		m_pcInput->SetMultiLine( false );
 		
-		m_pcInput->Set( os::Path( psParams->m_cPath ).GetLeaf().c_str() );
+		m_pcInput->SetText( os::Path( psParams->m_cPath ).GetLeaf() );
 		pcVRoot->AddChild( m_pcInput ); 
 		pcVRoot->AddChild( new os::VLayoutSpacer( "" ) );
 		
@@ -144,9 +142,9 @@ public:
 					
 					//printf( "%s %s %s\n", os::Path( cPath ).GetDir().GetPath().c_str(),
 					//					os::Path( cPath ).GetLeaf().c_str(),
-						//				m_pcInput->GetBuffer()[0].c_str() );
+						//				m_pcInput->GetText().c_str() );
 										
-					if( os::Path( cPath ).GetLeaf() == m_pcInput->GetBuffer()[0] )
+					if( os::Path( cPath ).GetLeaf() == m_pcInput->GetText() )
 					{
 						if( m_psParams->m_pcMsg )
 						{
@@ -161,7 +159,7 @@ public:
 					try
 					{
 						FileReference cRef( cPath );
-						if( cRef.Rename( m_pcInput->GetBuffer()[0] ) != 0 )
+						if( cRef.Rename( m_pcInput->GetText() ) != 0 )
 							bError = true;
 					} catch( ... )
 					{
@@ -199,7 +197,7 @@ private:
 	RenameFileParams_s* m_psParams;
 	os::LayoutView*		m_pcView;
 	os::Button*			m_pcOk;
-	os::TextView*		m_pcInput;
+	os::TextField*		m_pcInput;
 	os::Catalog*		m_pcCatalog;
 };
 

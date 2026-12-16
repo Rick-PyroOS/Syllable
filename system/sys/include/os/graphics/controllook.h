@@ -155,7 +155,7 @@ public:
 	virtual void DrawArrow( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, ArrowDirection eDirection, uint32 nState ) = 0;
 
 	// ---------------------------------------------------------------
-	// Button, ImageButton
+	// Button
 	// ---------------------------------------------------------------
 
 	/** The button's frame and background; the label is drawn with DrawLabel(). */
@@ -206,7 +206,7 @@ public:
 	virtual void DrawProgressBar( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vProgress, os::orientation eOrientation, uint32 nState ) = 0;
 
 	// ---------------------------------------------------------------
-	// TextView, Spinner, DropdownMenu (the text field part), InputBox
+	// TextField, Spinner, DropdownMenu (the text field part), InputBox
 	// ---------------------------------------------------------------
 
 	/** The frame and background around editable text.  STATE_FOCUSED

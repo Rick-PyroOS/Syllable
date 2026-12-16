@@ -135,11 +135,6 @@ public:
 		cGraphics.DrawText( cBox, cText, TEXTLAYOUT_ALIGN_CENTER, false, TEXTLAYOUT_ALIGN_MIDDLE );
 	}
 
-	// Old-API Paint(): nothing, it's all drawn below
-	void Paint( const Rect & cUpdateRect )
-	{
-	}
-
 	// One filled shape per item (an annular sector) and one for the hub,
 	// instead of a FillRect() per row of each item's region: the appserver
 	// clips each command against the ring-shaped window, so hundreds of

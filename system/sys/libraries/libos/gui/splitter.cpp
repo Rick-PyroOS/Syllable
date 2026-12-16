@@ -55,7 +55,6 @@ namespace os_priv
 			_PopCursor();
 		}
 
-		void Paint( const Rect& cUpdateRect ) {}
 		void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 
 		void SetOrientation( orientation eOrientation )

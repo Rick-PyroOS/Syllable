@@ -156,10 +156,6 @@ Point Switch::GetPreferredSize( bool bLargest ) const
 	return cSize;
 }
 
-void Switch::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void Switch::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {

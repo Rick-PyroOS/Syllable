@@ -213,10 +213,6 @@ Point GaugeView::GetPreferredSize( bool bLargest ) const
 	return bLargest ? Point( COORD_MAX, COORD_MAX ) : Point( 100.0f, 100.0f );
 }
 
-void GaugeView::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& )
-}
 
 void GaugeView::Paint( const Rect& cUpdateRect, graphics::Graphics& g )
 {
@@ -476,10 +472,6 @@ Point RingGauge::GetPreferredSize( bool bLargest ) const
 	return bLargest ? Point( COORD_MAX, COORD_MAX ) : Point( 72.0f, 72.0f );
 }
 
-void RingGauge::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& )
-}
 
 void RingGauge::Paint( const Rect& cUpdateRect, graphics::Graphics& g )
 {

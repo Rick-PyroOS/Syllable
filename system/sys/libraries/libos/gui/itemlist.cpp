@@ -410,7 +410,6 @@ public:
 		  m_nHover( -1 ), m_nPressed( -1 ), m_nResizing( -1 ), m_nEdgeHover( -1 ), m_bCursor( false )
 	{
 	}
-	virtual void Paint( const Rect& cUpdateRect ) {}
 	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 	virtual void MouseDown( const Point& cPos, uint32 nButton );
 	virtual void MouseUp( const Point& cPos, uint32 nButton, Message* pcData );
@@ -1242,10 +1241,6 @@ uint32 ItemList::_RowState( ItemIndex nIndex ) const
 	return nState;
 }
 
-void ItemList::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& )
-}
 
 void ItemList::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {

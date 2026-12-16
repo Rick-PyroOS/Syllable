@@ -13,7 +13,7 @@
 #ifndef __F_GRAPHICS_TEXTENGINE_H__
 #define __F_GRAPHICS_TEXTENGINE_H__
 
-// The text engine under TextField, TextEditor and the TextView wrapper.  It
+// The text engine under TextField and TextEditor.  It
 // is not a View: it holds the text, the caret and selection, undo and redo,
 // and the Pango layouts, and draws into any cairo_t.  It uses only the C++
 // library, Pango and cairo, so it also builds and is tested on the host

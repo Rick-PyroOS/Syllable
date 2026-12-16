@@ -27,7 +27,7 @@
 namespace os
 {
 class DirectoryView;
-class TextView;
+class TextField;
 class Button;
 class StringView;
 class DropdownMenu;

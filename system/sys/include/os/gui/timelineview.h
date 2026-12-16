@@ -112,7 +112,6 @@ public:
 	static String FormatTime( double vSeconds, double vStep );
 
 	virtual Point GetPreferredSize( bool bLargest ) const;
-	virtual void Paint( const Rect& cUpdateRect );
 	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 	virtual void MouseDown( const Point& cPosition, uint32 nButtons );
 	virtual void MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );

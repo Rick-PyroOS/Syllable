@@ -1,7 +1,7 @@
 #ifndef __GUI_F_INPUT_BOX_H__
 #define __GUI_F_INPUT_BOX_H__
 
-#include <gui/textview.h>
+#include <gui/textfield.h>
 #include <gui/stringview.h>
 #include <gui/layoutview.h>
 #include <gui/button.h>

@@ -1,3 +1,4 @@
+#include <gui/textfield.h>
 #include <stdio.h>
 #include "view.h"
 #include <gui/button.h>
@@ -16,9 +17,9 @@ ViewsLayoutView::ViewsLayoutView(const os::Rect& cFrame) : BaseView(cFrame){
 	m_pcTableViewV2->SetRowSpacings( 3 );
 	m_pcTableViewV2->SetColumnSpacings( 3 );
 
-	// Create textview
-	os::TextView* m_Result = new os::TextView( os::Rect(), "", "" );
-	m_Result->SetReadOnly();
+	// Create the display
+	os::TextField* m_Result = new os::TextField( os::Rect(), "", "" );
+	m_Result->SetReadOnly( true );
 	m_pcTableViewV2->Attach( m_Result, 0, 4, 0, 1,  ( TABLE_EXPAND | TABLE_FILL ),  0, 4, 4 );
 
 	// Create buttons

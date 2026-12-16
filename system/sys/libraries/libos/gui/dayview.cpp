@@ -651,10 +651,6 @@ void DayView::HandleMessage( Message* pcMessage )
 	View::HandleMessage( pcMessage );
 }
 
-void DayView::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), with the control look
-}
 
 void DayView::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {

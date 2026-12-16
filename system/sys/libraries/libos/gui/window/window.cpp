@@ -1196,9 +1196,7 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 					pcView->_BeginUpdate();
 					pcView->_ConstrictRectangle( &cRect, Point( 0, 0 ) );
 					if( cRect.IsValid() )
-					{			
-						pcView->Paint( cRect );
-
+					{
 						graphics::GraphicsView* pcGraphics = new graphics::GraphicsView( pcView );
 						pcGraphics->BeginUpdate();
 						pcView->Paint( cRect,*pcGraphics);

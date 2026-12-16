@@ -1,4 +1,6 @@
 #include <gui/imageview.h>
+#include <graphics/controllook.h>
+#include <graphics/graphics.h>
 
 using namespace os;
 
@@ -48,69 +50,37 @@ ImageView::~ImageView()
 	delete m;
 }
 
-/** View callback, Renders the Image
- * \par 	Description:
- *		This method is called by the OS when the ImageView needs to
- *		refresh it's imagery.
- * \param	cUpdateRect The part of the ImageView that needs refreshing.
- * \todo	STRETCH is not implemented.
- * \sa os::Image, os::View
- * \author Henrik Isaksson (henrik@boing.nu)
- *****************************************************************************/
-void ImageView::Paint( const Rect & cUpdateRect )
+
+// The image in the view's bounds, as the view's mode says
+static void draw_image( Image* pcImage, uint32 nMode, const Rect& cBounds, graphics::Graphics& cGraphics )
 {
-	if( !m->m_pcImage )
+	const Point cImgSize( pcImage->GetSize() );
+
+	if( cImgSize.x < 1.0f || cImgSize.y < 1.0f )
 		return;
 
-	Rect cBounds( GetBounds() );
-	Point cImgSize( m->m_pcImage->GetSize() );
-
-	SetDrawingMode( DM_COPY );
-
-	// An opaque view fills its frame; a WID_TRANSPARENT one lets its parent
-	// show round (and through) the image
-	if( !( GetFlags() & WID_TRANSPARENT ) )
+	// The bitmap's alpha always blends (cairo's OVER); ALPHA no longer
+	// changes how it is drawn
+	if( nMode & ImageView::TILE )
 	{
-		SetEraseColor( get_default_color( COL_NORMAL ) );
-		EraseRect( cUpdateRect );
+		for( float y = cBounds.top; y <= cBounds.bottom; y += cImgSize.y )
+			for( float x = cBounds.left; x <= cBounds.right; x += cImgSize.x )
+				pcImage->Draw( Point( x, y ), cGraphics );
 	}
-
-	if( m->m_nMode & ALPHA )
-	{
-		SetDrawingMode( DM_BLEND );
-	}
+	else if( nMode & ImageView::STRETCH )
+		pcImage->Draw( pcImage->GetBounds(), cBounds, cGraphics );
 	else
-	{
-		SetDrawingMode( DM_OVER );
-	}
+		pcImage->Draw( Point( 0, 0 ), cGraphics );
+}
 
-	if( m->m_nMode & TILE )
-	{
-		Point n( cBounds.Width(), cBounds.Height(  ) );
-		Point p;
+void ImageView::Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics )
+{
+	// An opaque view fills its frame (View's Paint()); a WID_TRANSPARENT one
+	// lets its parent show round (and through) the image
+	View::Paint( cUpdateRect, cGraphics );
 
-		n.x /= cImgSize.x;
-		n.y /= cImgSize.y;
-		for( p.y = 0; p.y < n.y; p.y++ )
-		{
-			for( p.x = 0; p.x < n.x; p.x++ )
-			{
-				m->m_pcImage->Draw( Point( cImgSize.x * p.x, cImgSize.y * p.y ), this );
-			}
-		}
-	}
-	else if( m->m_nMode & STRETCH )
-	{
-		/* TODO: First rect should be changed to the section of the Image that will result    */
-		/* in cUpdateRect when scaled according to the ration between CBounds and Image size. */
-		m->m_pcImage->Draw( m->m_pcImage->GetBounds(), GetBounds(), this );
-	}
-	else
-	{
-		os::Rect cRect = cUpdateRect & m->m_pcImage->GetBounds();
-		if( cRect.IsValid() )
-			m->m_pcImage->Draw( cRect, cRect, this );
-	}
+	if( m->m_pcImage )
+		draw_image( m->m_pcImage, m->m_nMode, GetBounds(), cGraphics );
 }
 
 /** Returns size for automatic layout
@@ -167,40 +137,15 @@ Image *ImageView::GetImage( void ) const
  *****************************************************************************/
 void ImageView::Refresh()
 {
-	if( !m->m_pcImage )
+	if( !m->m_pcImage || GetWindow() == NULL )
 		return;
 
-	Rect cBounds( GetBounds() );
-	Point cImgSize( m->m_pcImage->GetSize() );
-
-	SetDrawingMode( DM_COPY );
-
-	if( m->m_nMode & TILE )
-	{
-		Point n( cBounds.Width(), cBounds.Height(  ) );
-		Point p;
-
-		n.x /= cImgSize.x;
-		n.y /= cImgSize.y;
-		for( p.y = 0; p.y < n.y; p.y++ )
-		{
-			for( p.x = 0; p.x < n.x; p.x++ )
-			{
-				m->m_pcImage->Draw( Point( cImgSize.x * p.x, cImgSize.y * p.y ), this );
-			}
-		}
-	}
-	else if( m->m_nMode & STRETCH )
-	{
-		/* TODO: First rect should be changed to the section of the Image that will result    */
-		/* in cUpdateRect when scaled according to the ration between CBounds and Image size. */
-		/* NOTE: View->DrawBitmap() scaling must be implemented first! */
-		m->m_pcImage->Draw( cBounds, cBounds, this );
-	}
-	else
-	{
-		m->m_pcImage->Draw( cBounds, cBounds, this );
-	}
+	// Draw the image now, without clearing the background first
+	graphics::GraphicsView cGraphics( this );
+	cGraphics.BeginUpdate();
+	draw_image( m->m_pcImage, m->m_nMode, GetBounds(), cGraphics );
+	cGraphics.EndUpdate();
+	Flush();
 }
 
 void ImageView::__IV_reserved1__() {}

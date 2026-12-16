@@ -54,7 +54,6 @@ public:
     virtual void  AttachedToWindow();
     virtual void  FrameSized( const Point& cDelta );
     virtual void  FontChanged( Font* pcNewFont );
-    virtual void  Paint( const Rect& cUpdateRect );
     virtual void  Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
     virtual Point GetPreferredSize( bool bLargest ) const;
 

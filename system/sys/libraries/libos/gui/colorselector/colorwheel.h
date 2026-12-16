@@ -20,7 +20,6 @@ class ColorWheel : public Control
 	ColorWheel( const Rect& cRect, const String& cName, Message* pcMsg, Color32_s cColor = 0xFFFFFFFF, uint32 nResizeMask=CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32 nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
 	~ColorWheel();
 
-	virtual void Paint( const Rect& cUpdateRect );
 	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 	virtual void Activated( bool bIsActive );
 	virtual void MouseDown( const Point& cPosition, uint32 nButtons );

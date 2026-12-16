@@ -23,7 +23,6 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 	labelView = NULL;
 	listsAndTreesViewLayoutView = NULL;
 	menuView = NULL;
-	textviewView = NULL;
 	fieldsView = NULL;
 	itemListView = NULL;
 	tableView = NULL;
@@ -64,7 +63,6 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 	m_pcTabView->AppendLazyTab("Rich Text", [this, cFrame]() { return (os::View*)(richTextView = new RichTextLayoutView(cFrame)); });
 	m_pcTabView->AppendLazyTab("Splitters", [this, cFrame]() { return (os::View*)(splittersView = new SplittersLayoutView(cFrame)); });
 	m_pcTabView->AppendLazyTab("Table", [this, cFrame]() { return (os::View*)(tableView = new TableLayoutView(cFrame)); });
-	m_pcTabView->AppendLazyTab("TextView", [this, cFrame]() { return (os::View*)(textviewView = new TextViewsLayoutView(cFrame)); });
 	m_pcTabView->AppendLazyTab("Tooltips", [this, cFrame]() { return (os::View*)(toolTipsView = new ToolTipsLayoutView(cFrame)); });
 	m_pcTabView->AppendLazyTab("Tree", [this, cFrame]() { return (os::View*)(treeView = new TreeLayoutView(cFrame)); });
 	m_pcTabView->AppendLazyTab("Text Fields", [this, cFrame]() { return (os::View*)(fieldsView = new FieldsLayoutView(cFrame)); });

@@ -89,7 +89,6 @@ public:
 
 	//LibSyllable functions
 	public:	
-		void Paint(const os::Rect&);
 		void Paint(const os::Rect&, graphics::Graphics& cGraphics);
 		void MouseMove( const os::Point& cNewPos, int nCode, uint32 nButtons, os::Message* pcData );
 		void FrameSized( const os::Point & cDelta );		
@@ -126,7 +125,6 @@ class CalendarView::DOWView : public os::View
 	public:
 		DOWView(const os::String&);
 		void FrameSized( const os::Point & cDelta );
-		void Paint(const os::Rect& c);		
 		void Paint(const os::Rect& c, graphics::Graphics& cGraphics);		
 		os::Point GetPreferredSize( bool bLargest ) const;
 };	
@@ -136,10 +134,6 @@ CalendarView::DOWView::DOWView(const os::String& cName) : os::View(os::Rect(),cN
 {
 }
 
-void CalendarView::DOWView::Paint(const os::Rect& c)
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& )
-}
 
 void CalendarView::DOWView::Paint(const os::Rect& c, graphics::Graphics& cGraphics)
 {
@@ -169,10 +163,6 @@ CalendarView::DayView::DayView(const os::String& cName) : os::View(os::Rect(0,0,
 	m_bPressed = false;
 }
 
-void CalendarView::DayView::Paint(const os::Rect&)
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void CalendarView::DayView::Paint(const os::Rect&, graphics::Graphics& cGraphics)
 {
@@ -414,10 +404,6 @@ void CalendarView::_DrawRoundedFrame( View* view )
 	Invalidate();
 }
 	
-void CalendarView::Paint(const os::Rect& cRect)
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void CalendarView::Paint(const os::Rect& cRect, graphics::Graphics& cGraphics)
 {

@@ -1,4 +1,6 @@
 #include <gui/inputbox.h>
+#include <gui/textfield.h>
+#include <ctype.h>
 
 using namespace os;
 
@@ -25,6 +27,7 @@ public:
 		m_bNumeric = bNumeric;
 
 		Layout();
+		SetNumeric(bNumeric);	// (the constructor's bNumeric was never applied before)
     }
 
 	~Private()
@@ -36,7 +39,21 @@ public:
 	void SetNumeric(bool bNumeric)
 	{
 		m_bNumeric = bNumeric;
-		m_pcInputTextBox->SetNumeric(m_bNumeric);
+		// Numbers only: digits, one decimal point, an exponent and signs
+		// (what the old numeric mode let through)
+		if (m_bNumeric)
+			m_pcInputTextBox->set_input_filter([](const os::String& cIn) {
+				os::String cOut;
+				for (uint i = 0; i < cIn.size(); i++)
+				{
+					const char c = cIn[i];
+					if (isdigit((unsigned char)c) || c == '.' || c == 'e' || c == 'E' || c == '+' || c == '-')
+						cOut += c;
+				}
+				return cOut;
+			});
+		else
+			m_pcInputTextBox->set_input_filter(os::TextField::InputFilter());
 	}
 
 	void SetOkButtonText(const os::String& cButtonText)
@@ -60,7 +77,7 @@ public:
 	void SetInputText(const os::String& cText)
 	{
 		m_cInputText = cText;
-		m_pcInputTextBox->Set(m_cInputText.c_str());
+		m_pcInputTextBox->SetText(m_cInputText);
 	}
 
 
@@ -86,7 +103,7 @@ public:
 
 	os::String GetInputText() const
 	{
-		return (m_pcInputTextBox->GetBuffer()[0]);
+		return (m_pcInputTextBox->GetText());
 	}
 
 	void Layout()
@@ -106,7 +123,7 @@ public:
 
 		pcRoot->AddChild(new os::VLayoutSpacer("inputbox_spacer0",3,3));
 		pcRoot->AddChild(m_pcInputStringView = new os::StringView(os::Rect(),"inputbox_stringview",m_cLabelText));
-		pcRoot->AddChild(m_pcInputTextBox = new os::TextView(os::Rect(),"inputbox_textview",m_cInputText.c_str()));
+		pcRoot->AddChild(m_pcInputTextBox = new os::TextField(os::Rect(),"inputbox_textview",m_cInputText));
 		pcRoot->AddChild(new os::VLayoutSpacer("inputbox_spacer1",3,3));
 		pcRoot->AddChild(pcButtonNode);
 		pcRoot->AddChild(new os::VLayoutSpacer("inputbox_spacer2",5,5));
@@ -119,7 +136,7 @@ public:
 	}
 
     os::StringView* m_pcInputStringView;
-    os::TextView* m_pcInputTextBox;
+    os::TextField* m_pcInputTextBox;
     os::LayoutView* m_pcLayoutView;
 	os::Button* m_pcCancelButton;
 	os::Button* m_pcOkButton;
@@ -168,14 +185,14 @@ InputBox::~InputBox()
  * \par Description:
  * Returns the value of the InputBox(as a Variant). 
  *
- * Essentially all we have is a TextView, so you would think that we would want to
+ * Essentially all we have is a TextField, so you would think that we would want to
  * return this as an os::String, right?  No, and the reasoning behind returning it
  * as an os::Vairant is so you can do operations like: GetValue().AsFloat(), GetValue().AsString()
  * \author	Rick Caudill (rick@syllable.org)
  *****************************************************************************/
 os::Variant InputBox::GetValue() const
 {
-    return (os::Variant(m->m_pcInputTextBox->GetBuffer()[0]));
+    return (os::Variant(m->m_pcInputTextBox->GetText()));
 }
 
 
@@ -205,8 +222,8 @@ void InputBox::SetLabelText(const os::String& cText)
 
 /**
  * \par Description:
- * SetInputText sets the text that is displayed in the InputBox's TextView.
- * \param cText 		- the new text to set the TextView to
+ * SetInputText sets the text that is displayed in the InputBox's text field.
+ * \param cText 		- the new text to set the field to
  * \author	Rick Caudill (rick@syllable.org)
  *****************************************************************************/
 void InputBox::SetInputText(const os::String& cText)

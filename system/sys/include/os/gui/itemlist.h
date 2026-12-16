@@ -264,7 +264,6 @@ public:
 	// --- From View --------------------------------------------------------
 
 	virtual void AttachedToWindow();
-	virtual void Paint( const Rect& cUpdateRect );
 	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 	virtual void FrameSized( const Point& cDelta );
 	virtual Point GetPreferredSize( bool bLargest ) const;

@@ -61,10 +61,6 @@ Point ColorView::GetPreferredSize( bool bLargest ) const
 	}
 }
 
-void ColorView::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), with the control look
-}
 
 void ColorView::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {
@@ -102,6 +98,5 @@ void ColorView::_reserved2() {}
 void ColorView::_reserved3() {}
 void ColorView::_reserved4() {}
 void ColorView::_reserved5() {}
-
 
 

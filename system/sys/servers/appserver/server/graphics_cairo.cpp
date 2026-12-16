@@ -496,23 +496,34 @@ public:
 			return;
 		}
 
-		// Create a Cairo surface of the bitmap 
+		// The whole bitmap as a cairo surface; the pattern matrix picks out
+		// cSrcRect and scales it onto cDstRect.  Rects are inclusive (right
+		// and bottom are the last pixel), so a rect covers Width() + 1 pixels.
 		cairo_surface_t* surface = cairo_image_surface_create_for_data(
 				                        pcBitmap->m_pRaster,
                         				CAIRO_FORMAT_ARGB32,
-                        				(int)psHdr->cSrcRect.Width(), (int)psHdr->cSrcRect.Height(),
+                        				pcBitmap->m_nWidth, pcBitmap->m_nHeight,
                         				(int)pcBitmap->m_nBytesPerLine );
 
 		cairo_set_source_surface( psCairo, surface, 0, 0 );
-	
-		// Set up the pattern matrix for scaling and translating the image	
+
+		const double vSrcW = psHdr->cSrcRect.Width() + 1.0, vSrcH = psHdr->cSrcRect.Height() + 1.0;
+		const double vDstW = psHdr->cDstRect.Width() + 1.0, vDstH = psHdr->cDstRect.Height() + 1.0;
+		if( vSrcW <= 0.0 || vSrcH <= 0.0 || vDstW <= 0.0 || vDstH <= 0.0 )
+		{
+			cairo_surface_destroy( surface );
+			return;
+		}
+
+		// Pattern space from user space: into the source rect, scaled
 		cairo_pattern_t* pattern = cairo_get_source( psCairo );
 		cairo_matrix_t matrix;
-		cairo_matrix_init_scale( &matrix, psHdr->cSrcRect.Width() / psHdr->cDstRect.Width(), psHdr->cSrcRect.Height() /  psHdr->cDstRect.Height() );
+		cairo_matrix_init_translate( &matrix, psHdr->cSrcRect.left, psHdr->cSrcRect.top );
+		cairo_matrix_scale( &matrix, vSrcW / vDstW, vSrcH / vDstH );
 		cairo_matrix_translate( &matrix, -psHdr->cDstRect.left, -psHdr->cDstRect.top );
 		cairo_pattern_set_matrix( pattern, &matrix );
 
-		cairo_rectangle( psCairo, psHdr->cDstRect.left, psHdr->cDstRect.top, psHdr->cDstRect.Width(), psHdr->cDstRect.Height() );
+		cairo_rectangle( psCairo, psHdr->cDstRect.left, psHdr->cDstRect.top, vDstW, vDstH );
 		cairo_fill( psCairo );
 
 		cairo_surface_destroy( surface );

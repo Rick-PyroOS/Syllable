@@ -26,7 +26,7 @@
 #include <atheos/cdrom.h>
 #include <gui/requesters.h>
 #include <gui/layoutview.h>
-#include <gui/textview.h>
+#include <gui/textfield.h>
 #include <gui/button.h>
 #include <gui/itemlist.h>
 #include <gui/image.h>
@@ -134,11 +134,9 @@ public:
 		pcVRoot->AddChild( new os::VLayoutSpacer( "", 5.0f, 5.0f ) );
 	
 		/* create input view */
-		m_pcInput = new os::TextView( os::Rect(), "input", "Name", 
+		m_pcInput = new os::TextField( os::Rect(), "input", "", NULL,
 								os::CF_FOLLOW_LEFT | os::CF_FOLLOW_RIGHT);
-		m_pcInput->SetReadOnly( false );
-		m_pcInput->SetMultiLine( false );
-		m_pcInput->Set( "" );
+		m_pcInput->SetText( "" );
 		pcHNode->AddChild( m_pcInput ); 
 		pcHNode->AddChild( new os::HLayoutSpacer( "", 5.0f, 5.0f ) );
 		
@@ -264,10 +262,10 @@ public:
 			case 0:
 			{
 				/* Look if the input field contains anything */
-				if( !( m_pcInput->GetBuffer()[0] == "" ) )
+				if( !( m_pcInput->GetText() == "" ) )
 				{
-					Mount( m_pcInput->GetBuffer()[0] );
-					//printf( "%s\n", m_pcInput->GetBuffer()[0].c_str() );
+					Mount( m_pcInput->GetText() );
+					//printf( "%s\n", m_pcInput->GetText().c_str() );
 					break;
 					
 				}
@@ -307,7 +305,7 @@ private:
 	os::ItemList*		m_pcDisks;
 	os::TreeItemModel	m_cDisks;
 	std::vector<os::BitmapImage*> m_apcIcons;	// the rows' icons (m_cDisks points at their bitmaps)
-	os::TextView*		m_pcInput;
+	os::TextField*		m_pcInput;
 
 	/* Add a row (the scanner, with the window locked) */
 	os::TreeItemModel::Node* AddDisk( os::TreeItemModel::Node* pcParent, const os::String& cName,
@@ -386,7 +384,7 @@ void MountDialogScanner::ScanPath( os::Path cPath, int nDepth, MemFile* pcSource
 
 		os::String cScanMsg;
 		cScanMsg.Format( GS( ID_MSG_MOUNT_SCANNING_PATH, "Scanning %s..." ).c_str(), cPath.GetPath().c_str() );		
-		m_pcWin->m_pcInput->Set( cScanMsg.c_str() );
+		m_pcWin->m_pcInput->SetText( cScanMsg );
 
 		while( cDir.GetNextEntry( &zEntry ) == 1 )
 		{
@@ -498,7 +496,7 @@ int32 MountDialogScanner::Run()
 	m_pcWin->Lock();
 	m_pcWin->m_cDisks.Clear();
 	m_pcWin->m_pcDisks->Hide();
-	m_pcWin->m_pcInput->Set( GS( ID_MSG_MOUNT_SCANNING, "Scanning..." ).c_str() );
+	m_pcWin->m_pcInput->SetText( GS( ID_MSG_MOUNT_SCANNING, "Scanning..." ) );
 	m_pcWin->m_pcInput->SetEnable( false );
 	m_pcWin->m_pcMount->SetEnable( false );
 	
@@ -510,7 +508,7 @@ int32 MountDialogScanner::Run()
 		
 	m_pcWin->Lock();
 	m_pcWin->m_pcDisks->Show();
-	m_pcWin->m_pcInput->Set( "" );
+	m_pcWin->m_pcInput->SetText( "" );
 	m_pcWin->m_pcInput->SetEnable( true );
 	m_pcWin->m_pcMount->SetEnable( true );
 	m_pcWin->Unlock();

@@ -72,7 +72,6 @@ public:
 	LayoutNode* AddSeparator( const String& cName );
 	LayoutNode* AddChild( View* pcPanel, ToolBarObjectMode eMode, float vWeight = 100.0f );
 
-	virtual void Paint( const Rect& cUpdateRect );
 	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 
 private:

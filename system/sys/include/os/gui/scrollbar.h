@@ -70,7 +70,6 @@ public:
     virtual void	WheelMoved( const Point& cDelta );
 	virtual void	Activated( bool bIsActive );
 
-    virtual void	Paint( const Rect& cUpdateRect );
     virtual void	Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 
     virtual Point	GetPreferredSize( bool bLargest ) const;

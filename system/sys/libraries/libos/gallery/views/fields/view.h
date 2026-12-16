@@ -15,7 +15,6 @@ public:
 	FieldStatesView(const os::Rect& cFrame);
 
 	virtual os::Point GetPreferredSize(bool bLargest) const;
-	virtual void Paint(const os::Rect& cUpdateRect);
 	virtual void Paint(const os::Rect& cUpdateRect, graphics::Graphics& cGraphics);
 };
 

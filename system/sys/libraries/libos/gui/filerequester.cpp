@@ -22,14 +22,13 @@
 #include <gui/filerequester.h>
 #include <gui/folderview.h>
 #include <storage/path.h>
-#include <gui/textview.h>
+#include <gui/textfield.h>
 #include <gui/button.h>
 #include <gui/requesters.h>
 #include <gui/layoutview.h>
 #include <util/message.h>
 #include <util/application.h>
 #include <gui/dropdownmenu.h>
-#include <gui/imagebutton.h>
 #include <gui/image.h>
 #include <util/locale.h>
 #include <util/application.h>
@@ -66,6 +65,15 @@ public:
 		return bLargest ? FolderView::GetPreferredSize( true ) : Point( 200, 80 );
 	}
 };
+}
+
+// A flat icon button with no label (the toolbar's back, up and home)
+static Button* make_icon_button( const Rect& cFrame, const char* pzName, Message* pcMessage )
+{
+	Button* pcButton = new Button( cFrame, pzName, "", pcMessage );
+	pcButton->SetLabelShown( false );
+	pcButton->SetStyle( Button::STYLE_FLAT );
+	return pcButton;
 }
 
 class FileRequester::Private
@@ -143,14 +151,14 @@ public:
 	bool m_bHideWhenDone;
 	LayoutView* m_pcRoot;
 	FolderView *m_pcDirView;
-	TextView *m_pcPathView;
+	TextField *m_pcPathView;
 	Button *m_pcOkButton;
 	Button *m_pcCancelButton;
 	StringView *m_pcFileString;
 	DropdownMenu *m_pcTypeDrop;
-	ImageButton *m_pcUpButton;
-	ImageButton *m_pcHomeButton;
-	ImageButton *m_pcBackButton;
+	Button *m_pcUpButton;
+	Button *m_pcHomeButton;
+	Button *m_pcBackButton;
 	std::stack<String> m_cBackStack;
 	Catalog* m_pcCatalog;
 };
@@ -286,20 +294,20 @@ FileRequester::FileRequester( file_req_mode_t nMode, Messenger * pcTarget, Strin
 	
 	HLayoutNode* pcHButtons = new HLayoutNode( "hlayout_buttons", 0.0f );
 	
-	m->m_pcBackButton = new ImageButton( Rect( 0, 0, 0, 0 ), "BackBut", "", new Message( ID_BACK_BUT ), NULL, ImageButton::IB_TEXT_BOTTOM, true, false, true );
+	m->m_pcBackButton = make_icon_button( Rect( 0, 0, 0, 0 ), "BackBut", new Message( ID_BACK_BUT ) );
 	MemFile* pcSource = new MemFile( g_aBackImage, sizeof( g_aBackImage ) );
-	m->m_pcBackButton->SetImage( pcSource );
+	m->m_pcBackButton->SetIcon( new BitmapImage( pcSource ) );
 	m->m_pcBackButton->SetEnable( false );
 	delete( pcSource );
 	
-	m->m_pcUpButton = new ImageButton( Rect(), "UpBut", "", new Message( ID_UP_BUT ), NULL, ImageButton::IB_TEXT_BOTTOM, true, false, true );
+	m->m_pcUpButton = make_icon_button( Rect(), "UpBut", new Message( ID_UP_BUT ) );
 	pcSource = new MemFile( g_aUpImage, sizeof( g_aUpImage ) );
-	m->m_pcUpButton->SetImage( pcSource );
+	m->m_pcUpButton->SetIcon( new BitmapImage( pcSource ) );
 	delete( pcSource );
 
-	m->m_pcHomeButton = new ImageButton( Rect( 0, 0, 0, 0 ), "HomeBut", "", new Message( ID_HOME_BUT ), NULL, ImageButton::IB_TEXT_BOTTOM, true, false, true );
+	m->m_pcHomeButton = make_icon_button( Rect( 0, 0, 0, 0 ), "HomeBut", new Message( ID_HOME_BUT ) );
 	pcSource = new MemFile( g_aHomeImage, sizeof( g_aHomeImage ) );
-	m->m_pcHomeButton->SetImage( pcSource );
+	m->m_pcHomeButton->SetIcon( new BitmapImage( pcSource ) );
 	delete( pcSource );
 
 	m->m_pcTypeDrop = new DropdownMenu( Rect(), "Drop" );
@@ -317,7 +325,7 @@ FileRequester::FileRequester( file_req_mode_t nMode, Messenger * pcTarget, Strin
 	
 	HLayoutNode* pcHBottom = new HLayoutNode( "hlayout_bottom", 0.0f );
 	
-	m->m_pcPathView = new TextView( Rect(), "path_edit", cFile.c_str() );
+	m->m_pcPathView = new TextField( Rect(), "path_edit", cFile );
 	m->m_pcCancelButton = new Button( Rect(), "cancel", cCancelLabel, new Message( ID_CANCEL ) );
 	m->m_pcOkButton = new Button( Rect(), "ok", cOkLabel, new Message( ID_OK ) );
 	m->m_pcFileString = new StringView( Rect(), "string", m->m_pcCatalog->GetString( ID_MSG_FILEREQUESTER_FILE_NAME_LABEL, "File Name:" ) );
@@ -466,7 +474,7 @@ void FileRequester::HandleMessage( Message * pcMessage )
 			{
 				if( ( m->m_nNodeType & NODE_DIR ) || S_ISDIR( pcModel->GetStat( cSelected[i] ).st_mode ) == false )
 				{
-					m->m_pcPathView->Set( pcModel->GetName( cSelected[i] ).c_str() );
+					m->m_pcPathView->SetText( pcModel->GetName( cSelected[i] ) );
 				}
 			}
 			break;
@@ -531,7 +539,7 @@ void FileRequester::HandleMessage( Message * pcMessage )
 			{
 				Path cPath( m->m_pcDirView->GetPath().c_str(  ) );
 
-				cPath.Append( m->m_pcPathView->GetBuffer()[0].c_str(  ) );
+				cPath.Append( m->m_pcPathView->GetText().c_str() );
 
 				struct stat sStat;
 
@@ -630,7 +638,7 @@ void FileRequester::SetPath( const String & cNewPath )
 		}
 	}
 
-	m->m_pcPathView->Set( cFile.c_str(), false );
+	m->m_pcPathView->SetText( cFile );
 	if( String( cPath ) == GetPath() + "/" )
 		return;
 	m->m_pcDirView->SetPath( cPath );

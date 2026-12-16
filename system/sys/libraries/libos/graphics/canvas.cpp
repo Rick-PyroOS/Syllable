@@ -83,7 +83,7 @@ void Canvas :: Paint( Graphics* pcGraphics, const os::Rect& cUpdateRect )
 {	
 }
 
-void Canvas :: Paint( const Rect& cUpdateRect )
+void Canvas :: Paint( const Rect& cUpdateRect, Graphics& cGraphics )
 {
 	if( _m->_Image != NULL )
 	{
@@ -92,9 +92,12 @@ void Canvas :: Paint( const Rect& cUpdateRect )
 		u.Resize( 0.0f, 0.0f, 1.0f, 1.0f );
 		Paint( _m->_Image, u );
 
+		// Copied over what is there, as the old DM_COPY did
 		Bitmap* bmp = _m->_Image->GetImage();
-		SetDrawingMode( DM_COPY );
-		DrawBitmap( bmp, cUpdateRect, cUpdateRect );
+		const enum eOperator eOld = cGraphics.GetOperator();
+		cGraphics.SetOperator( OPERATOR_SOURCE );
+		cGraphics.DrawBitmap( bmp, cUpdateRect, cUpdateRect );
+		cGraphics.SetOperator( eOld );
 	}
 }
 

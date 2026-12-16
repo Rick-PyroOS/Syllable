@@ -180,7 +180,6 @@ public:
     virtual void		MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
     virtual void		KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
     virtual void		FrameSized( const Point& cDelta );
-	virtual void		Paint( const Rect& cUpdateRect );
 	virtual void		Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 
 //	From Menu:

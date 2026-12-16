@@ -24,7 +24,6 @@
 #include <gui/view.h>
 #include <gui/font.h>
 #include <util/invoker.h>
-#include <gui/textview.h>
 #include <gui/scrollbar.h>
 
 #include <vector>
@@ -146,7 +145,6 @@ public:
 	uint32	GetLookState() const;
 
     virtual void	HandleMessage( Message* pcMessage );
-    virtual void	Paint( const Rect& cUpdateRect );
     virtual void	Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
     virtual Point	GetPreferredSize( bool bLargest ) const;
     virtual void	FrameSized( const Point& cDelta );

@@ -426,10 +426,6 @@ Point TimeField::GetPreferredSize( bool bLargest ) const
 	return Point( ceil( vWidth ), ceil( vHeight ) );
 }
 
-void TimeField::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void TimeField::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {

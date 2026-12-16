@@ -1,3 +1,4 @@
+#include <graphics/graphics.h>
 #include <gui/bitmap.h>
 #include <gui/guidefines.h>
 #include <util/message.h>
@@ -88,11 +89,12 @@ void GradientView::HandleMessage( Message *pcMsg )
 	}
 }
 
-void GradientView::Paint( const Rect& cUpdateRect )
+
+void GradientView::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {
 	if( m->m_pcBuffer != NULL )
 	{
-		m->m_pcBuffer->Draw( cUpdateRect, cUpdateRect, this );
+		m->m_pcBuffer->Draw( cUpdateRect, cUpdateRect, cGraphics );
 	}
 }
 

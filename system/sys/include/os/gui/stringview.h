@@ -73,7 +73,6 @@ public:
     void	SetMinPreferredSize( int nWidthChars, int nHeightChars = 1 );
     void	SetMaxPreferredSize( int nWidthChars, int nHeightChars = 1 );
     virtual Point GetPreferredSize( bool bLargest ) const;
-    virtual void  Paint( const Rect& cUpdateRect );
     virtual void  Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
     virtual void  FrameSized( const Point& cDelta );
 

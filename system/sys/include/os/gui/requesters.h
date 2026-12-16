@@ -42,7 +42,6 @@ namespace os
 #endif
 
 
-
 class Invoker;
 
 /** The view inside an Alert: its icon, heading, text and buttons.
@@ -58,7 +57,6 @@ public:
     AlertView( const String& cText, va_list pButtons, Bitmap* pcBitmap = NULL );
     virtual ~AlertView();
     virtual Point GetPreferredSize( bool bLargest );
-    virtual void	 Paint( const Rect& cUpdateRect );
     virtual void	 Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
     virtual void	 FrameSized( const Point& cDelta );
     virtual void	 AllAttached();
@@ -162,7 +160,7 @@ public:
 
     void	Layout( const Rect& cBounds );
 
-    virtual void	Paint( const Rect& cUpdateRect );
+    virtual void	Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
     virtual void	FrameSized( const Point& cDelta );
   
 private:

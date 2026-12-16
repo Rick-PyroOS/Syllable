@@ -174,10 +174,6 @@ Point OSDView::GetPreferredSize( bool bLargest ) const
 	return m->sLayout.cSize;
 }
 
-void OSDView::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& )
-}
 
 void OSDView::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {
@@ -201,7 +197,7 @@ void OSDView::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 		else if( m->sInfo.pcImage )
 		{
 			const Point cSize = m->sInfo.pcImage->GetSize();
-			m->sInfo.pcImage->Draw( Rect( 0.0f, 0.0f, cSize.x - 1.0f, cSize.y - 1.0f ), s.cIcon, this );
+			m->sInfo.pcImage->Draw( Rect( 0.0f, 0.0f, cSize.x - 1.0f, cSize.y - 1.0f ), s.cIcon, cGraphics );
 		}
 	}
 	graphics::PenStyle cPen( cText );

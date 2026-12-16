@@ -150,10 +150,6 @@ void FrameView::_CalcStringLabelSize()
 	m_cLabelSize.y = ceil( std::max( m_cLabelSize.y, m_sFontHeight.ascender + m_sFontHeight.descender + m_sFontHeight.line_gap ) );
 }
 
-void FrameView::Paint( const Rect & cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void FrameView::Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics )
 {

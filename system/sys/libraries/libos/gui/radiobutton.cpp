@@ -226,10 +226,6 @@ uint32 RadioButton::GetLookState() const
 	return nState;
 }
 
-void RadioButton::Paint( const Rect & cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void RadioButton::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {

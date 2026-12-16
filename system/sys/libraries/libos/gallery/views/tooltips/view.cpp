@@ -30,10 +30,6 @@ public:
 		return os::Point(220, 48);
 	}
 
-	void Paint(const os::Rect& cUpdateRect)
-	{
-		// Drawn in Paint( const Rect&, graphics::Graphics& )
-	}
 
 	void Paint(const os::Rect& cUpdateRect, graphics::Graphics& cGraphics)
 	{

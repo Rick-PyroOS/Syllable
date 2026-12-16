@@ -58,7 +58,6 @@ public:
 	virtual void	MouseDown( const Point& cPosition, uint32 nButtons );
 	virtual void	MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
 	virtual void	KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers );
-	virtual void	Paint( const Rect& cUpdateRect );
 	virtual void	Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 
     virtual void PostValueChange( const Variant& cNewValue );

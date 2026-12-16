@@ -76,9 +76,9 @@ enum tab_order
  * it is called with the area to redraw and a Graphics to draw with (pens,
  * fills, gradients, text layouts, bitmaps and SVG, drawn by cairo in the
  * appserver).  Controls draw through graphics::ControlLook so they follow
- * the theme.  The older Paint( const Rect& ) and the drawing calls on View
- * itself (DrawLine(), FillRect(), SetFgColor()...) are the pre-cairo API,
- * kept until libos's own controls have moved off them.
+ * the theme.  The default Paint() fills the area with the theme's window
+ * background (ControlLook::DrawBackground()), unless the view has
+ * WID_TRANSPARENT and so shows its parent through.
  *
  * Input comes to the view under the mouse, and keys to the focused view in
  * the active window: override MouseDown(), KeyDown() and the rest, or add
@@ -106,8 +106,7 @@ public:
     virtual void	Activated( bool bIsActive );
     virtual void	WindowActivated( bool bIsActive );
 
-    virtual void	Paint( const Rect& cUpdateRect );
-    virtual void    Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics);
+    virtual void	Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
     virtual void	MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
     virtual void	MouseDown( const Point& cPosition, uint32 nButtons );
     virtual void	MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
@@ -122,6 +121,11 @@ public:
 
     virtual void	WheelMoved( const Point& cDelta );
 private:
+    // The pre-cairo Paint( const Rect& ) is gone; override
+    // Paint( const Rect&, graphics::Graphics& ).  Declared final so an old
+    // override fails to compile rather than silently never being called.
+    virtual void	Paint( const Rect& cUpdateRect ) final;
+
     virtual void	__VW_reserved2__();
     virtual void	__VW_reserved3__();
 public:
@@ -240,8 +244,6 @@ public:
     void		Flush();
     void		Sync();
 
-    void		SetDrawingMode( drawing_mode nMode );
-    drawing_mode	GetDrawingMode() const;
     void		SetFont( Font* pcFont );
     Font*		GetFont() const;
 
@@ -257,30 +259,12 @@ public:
     void		SetEraseColor( Color32_s sColor );
     Color32_s		GetEraseColor() const;
 
-    void		MovePenTo( const Point& cPos );
-    void		MovePenTo( float x, float y )		{ MovePenTo( Point( x, y ) ); }
-    void		MovePenBy( const Point& cPos );
-    void		MovePenBy( float x, float y )		{ MovePenBy( Point( x, y ) ); }
-    Point		GetPenPosition() const;
-    void		DrawLine( const Point& cToPoint );
-    void		DrawLine( const Point& cFromPnt, const Point& cToPnt );
     virtual void	ScrollBy( const Point& cDelta );
     virtual void	ScrollBy( float vDeltaX, float vDeltaY ) { ScrollBy( Point( vDeltaX, vDeltaY ) );	}
     virtual void	ScrollTo( Point cTopLeft );
     virtual void	ScrollTo( float x, float y )		 { ScrollTo( Point( x, y ) );	}
     Point		GetScrollOffset() const;
     void		ScrollRect( const Rect& cSrcRect, const Rect& cDstRect );
-  
-    void		FillRect( const Rect& cRect );
-    void		FillRect( const Rect& cRect, Color32_s sColor );	// WARNING: Will leave HiColor at sColor
-    void		DrawBitmap( const Bitmap* pcBitmap, const Rect& cSrcRect, const Rect& cDstRect );
-    void		EraseRect( const Rect& cRect );
-    void		DrawFrame( const Rect& cRect, uint32 nFlags );
-
-    void		DrawString( const Point& cPos, const String& cString );
-    void		DrawString( const String& cString );
-    void		DrawString( const char *pzStr, int Len = -1 );
-    void		DrawText( const Rect& cPos, const String& cString, uint32 nFlags = 0 );
 
       // Text as Paint( const Rect&, graphics::Graphics& ) draws it: laid out
       // by Pango in the UI font, or in cFont.  bAccel reads "_" as the

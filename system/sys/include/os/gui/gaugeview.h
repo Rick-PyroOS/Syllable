@@ -89,7 +89,6 @@ public:
 	static float MapValueToAngle( double vValue, double vMin, double vMax, float vStart, float vEnd );
 
 	virtual Point GetPreferredSize( bool bLargest ) const;
-	virtual void Paint( const Rect& cUpdateRect );
 	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 	virtual void FrameSized( const Point& cDelta );
 
@@ -148,7 +147,6 @@ public:
 	float ValueToAngle( double vValue ) const;
 
 	virtual Point GetPreferredSize( bool bLargest ) const;
-	virtual void Paint( const Rect& cUpdateRect );
 	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 	virtual void FrameSized( const Point& cDelta );
 

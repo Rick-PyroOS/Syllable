@@ -282,10 +282,6 @@ Point PopupMenu::GetPreferredSize( bool bLargest) const
 }
 
 /* Paint() */
-void PopupMenu::Paint(const Rect& cRect)
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 /** A flat button (a frame on hover) with the icon, the label and a down arrow */
 void PopupMenu::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )

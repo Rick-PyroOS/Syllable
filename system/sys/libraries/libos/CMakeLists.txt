@@ -6,14 +6,14 @@
 set(SOURCES
   gui/rect.cpp gui/region.cpp gui/desktop.cpp gui/bitmap.cpp gui/tabview.cpp
   gui/colors.cpp gui/view/view.cpp gui/view/view_geometry.cpp gui/view/view_paint.cpp
-  gui/view/view_drawing.cpp gui/view/view_text.cpp gui/view/view_tooltip.cpp gui/view/view_events.cpp
+  gui/view/view_colors.cpp gui/view/view_text.cpp gui/view/view_tooltip.cpp gui/view/view_events.cpp
   gui/window/window.cpp gui/window/window_geometry.cpp gui/window/window_shape.cpp gui/window/window_render.cpp
   gui/slider.cpp gui/scrollbar.cpp gui/spinner.cpp gui/frameview.cpp
-  gui/checkbox.cpp gui/textview.cpp gui/button.cpp gui/font.cpp
+  gui/checkbox.cpp gui/button.cpp gui/font.cpp
   gui/control.cpp gui/stringview.cpp gui/tableview.cpp gui/tableview_v2.cpp
   gui/sprite.cpp gui/progressbar.cpp gui/requesters.cpp
   gui/layoutview.cpp gui/radiobutton.cpp gui/filerequester.cpp gui/dropdownmenu.cpp
-  gui/splitter.cpp gui/image.cpp gui/imageview.cpp gui/imagebutton.cpp
+  gui/splitter.cpp gui/image.cpp gui/imageview.cpp
   gui/dayview.cpp gui/directoryview.cpp
   gui/statusbar.cpp gui/toolbar.cpp gui/separator.cpp gui/inputbox.cpp gui/tooltip.cpp gui/toast.cpp gui/osd.cpp gui/switch.cpp gui/themecursor.cpp gui/animate.cpp gui/statefader.cpp
   gui/chartview.cpp gui/gaugeview.cpp gui/timelineview.cpp

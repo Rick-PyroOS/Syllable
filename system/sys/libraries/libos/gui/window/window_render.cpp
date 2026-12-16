@@ -219,25 +219,3 @@ void Window::_DeleteViewFromServer( View * pcView )
 	pcQueue->Unlock();
 }
 
-Point Window::_GetPenPosition( int nViewHandle )
-{
-	WR_GetPenPosition_s sReq;
-	WR_GetPenPositionReply_s sReply;
-
-	sReq.m_hTopView = m->m_pcTopView->_GetHandle();
-	sReq.m_hReply = m->m_hReplyPort;
-	sReq.m_hViewHandle = nViewHandle;
-
-	if( send_msg( m->m_hLayerPort, WR_GET_PEN_POSITION, &sReq, sizeof( sReq ) ) == 0 )
-	{
-		if( get_msg( m->m_hReplyPort, NULL, &sReply, sizeof( sReply ) ) < 0 )
-		{
-			dbprintf( "Error: Window::_GetPenPosition() failed to get reply\n" );
-		}
-	}
-	else
-	{
-		dbprintf( "Error: Window::_GetPenPosition() failed to send request to server\n" );
-	}
-	return ( sReply.m_cPos );
-}

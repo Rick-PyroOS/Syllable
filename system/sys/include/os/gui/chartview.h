@@ -144,7 +144,6 @@ public:
 	static String FormatValue( double vValue, int nDecimals, const String& cUnits );
 
 	virtual Point GetPreferredSize( bool bLargest ) const;
-	virtual void Paint( const Rect& cUpdateRect );
 	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 	virtual void MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
 	virtual void FrameSized( const Point& cDelta );

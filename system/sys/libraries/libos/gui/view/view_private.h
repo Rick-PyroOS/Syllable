@@ -44,7 +44,6 @@ public:
 	Point m_cScrollOffset;
 	String m_cTitle;
 
-	drawing_mode m_eDrawingMode;
 	Color32_s m_sFgColor;
 	Color32_s m_sBgColor;
 	Color32_s m_sEraseColor;

@@ -176,7 +176,6 @@ private:
     void	_MouseEvent( const Point& cNewPos, uint32 nButtons, Message* pcData, bool bReEntered );
 
     void	_DeleteViewFromServer( View* pcView );
-    Point	_GetPenPosition( int nViewHandle );
     View*	_GetPrevTabView( View* pcCurrent );
     View*	_GetNextTabView( View* pcCurrent );
 

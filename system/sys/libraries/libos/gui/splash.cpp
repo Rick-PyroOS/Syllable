@@ -1,4 +1,6 @@
 #include <gui/splash.h>
+#include <graphics/graphics.h>
+#include <graphics/textlayout.h>
 
 using namespace os;
 
@@ -9,7 +11,7 @@ public:
 	SplashView(os::BitmapImage*,const os::String& cText, bool bEnableProgress, float vProgress);
 	~SplashView();
 
-	virtual void Paint(const Rect& cUpdateRect);
+	virtual void Paint(const Rect& cUpdateRect, graphics::Graphics& cGraphics);
 	Point GetPreferredSize(bool) const;
 	void SetText(const os::String& cText);
 	void SetImage(os::BitmapImage* pcImage);
@@ -80,33 +82,29 @@ SplashView::~SplashView()
 	delete m_pcGrayImage;
 }
 
-void SplashView::Paint(const Rect& cUpdateRect)
+
+static graphics::Colour to_colour( const Color32_s& sColor )
 {
-	if (m_bEnabled && !m_cText.empty())
-	{
-		SetFgColor(m_sBgColor);
-		SetBgColor(m_sTextColor);
-		SetEraseColor(m_sBgColor);
-	}
-	else
-	{
-		SetFgColor(get_default_color(COL_NORMAL));
-	}
+	return graphics::Colour( sColor.red / 255.0, sColor.green / 255.0, sColor.blue / 255.0, sColor.alpha / 255.0 );
+}
 
-
+void SplashView::Paint(const Rect& cUpdateRect, graphics::Graphics& cGraphics)
+{
 	if (m_pcImage)
-	{
-		SetDrawingMode(DM_BLEND);
-		!m_bEnabled ? m_pcGrayImage->Draw(Point(0,0),this) : m_pcImage->Draw(Point(0,0),this);
-		SetDrawingMode(DM_COPY);
-	}
+		(m_bEnabled ? m_pcImage : m_pcGrayImage)->Draw(Point(0,0), cGraphics);
 
 	if (!m_cText.empty())
 	{
-		SetFgColor(get_default_color(COL_SHADOW));
-		SetDrawingMode(DM_OVER);
-		m_bEnabled ? SetFgColor(m_sTextColor) : SetFgColor(get_default_color(COL_SHADOW));
-		DrawText(os::Rect(4, m_nTextStart, GetBounds().Width() - 4, m_nTextEnd), m_cText);
+		graphics::TextLayout cLayout;
+		graphics::GFont cFont;
+		cLayout.SetFont( cFont );
+		cLayout.SetText( m_cText );
+		cLayout.SetSingleParagraphMode( true );
+		cLayout.SetEllipsize( graphics::TEXTLAYOUT_ELLIPSIZE_END );
+		cLayout.SetVertAlignment( graphics::TEXTLAYOUT_ALIGN_MIDDLE );
+		graphics::PenStyle cPen( m_bEnabled ? to_colour( m_sTextColor ) : graphics::Colour( graphics::Colour::COL_SHADOW ) );
+		cGraphics.SetPen( cPen );
+		cGraphics.DrawTextLayout( os::Rect(4, m_nTextStart, GetBounds().Width() - 4, m_nTextEnd), cLayout );
 	}
 }
 

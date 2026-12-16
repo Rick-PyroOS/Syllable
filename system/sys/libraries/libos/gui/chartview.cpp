@@ -614,10 +614,6 @@ Point ChartView::GetPreferredSize( bool bLargest ) const
 
 // --- Drawing ------------------------------------------------------------------
 
-void ChartView::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& )
-}
 
 void ChartView::Paint( const Rect& cUpdateRect, graphics::Graphics& g )
 {

@@ -4,6 +4,7 @@
 #include <gui/view.h>
 #include <util/exceptions.h>
 #include <gui/image.h>
+#include <graphics/graphics.h>
 #include <assert.h>
 
 #define CLAMP255( x )	( x > 255 ? 255 : x )
@@ -526,26 +527,21 @@ status_t BitmapImage::Save( StreamableIO * pcDest, const String & cType )
 	return -1;
 }
 
-void BitmapImage::Draw( const Point & cPos, View * pcView )
+void BitmapImage::Draw( const Point & cPos, graphics::Graphics & cGraphics )
 {
-	if( !m->m_pcBitmap || !pcView )
+	if( !m->m_pcBitmap )
 		return;
 
-/*	dbprintf("Drawing Image: %p, %d x %d to view: %p\n",  m->m_pcBitmap,
-		(int)GetSize().x, (int)GetSize().y, pcView );*/
-
-	Rect cSource( 0, 0, GetSize().x - 1, GetSize(  ).y - 1 );
-	Rect cDest = cSource + Point( ( int )cPos.x, ( int )cPos.y );
-
-	pcView->DrawBitmap( m->m_pcBitmap, cSource, cDest );
+	Rect cSource( 0, 0, GetSize().x - 1, GetSize().y - 1 );
+	cGraphics.DrawBitmap( m->m_pcBitmap, cSource, cSource + Point( ( int )cPos.x, ( int )cPos.y ) );
 }
 
-void BitmapImage::Draw( const Rect & cSource, const Rect & cDest, View * pcView )
+void BitmapImage::Draw( const Rect & cSource, const Rect & cDest, graphics::Graphics & cGraphics )
 {
-	if( !m->m_pcBitmap || !pcView )
+	if( !m->m_pcBitmap )
 		return;
 
-	pcView->DrawBitmap( m->m_pcBitmap, cSource, cDest );
+	cGraphics.DrawBitmap( m->m_pcBitmap, cSource, cDest );
 }
 
 /** Scale the bitmap

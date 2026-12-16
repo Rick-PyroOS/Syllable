@@ -213,10 +213,6 @@ void ProgressBar::FrameSized( const Point & cDelta )
 	Flush();
 }
 
-void ProgressBar::Paint( const Rect & cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void ProgressBar::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {

@@ -70,7 +70,6 @@ public:
 	DropdownView( DropdownMenu* pcParent, const Rect& cFrame, bool bSearch );
 	~DropdownView();
 
-	virtual void Paint( const Rect& cUpdateRect );
 	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 	virtual void WindowActivated( bool bIsActive );
 	virtual void KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
@@ -255,9 +254,6 @@ void DropdownMenu::DropdownView::FlushFilter()
 	Filter( m_cPendingPattern );
 }
 
-void DropdownMenu::DropdownView::Paint( const Rect& cUpdateRect )
-{
-}
 
 void DropdownMenu::DropdownView::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {
@@ -877,10 +873,6 @@ uint32 DropdownMenu::GetLookState() const
 	return nState;
 }
 
-void DropdownMenu::Paint( const Rect & cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void DropdownMenu::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {

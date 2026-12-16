@@ -79,7 +79,6 @@ public:
 	static Point GetSizeFor( const OSDInfo& sInfo );
 
 	virtual Point GetPreferredSize( bool bLargest ) const;
-	virtual void Paint( const Rect& cUpdateRect );
 	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 
 private:

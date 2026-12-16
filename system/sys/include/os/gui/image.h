@@ -28,6 +28,8 @@
 #include <util/message.h>
 #include <storage/streamableio.h>
 
+namespace graphics { class Graphics; }
+
 namespace os
 {
 #if 0
@@ -80,29 +82,11 @@ public:
     virtual status_t	Load( StreamableIO* pcSource, const String& cType = "" ) = 0;
     virtual status_t	Save( StreamableIO* pcDest, const String& cType ) = 0;
 
-	/** Draw an image to a View
-	 * \par		Description:
-	 *		This method renders the image to a View object.
-	 * \param	cPos Position in the destination View to draw at.
-	 * \param	pcView The View to draw in.
-	 * \sa os::View
-	 * \author Henrik Isaksson (henrik@boing.nu)
-	 *****************************************************************************/
-    virtual void	Draw( const Point& cPos, View* pcView ) = 0;
-
-	/** Draw an image to a View
-	 * \par		Description:
-	 *		This method renders the image to a View object.
-	 * \param	cSource Rectangular region in the source Image to draw.
-	 * \param	cDest Rectangular region in the destination View to draw the
-	 *		image in. If the size of cDest is not equal to cSource, the
-	 *		image data from cSource will be scaled to fit.
-	 * \param	pcView The View to draw in.
-	 * \todo	Implement scaling. Needs support from os::View.
-	 * \sa os::View
-	 * \author Henrik Isaksson (henrik@boing.nu)
-	 *****************************************************************************/
-    virtual void	Draw( const Rect& cSource, const Rect& cDest, View* pcView ) = 0;
+	/** Draw the image with a graphics::Graphics, in Paint( const Rect&,
+	 *  graphics::Graphics& ): at cPos at its own size, or the cSource part
+	 *  of it scaled onto cDest. */
+    virtual void	Draw( const Point& cPos, graphics::Graphics& cGraphics ) = 0;
+    virtual void	Draw( const Rect& cSource, const Rect& cDest, graphics::Graphics& cGraphics ) = 0;
  
     virtual status_t	SetSize( const Point& cSize );
     virtual Point	GetSize( void ) const;
@@ -160,8 +144,8 @@ public:
     virtual status_t	Load( StreamableIO* pcSource, const String& cType = "" );
     virtual status_t	Save( StreamableIO* pcDest, const String& cType );
 
-    virtual void	Draw( const Point& cPos, View* pcView );
-    virtual void	Draw( const Rect& cSource, const Rect& cDest, View* pcView );
+    virtual void	Draw( const Point& cPos, graphics::Graphics& cGraphics );
+    virtual void	Draw( const Rect& cSource, const Rect& cDest, graphics::Graphics& cGraphics );
    
     virtual status_t	SetSize( const Point& cSize );
     virtual Point	GetSize( void ) const;

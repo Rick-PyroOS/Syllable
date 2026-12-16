@@ -52,7 +52,6 @@ public:
 	bool remove_handler( HandlerId nId );
 	
 	//LibSyllable functions
-	void Paint(const os::Rect&);
 	void Paint(const os::Rect&, graphics::Graphics& cGraphics);
 	void HandleMessage(os::Message* pcMessage);
 	void AllAttached();	

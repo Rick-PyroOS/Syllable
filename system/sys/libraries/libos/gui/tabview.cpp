@@ -115,9 +115,6 @@ public:
 		Flush();
 	}
 
-	void Paint( const Rect& cUpdateRect )
-	{
-	}
 
 	void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 	{
@@ -509,10 +506,6 @@ void TabHeader::MouseUp( const Point& cPosition, uint32 nButtons, Message* pcDat
 	LayoutView::MouseUp( cPosition, nButtons, pcData );
 }
 
-void TabHeader::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void TabHeader::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {
@@ -1284,10 +1277,6 @@ Point TabView::GetPreferredSize( bool bLargest ) const
 	return ( cSize );
 }
 
-void TabView::Paint( const Rect & cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void TabView::Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics )
 {
