@@ -193,6 +193,22 @@ const Catalog* Application::GetCatalog() const
 	return m->m_pcCatalog;
 }
 
+/** Load a style file for the whole application.
+ * \par Description:
+ *	The file has the theme file's form: "controls" and "classes" (see
+ *	gui/viewstyle.h), at the top for every mode or under "modes" for light
+ *	and dark apart.  They go over the theme's, so an application can give
+ *	all its buttons a pill radius, say, or define a "close" class, without
+ *	touching the system theme.  Call it before opening windows (or
+ *	Invalidate() them after).
+ * \return false if the file couldn't be read.
+ * \sa View::SetStyleClass(), graphics::ControlLook::LoadStyle()
+ *****************************************************************************/
+bool Application::LoadStyle( const String& cPath )
+{
+	return( graphics::ControlLook::Get()->LoadStyle( cPath ) );
+}
+
 /** \brief Set the default string catalog
  *
  *	This function sets the string catalog that is returned by GetCatalog().

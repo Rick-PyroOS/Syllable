@@ -20,12 +20,15 @@
 #include <graphics/controllook.h>
 #include <graphics/textmetrics.h>
 #include <math.h>
+#include <algorithm>
 #include <graphics/defaultcontrollook.h>
 #include <graphics/fillstyle.h>
 #include <graphics/penstyle.h>
 #include <graphics/shape.h>
 #include <graphics/textlayout.h>
 #include <util/locker.h>
+#include <gui/view.h>
+#include <gui/statefader.h>
 
 using namespace graphics;
 
@@ -346,4 +349,88 @@ os::ease::type ControlLook::GetAnimationEase( os::animation_kind eKind )
 		default:
 			return os::ease::out_cubic;
 	}
+}
+
+
+// ---------------------------------------------------------------
+// Per-view style
+// ---------------------------------------------------------------
+
+static void colour_from( Colour& cColour, const os::Color32_s& sColour )
+{
+	cColour.m_nRed = sColour.red / 255.0;
+	cColour.m_nGreen = sColour.green / 255.0;
+	cColour.m_nBlue = sColour.blue / 255.0;
+	cColour.m_nAlpha = sColour.alpha / 255.0;
+}
+
+bool ControlLook::GetStyleColour( os::View* pcView, os::style_role eRole, os::style_state eState, Colour& cColour )
+{
+	os::Color32_s sColour;
+	if( pcView == NULL || !pcView->GetStyleColour( eRole, eState, &sColour ) )
+		return( false );
+	colour_from( cColour, sColour );
+	return( true );
+}
+
+uint32 ControlLook::ResolveColour( os::View* pcView, os::style_role eRole, uint32 nState, Colour& cColour )
+{
+	if( pcView == NULL || !pcView->HasStyle() )
+		return( 0 );
+
+	uint32 nFound = 0;
+	Colour cStyle;
+	if( GetStyleColour( pcView, eRole, os::STYLE_NORMAL, cStyle ) )
+	{
+		cColour = cStyle;
+		nFound |= STYLED_NORMAL;
+	}
+	// Later states win: pressed over hover, disabled over everything
+	static const struct { uint32 nFlag; os::style_state eState; } asStates[] = {
+		{ STATE_HOVER, os::STYLE_HOVER }, { STATE_FOCUSED, os::STYLE_FOCUSED },
+		{ STATE_CHECKED, os::STYLE_CHECKED }, { STATE_ACTIVE, os::STYLE_PRESSED },
+		{ STATE_DISABLED, os::STYLE_DISABLED }
+	};
+	for( size_t i = 0; i < sizeof( asStates ) / sizeof( asStates[0] ); ++i )
+	{
+		if( !GetStyleColour( pcView, eRole, asStates[i].eState, cStyle ) )
+			continue;
+		nFound |= 1 << asStates[i].eState;
+		const double vLevel = os::StateFader::Level( pcView, asStates[i].nFlag, nState );
+		if( vLevel <= 0.0 )
+			continue;
+		const double v = vLevel > 1.0 ? 1.0 : vLevel;
+		cColour.m_nRed = cColour.m_nRed * ( 1.0 - v ) + cStyle.m_nRed * v;
+		cColour.m_nGreen = cColour.m_nGreen * ( 1.0 - v ) + cStyle.m_nGreen * v;
+		cColour.m_nBlue = cColour.m_nBlue * ( 1.0 - v ) + cStyle.m_nBlue * v;
+		cColour.m_nAlpha = cColour.m_nAlpha * ( 1.0 - v ) + cStyle.m_nAlpha * v;
+	}
+	return( nFound );
+}
+
+float ControlLook::GetDefaultCornerRadius( os::View* pcView )
+{
+	return( 4.0f );
+}
+
+void ControlLook::GetCornerRadii( os::View* pcView, const os::Rect& cRect, float avRadii[4] )
+{
+	const float vPill = std::max( 0.0f, ( std::min( cRect.Width(), cRect.Height() ) + 1.0f ) / 2.0f );
+	float vDefault = -1.0f;		// asked for once, if a corner needs it
+	for( int i = 0; i < 4; ++i )
+	{
+		float v = pcView != NULL ? pcView->GetCornerRadius( os::view_corner( i ) ) : os::RADIUS_THEME;
+		if( v == os::RADIUS_THEME )
+		{
+			if( vDefault == -1.0f )
+				vDefault = GetDefaultCornerRadius( pcView );
+			v = vDefault;
+		}
+		avRadii[i] = ( v == os::RADIUS_PILL ) ? vPill : std::max( 0.0f, v );
+	}
+}
+
+bool ControlLook::LoadStyle( const os::String& cPath )
+{
+	return( false );
 }

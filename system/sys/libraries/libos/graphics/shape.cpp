@@ -21,6 +21,8 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include <stdio.h>
+#include <math.h>
+#include <algorithm>
 #include <cairo/cairo.h>
 #include <graphics/shape.h>
 
@@ -156,6 +158,32 @@ void Shape :: RoundRectangle( const Rect cRect, const int nRadius )
 		cairo_line_to( m->pcCairo, x, y + nRadius );
 		cairo_curve_to( m->pcCairo, x, y, x, y, x + nRadius, y );
 	}
+}
+
+void Shape :: RoundRectangle( const Rect& cRect, double vTopLeft, double vTopRight, double vBottomRight, double vBottomLeft )
+{
+	const double l = cRect.left, t = cRect.top, r = cRect.right, b = cRect.bottom;
+	const double vMax = std::max( 0.0, std::min( r - l, b - t ) / 2.0 );
+	const double tl = std::max( 0.0, std::min( vTopLeft, vMax ) );
+	const double tr = std::max( 0.0, std::min( vTopRight, vMax ) );
+	const double br = std::max( 0.0, std::min( vBottomRight, vMax ) );
+	const double bl = std::max( 0.0, std::min( vBottomLeft, vMax ) );
+
+	cairo_new_sub_path( m->pcCairo );
+	cairo_move_to( m->pcCairo, l + tl, t );
+	cairo_line_to( m->pcCairo, r - tr, t );
+	if( tr > 0.0 )
+		cairo_arc( m->pcCairo, r - tr, t + tr, tr, -M_PI / 2.0, 0.0 );
+	cairo_line_to( m->pcCairo, r, b - br );
+	if( br > 0.0 )
+		cairo_arc( m->pcCairo, r - br, b - br, br, 0.0, M_PI / 2.0 );
+	cairo_line_to( m->pcCairo, l + bl, b );
+	if( bl > 0.0 )
+		cairo_arc( m->pcCairo, l + bl, b - bl, bl, M_PI / 2.0, M_PI );
+	cairo_line_to( m->pcCairo, l, t + tl );
+	if( tl > 0.0 )
+		cairo_arc( m->pcCairo, l + tl, t + tl, tl, M_PI, 1.5 * M_PI );
+	cairo_close_path( m->pcCairo );
 }
 
 void Shape :: NegativeArc( const Point& cCenter, const double nRadius, const double nStartAngle, const double nEndAngle )

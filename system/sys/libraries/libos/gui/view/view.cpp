@@ -104,6 +104,7 @@ View::View( const Rect & cFrame, const String & cTitle, uint32 nResizeMask, uint
 	m->m_pcHigherSibling = NULL;
 
 	m->m_pcFont = NULL;
+	m->m_pcStyle = NULL;
 	m->m_hViewHandle = -1;
 	m->m_nBeginPaintCount = 0;
 
@@ -185,6 +186,7 @@ View::~View()
 		m->m_pcParent->RemoveChild( this );
 	}
 	_ReleaseFont();
+	delete m->m_pcStyle;
 	delete m;
 }
 

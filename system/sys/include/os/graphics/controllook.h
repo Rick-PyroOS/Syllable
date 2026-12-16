@@ -28,6 +28,7 @@
 #include <graphics/graphics_base.h>
 #include <graphics/textlayout.h>
 #include <gui/animate.h>
+#include <gui/viewstyle.h>
 
 namespace os
 {
@@ -526,8 +527,48 @@ public:
 	 *  fine (the default: green), 1 a warning (amber), 2 bad (red). */
 	virtual Colour GetLevelColour( os::View* pcView, int nLevel );
 
+	// ---------------------------------------------------------------
+	// Per-view style (gui/viewstyle.h): os::View::SetStyleColour(),
+	// SetCornerRadius() and SetStyleClass()
+	// ---------------------------------------------------------------
+
+	/** The style's colour for eRole in exactly eState: the view's own,
+	 *  else its class's.  The default looks at the view only;
+	 *  DefaultControlLook looks in the application's style file and the
+	 *  theme for the class too.
+	 * \return false, leaving cColour alone, if none is set. */
+	virtual bool GetStyleColour( os::View* pcView, os::style_role eRole, os::style_state eState, Colour& cColour );
+	/** Bits ( 1 << style_state ) set by ResolveColour(): which states the
+	 *  style had a colour for. */
+	enum { STYLED_NORMAL = 1 << os::STYLE_NORMAL, STYLED_HOVER = 1 << os::STYLE_HOVER,
+	       STYLED_PRESSED = 1 << os::STYLE_PRESSED, STYLED_CHECKED = 1 << os::STYLE_CHECKED,
+	       STYLED_DISABLED = 1 << os::STYLE_DISABLED, STYLED_FOCUSED = 1 << os::STYLE_FOCUSED };
+	/** pcView's colour for eRole in the state nState (STATE_* flags).
+	 * \par Description:
+	 *	cColour holds the look's own colour on entry.  The style's normal
+	 *	colour replaces it, then each state's colour is blended in as far
+	 *	as the view is into that state (os::StateFader's level, so styled
+	 *	hovers fade like the look's own): hover, then focused, checked,
+	 *	pressed and disabled, the later winning.
+	 * \return the STYLED_* bits for the states the style had a colour
+	 *	for, 0 if none: a look shades the style's normal colour itself
+	 *	for a state without one. */
+	virtual uint32 ResolveColour( os::View* pcView, os::style_role eRole, uint32 nState, Colour& cColour );
+	/** The radius of each corner of pcView drawn as cRect, clockwise from
+	 *  the top left: the view's, else its class's, else the theme's,
+	 *  RADIUS_PILL worked out as half cRect's height. */
+	virtual void GetCornerRadii( os::View* pcView, const os::Rect& cRect, float avRadii[4] );
+	/** Read an application's style file (Application::LoadStyle()): the
+	 *  theme file's "controls" and "classes", for the whole application.
+	 *  The default look only; "" drops it.
+	 * \return false if it couldn't be read. */
+	virtual bool LoadStyle( const os::String& cPath );
+
 protected:
 	ControlLook();
+	/** The radius when the view hasn't one: its class's, else the
+	 *  theme's.  The default is 4.  RADIUS_PILL is allowed. */
+	virtual float GetDefaultCornerRadius( os::View* pcView );
 
 private:
 	ControlLook( const ControlLook& );

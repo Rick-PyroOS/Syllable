@@ -31,6 +31,7 @@
 #include "menus/view.h"
 #include "notifications/view.h"
 #include "splitters/view.h"
+#include "styles/view.h"
 #include "animation/view.h"
 #include "charts/view.h"
 #include "richtext/view.h"
@@ -81,6 +82,7 @@ private:
 	ToolTipsLayoutView* toolTipsView;
 	NotificationsLayoutView* notificationsView;
 	SplittersLayoutView* splittersView;
+	StylesLayoutView* stylesView;
 	AnimationLayoutView* animationView;
 	ChartsLayoutView* chartsView;
 	IconsLayoutView* iconsView;
