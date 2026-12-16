@@ -8,12 +8,15 @@
 #include <gui/vectorimage.h>
 #include <gui/viewstyle.h>
 #include <gui/dropdownmenu.h>
+#include <gui/busyindicator.h>
+#include <util/looper.h>
 
 enum
 {
 	M_VI_REVEAL = 1100,	/* past the gallery's own codes (messages.h) */
 	M_VI_MENU,
-	M_VI_NOTHING
+	M_VI_NOTHING,
+	M_VI_TASK		/* "task": 0 to 3, the busy/progress button clicked */
 };
 
 VectorIconsLayoutView::VectorIconsLayoutView(const os::Rect& cFrame) : BaseView(cFrame){
@@ -21,6 +24,12 @@ VectorIconsLayoutView::VectorIconsLayoutView(const os::Rect& cFrame) : BaseView(
 	m_pcMenuButton = NULL;
 	m_pcMenu = NULL;
 	m_pcModel = NULL;
+	m_bTaskTimer = false;
+	for( int i = 0; i < 4; ++i )
+	{
+		m_apcTask[i] = NULL;
+		m_anTaskTicks[i] = -1;
+	}
 }
 
 VectorIconsLayoutView::~VectorIconsLayoutView(){
@@ -209,6 +218,38 @@ void VectorIconsLayoutView::layout() {
 	}
 
 	// A list: one-colour icons in the row's text colour, white when selected
+	// Busy and progress: click one to run a pretend task.  Save spins with
+	// "Saving...", Upload fills under its label, the icon button fills a
+	// ring round its icon, Connect spins and fails; each ends with a mark
+	os::HLayoutNode* pcBusy = _AddRow(root, "busy", "Busy and progress");
+	static const char* const apzTask[4][3] = {
+		{ "vi_task_save", "Save", "document-save" }, { "vi_task_upload", "Upload", "document-open" },
+		{ "vi_task_ring", "Download", "edit-redo" }, { "vi_task_fail", "Connect", "view-reveal" } };
+	for( int i = 0; i < 4; ++i )
+	{
+		os::Message* pcMsg = new os::Message(M_VI_TASK);
+		pcMsg->AddInt32("task", i);
+		os::Button* pcTask = new os::Button(os::Rect(), apzTask[i][0], apzTask[i][1], pcMsg);
+		pcTask->SetIcon(os::String(apzTask[i][2]));
+		pcTask->SetTarget(this);
+		m_apcTask[i] = pcTask;
+		m_anTaskTicks[i] = -1;
+	}
+	m_apcTask[0]->SetStyle(os::Button::STYLE_ACCENT);
+	m_apcTask[2]->SetLabelShown(false);
+	m_apcTask[2]->SetIconSize(os::Point(20, 20));
+	m_apcTask[2]->SetProgressStyle(os::Button::PROGRESS_RING);
+	for( int i = 0; i < 4; ++i )
+		_Add(pcBusy, m_apcTask[i], i == 2 ? 0.0f : 96.0f);
+	os::BusyIndicator* pcSpin = new os::BusyIndicator(os::Rect(), "vi_spinner");
+	pcSpin->Start();
+	_Add(pcBusy, pcSpin);
+	os::BusyIndicator* pcSpinBig = new os::BusyIndicator(os::Rect(), "vi_spinner_big");
+	pcSpinBig->SetIndicatorSize(28.0f);
+	pcSpinBig->Start();
+	_Add(pcBusy, pcSpinBig);
+	pcBusy->AddChild(new os::HLayoutSpacer(""));
+
 	os::HLayoutNode* pcList = _AddRow(root, "list", "List");
 	m_pcModel = new os::VectorItemModel();
 	static const struct { const char* pzTitle; const char* pzIcon; } asRows[] = {
@@ -248,12 +289,68 @@ void VectorIconsLayoutView::HandleMessage(os::Message* pcMessage) {
 			if( m_pcMenu != NULL && m_pcMenuButton != NULL )
 				m_pcMenu->Open(m_pcMenuButton->ConvertToScreen(os::Point(0, m_pcMenuButton->GetBounds().bottom + 1)));
 			break;
+		case M_VI_TASK:
+		{
+			int32 nTask = 0;
+			if( pcMessage->FindInt32("task", &nTask) != 0 || nTask < 0 || nTask > 3 || m_anTaskTicks[nTask] >= 0 )
+				break;
+			m_anTaskTicks[nTask] = 0;
+			if( nTask == 0 )
+				m_apcTask[0]->SetBusy(true, "Saving...");
+			else if( nTask == 3 )
+				m_apcTask[3]->SetBusy(true);
+			else
+				m_apcTask[nTask]->SetProgress(0.0f);
+			if( !m_bTaskTimer && GetLooper() != NULL )
+			{
+				GetLooper()->AddTimer(this, 1, 50000, false);
+				m_bTaskTimer = true;
+			}
+			break;
+		}
 		case M_VI_NOTHING:
 			break;
 		default:
 			BaseView::HandleMessage(pcMessage);
 			break;
 	}
+}
+
+// The pretend tasks: 20 ticks a second, two and a half seconds each
+void VectorIconsLayoutView::TimerTick(int nID) {
+	if( nID != 1 )
+	{
+		BaseView::TimerTick(nID);
+		return;
+	}
+	bool bAny = false;
+	for( int i = 0; i < 4; ++i )
+	{
+		if( m_anTaskTicks[i] < 0 )
+			continue;
+		const int nTicks = ++m_anTaskTicks[i];
+		if( i == 1 || i == 2 )
+			m_apcTask[i]->SetProgress(nTicks / 50.0f);
+		if( nTicks >= 50 )
+		{
+			m_apcTask[i]->FinishBusy(i != 3);
+			m_anTaskTicks[i] = -1;
+		}
+		else
+			bAny = true;
+	}
+	if( !bAny && GetLooper() != NULL )
+	{
+		GetLooper()->RemoveTimer(this, 1);
+		m_bTaskTimer = false;
+	}
+}
+
+void VectorIconsLayoutView::DetachedFromWindow() {
+	if( m_bTaskTimer && GetLooper() != NULL )
+		GetLooper()->RemoveTimer(this, 1);
+	m_bTaskTimer = false;
+	BaseView::DetachedFromWindow();
 }
 
 void VectorIconsLayoutView::alignmentChanged(os::alignment) {

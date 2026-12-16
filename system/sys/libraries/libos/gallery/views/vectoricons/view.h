@@ -18,6 +18,8 @@ public:
 	VectorIconsLayoutView(const os::Rect&);
 	~VectorIconsLayoutView();
 	virtual void HandleMessage(os::Message* pcMessage);
+	virtual void TimerTick(int nID);
+	virtual void DetachedFromWindow();
 private:
 	void layout();
 	void alignmentChanged(os::alignment);
@@ -34,6 +36,10 @@ private:
 	os::Menu* m_pcMenu;
 	os::VectorItemModel* m_pcModel;
 	std::vector<os::Image*> m_cImages;	/* the list's, not owned by it */
+	/* Busy and progress: each runs a pretend task when clicked */
+	os::Button* m_apcTask[4];
+	int m_anTaskTicks[4];		/* -1 idle, else ticks so far */
+	bool m_bTaskTimer;
 };
 
 #endif

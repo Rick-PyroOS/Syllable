@@ -11,7 +11,7 @@ set(SOURCES
   gui/slider.cpp gui/scrollbar.cpp gui/spinner.cpp gui/frameview.cpp
   gui/checkbox.cpp gui/button.cpp gui/font.cpp
   gui/control.cpp gui/stringview.cpp gui/tableview.cpp gui/tableview_v2.cpp
-  gui/sprite.cpp gui/progressbar.cpp gui/requesters.cpp
+  gui/sprite.cpp gui/progressbar.cpp gui/busyindicator.cpp gui/requesters.cpp
   gui/layoutview.cpp gui/radiobutton.cpp gui/filerequester.cpp gui/dropdownmenu.cpp
   gui/splitter.cpp gui/image.cpp gui/imageview.cpp
   gui/dayview.cpp gui/directoryview.cpp
