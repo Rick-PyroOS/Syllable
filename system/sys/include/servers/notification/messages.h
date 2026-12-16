@@ -1,0 +1,15 @@
+#ifndef __NOTIFICATION__SERVER_MESSAGES__H_
+#define __NOTIFICATION__SERVER_MESSAGES__H_
+
+#include <util/string.h>
+
+enum {
+    M_NOTIFICATION_ADDED,
+    M_NOTIFICATION_EXPIRED,
+    M_NOTIFICATION_CLOSED
+};
+
+
+
+
+#endif
