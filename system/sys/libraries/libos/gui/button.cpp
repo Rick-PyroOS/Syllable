@@ -30,6 +30,7 @@
 #include <gui/window.h>
 #include <gui/font.h>
 #include <gui/statefader.h>
+#include <gui/animate.h>
 #include <graphics/controllook.h>
 #include <graphics/graphics.h>
 
@@ -44,6 +45,13 @@ static const HandlerId FIRST_BUTTON_HANDLER = 0x50000000;
 
 // The gap between an icon and the label
 static const float ICON_GAP = 6.0f;
+
+// The spinner's timer: 30 steps a second, a turn a second (at the look's
+// pulse speed); the result mark's, once after a second
+static const int BUSY_TIMER = 0x42550001;
+static const int RESULT_TIMER = 0x42550002;
+static const bigtime_t BUSY_PERIOD = 33333;
+static const bigtime_t RESULT_TIME = 1000000;
 
 class Button::Private {
 	public:
@@ -63,6 +71,18 @@ class Button::Private {
 		m_eHoverShape = HOVER_FRAME;
 		m_pcHoverSVG = NULL;
 		m_vHoverPadding = 4.0f;
+		m_bBusy = false;
+		m_vProgress = -1.0f;
+		m_eProgressStyle = PROGRESS_FILL;
+		m_nResult = -1;
+		m_vPhase = 0.0f;
+		m_bBusyTimer = false;
+	}
+
+	// Busy, showing progress or a result: clicks are ignored
+	bool IsWorking() const
+	{
+		return m_bBusy || m_vProgress >= 0.0f || m_nResult >= 0;
 	}
 	~Private()
 	{
@@ -105,6 +125,13 @@ class Button::Private {
 	HoverShape m_eHoverShape;
 	VectorImage* m_pcHoverSVG;	// HOVER_SVG's outline, owned
 	float m_vHoverPadding;
+	bool m_bBusy;
+	String m_cBusyLabel;
+	float m_vProgress;			// < 0: none
+	ProgressStyle m_eProgressStyle;
+	int m_nResult;				// -1 none, 0 failed, 1 done (FinishBusy())
+	float m_vPhase;				// the spinner's turn, 0 to 1
+	bool m_bBusyTimer;
 	CallbackList<> m_cClickHandlers;
 	CallbackList<bool> m_cToggleHandlers;
 };
@@ -222,6 +249,11 @@ static bool is_press_key( const char* pzString )
 
 void Button::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
 {
+	if( m->IsWorking() && ( is_press_key( pzString ) || GetShortcut() == ShortcutKey( pzRawString, nQualifiers ) ) )
+	{
+		View::KeyDown( pzString, pzRawString, nQualifiers );
+		return;
+	}
 	if( IsEnabled() == false )
 	{
 		View::KeyDown( pzString, pzRawString, nQualifiers );
@@ -271,6 +303,12 @@ void Button::KeyUp( const char *pzString, const char *pzRawString, uint32 nQuali
 
 void Button::MouseDown( const Point & cPosition, uint32 nButton )
 {
+	if( nButton == 1 && IsEnabled() && m->IsWorking() )
+	{
+		MakeFocus( true );
+		View::MouseDown( cPosition, nButton );
+		return;
+	}
 	if( nButton != 1 || IsEnabled() == false )
 	{
 		View::MouseDown( cPosition, nButton );
@@ -468,13 +506,26 @@ void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 		nLabelState |= graphics::ControlLook::STATE_ON_ACCENT;
 
 	// Lay the icon and the label out first: a hover shape goes round them
-	const String cLabel = m->m_bLabelShown ? GetLabel() : String();
+	const String cLabel = !m->m_bLabelShown ? String() :
+			      ( m->m_bBusy && m->m_cBusyLabel.size() > 0 ) ? m->m_cBusyLabel : GetLabel();
 	const bool bHasLabel = cLabel.size() > 0;
 	const Point cText = bHasLabel ? MeasureText( cLabel ) : Point( 0.0f, 0.0f );
+	// The icon's slot: the icon, a spinner or a result mark (as big as the
+	// icon, else as the text)
+	const bool bRing = m->m_vProgress >= 0.0f && m->m_eProgressStyle == PROGRESS_RING;
+	const bool bSpinner = m->m_bBusy && !bRing && m->m_nResult < 0;
+	const bool bGlyph = m->m_pcIcon != NULL || bSpinner || bRing || m->m_nResult >= 0;
 	Rect cIconRect, cTextRect = cContent;
-	if( m->m_pcIcon != NULL )
+	if( bGlyph )
 	{
-		const Point cIcon = icon_size( m->m_pcIcon, m->m_cIconSize );
+		Point cIcon = icon_size( m->m_pcIcon, m->m_cIconSize );
+		if( m->m_pcIcon == NULL )
+		{
+			font_height sHeight;
+			GetFontMetrics( &sHeight );
+			const float vSize = floor( sHeight.ascender + sHeight.descender );
+			cIcon = Point( vSize, vSize );
+		}
 		const float vCx = cBounds.left + ( cBounds.Width() + 1.0f ) / 2.0f;
 		const float vCy = cBounds.top + ( cBounds.Height() + 1.0f ) / 2.0f;
 		if( !bHasLabel )
@@ -522,7 +573,7 @@ void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 		pcLook->DrawButton( cGraphics, this, cBounds, nState );
 	else if( m->m_eHoverShape != HOVER_NONE )
 	{
-		const Rect cShape = hover_shape_rect( m->m_eHoverShape, m->m_vHoverPadding, cBounds, m->m_pcIcon != NULL ? cIconRect : Rect(),
+		const Rect cShape = hover_shape_rect( m->m_eHoverShape, m->m_vHoverPadding, cBounds, bGlyph ? cIconRect : Rect(),
 						      bHasLabel ? Rect( cTextRect.left, floor( cTextRect.top + ( cTextRect.Height() + 1.0f - cText.y ) / 2.0f ),
 									std::min( cTextRect.right, cTextRect.left + cText.x - 1.0f ),
 									floor( cTextRect.top + ( cTextRect.Height() + 1.0f - cText.y ) / 2.0f ) + cText.y - 1.0f ) : Rect() );
@@ -535,7 +586,12 @@ void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 					m->m_pcHoverSVG != NULL ? m->m_pcHoverSVG->GetSVG() : NULL, nState );
 	}
 
-	if( m->m_pcIcon == NULL )
+	// The progress fill: over the frame, under the label
+	if( m->m_vProgress >= 0.0f && !bRing )
+		pcLook->DrawButtonProgress( cGraphics, this, cBounds, m->m_vProgress,
+					    graphics::ControlLook::BUTTON_PROGRESS_FILL, nLabelState );
+
+	if( !bGlyph )
 	{
 		pcLook->DrawLabel( cGraphics, this, cContent, cLabel, nLabelState,
 						   graphics::TEXTLAYOUT_ALIGN_CENTER, graphics::TEXTLAYOUT_ALIGN_MIDDLE );
@@ -545,9 +601,23 @@ void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 		// A pressed flat button nudges its icon, as a press would
 		if( bFrame && ( nState & graphics::ControlLook::STATE_ACTIVE ) && ( nState & graphics::ControlLook::STATE_FLAT ) )
 			cIconRect = cIconRect + Point( 0.0f, 1.0f );
-		// A VectorImage takes the label's colour for the state; a bitmap
-		// has a grey copy for disabled
-		pcLook->DrawIcon( cGraphics, this, IsEnabled() ? m->m_pcIcon : m->GetGrayIcon(), cIconRect, nLabelState );
+		if( m->m_nResult >= 0 )
+			pcLook->DrawResultMark( cGraphics, this, cIconRect, m->m_nResult == 1, nLabelState );
+		else if( bSpinner )
+			pcLook->DrawBusySpinner( cGraphics, this, cIconRect, m->m_vPhase, nLabelState );
+		else if( m->m_pcIcon != NULL )
+		{
+			// A VectorImage takes the label's colour for the state; a
+			// bitmap has a grey copy for disabled.  In a ring, a little
+			// smaller
+			Rect cDraw = cIconRect;
+			if( bRing )
+				cDraw.Resize( 3.0f, 3.0f, -3.0f, -3.0f );
+			pcLook->DrawIcon( cGraphics, this, IsEnabled() ? m->m_pcIcon : m->GetGrayIcon(), cDraw, nLabelState );
+		}
+		if( bRing && m->m_nResult < 0 )
+			pcLook->DrawButtonProgress( cGraphics, this, cIconRect, m->m_vProgress,
+						    graphics::ControlLook::BUTTON_PROGRESS_RING, nLabelState );
 
 		if( bHasLabel )
 		{
@@ -657,6 +727,135 @@ void Button::SetHoverPadding( float vPadding )
 float Button::GetHoverPadding() const
 {
 	return m->m_vHoverPadding;
+}
+
+void Button::_StartBusyTimer()
+{
+	Looper* pcLooper = GetLooper();
+	if( m->m_bBusyTimer || pcLooper == NULL )
+		return;
+	pcLooper->AddTimer( this, BUSY_TIMER, BUSY_PERIOD, false );
+	m->m_bBusyTimer = true;
+}
+
+void Button::_StopBusyTimer()
+{
+	Looper* pcLooper = GetLooper();
+	if( m->m_bBusyTimer && pcLooper != NULL )
+		pcLooper->RemoveTimer( this, BUSY_TIMER );
+	m->m_bBusyTimer = false;
+}
+
+void Button::SetBusy( bool bBusy, const String& cBusyLabel )
+{
+	if( bBusy == m->m_bBusy && cBusyLabel == m->m_cBusyLabel )
+		return;
+	m->m_bBusy = bBusy;
+	m->m_cBusyLabel = bBusy ? cBusyLabel : String();
+	if( bBusy )
+	{
+		m->m_nResult = -1;
+		_StartBusyTimer();
+	}
+	else
+		_StopBusyTimer();
+	m->m_bClicked = false;
+	if( m->m_eInputMode == InputModeNormal && GetValue().AsBool() )
+		SetValue( 0, false );
+	Invalidate();
+	Flush();
+}
+
+bool Button::IsBusy() const
+{
+	return m->m_bBusy;
+}
+
+void Button::SetProgress( float vProgress )
+{
+	vProgress = vProgress < 0.0f ? -1.0f : std::min( 1.0f, vProgress );
+	if( vProgress == m->m_vProgress )
+		return;
+	if( vProgress >= 0.0f )
+		m->m_nResult = -1;
+	m->m_vProgress = vProgress;
+	Invalidate();
+	Flush();
+}
+
+float Button::GetProgress() const
+{
+	return m->m_vProgress;
+}
+
+void Button::SetProgressStyle( ProgressStyle eStyle )
+{
+	m->m_eProgressStyle = eStyle;
+	Invalidate();
+	Flush();
+}
+
+Button::ProgressStyle Button::GetProgressStyle() const
+{
+	return m->m_eProgressStyle;
+}
+
+void Button::FinishBusy( bool bSuccess )
+{
+	m->m_bBusy = false;
+	m->m_cBusyLabel = String();
+	m->m_vProgress = -1.0f;
+	_StopBusyTimer();
+	m->m_nResult = bSuccess ? 1 : 0;
+	Looper* pcLooper = GetLooper();
+	if( pcLooper != NULL )
+	{
+		pcLooper->RemoveTimer( this, RESULT_TIMER );
+		pcLooper->AddTimer( this, RESULT_TIMER, RESULT_TIME, true );
+	}
+	else
+		m->m_nResult = -1;
+	Invalidate();
+	Flush();
+}
+
+void Button::TimerTick( int nID )
+{
+	if( nID == BUSY_TIMER )
+	{
+		// A turn a second at the look's pulse speed; still without motion
+		const int nPulse = graphics::ControlLook::Get()->GetAnimationDuration( ANIM_PULSE );
+		if( nPulse <= 0 )
+			return;
+		m->m_vPhase += ( 1.0f / 30.0f ) * ( 600.0f / nPulse );
+		m->m_vPhase -= floor( m->m_vPhase );
+		Invalidate();
+		Flush();
+	}
+	else if( nID == RESULT_TIMER )
+	{
+		m->m_nResult = -1;
+		Invalidate();
+		Flush();
+	}
+	else
+		Control::TimerTick( nID );
+}
+
+void Button::AttachedToWindow()
+{
+	Control::AttachedToWindow();
+	if( m->m_bBusy )
+		_StartBusyTimer();
+}
+
+void Button::DetachedFromWindow()
+{
+	_StopBusyTimer();
+	if( GetLooper() != NULL )
+		GetLooper()->RemoveTimer( this, RESULT_TIMER );
+	m->m_nResult = -1;
+	Control::DetachedFromWindow();
 }
 
 void Button::SetIcon( const String& cIcon )

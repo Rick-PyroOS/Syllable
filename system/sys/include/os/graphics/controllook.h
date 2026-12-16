@@ -591,6 +591,29 @@ public:
 	/** The shapes a button can light up on hover in place of its frame
 	 *  (os::Button::SetHoverShape()). */
 	enum HoverShapeKind { HOVER_SHAPE_CIRCLE, HOVER_SHAPE_PILL, HOVER_SHAPE_SVG };
+
+	// ---------------------------------------------------------------
+	// Busy and progress on buttons (os::Button::SetBusy(), SetProgress(),
+	// FinishBusy(); os::BusyIndicator)
+	// ---------------------------------------------------------------
+
+	/** How a button shows its progress: a fill sweeping under the label,
+	 *  or a ring round the icon (for icon-only buttons). */
+	enum ButtonProgressKind { BUTTON_PROGRESS_FILL, BUTTON_PROGRESS_RING };
+	/** A spinner in cRect (square), at vPhase 0 to 1 of a turn: an arc in
+	 *  the label's colour (white with STATE_ON_ACCENT, faded when
+	 *  STATE_DISABLED).  The default draws nothing. */
+	virtual void DrawBusySpinner( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vPhase, uint32 nState );
+	/** A button's progress, 0 to 1: for a fill, cRect is the button's
+	 *  bounds and the fill is drawn over its frame, under its label; for a
+	 *  ring, cRect is the square the ring goes round.  The default draws
+	 *  nothing. */
+	virtual void DrawButtonProgress( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vProgress,
+					 ButtonProgressKind eKind, uint32 nState );
+	/** The mark a finished task leaves for a moment: a check when
+	 *  bSuccess, else a cross, in cRect (square).  The default draws
+	 *  nothing. */
+	virtual void DrawResultMark( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, bool bSuccess, uint32 nState );
 	/** A button's hover shape in cShape: a circle, a pill, or pcShape's
 	 *  outline filled.  Filled as a flat button is: the view's
 	 *  STYLE_HOVER_BACKGROUND (or background) colours, else a wash of

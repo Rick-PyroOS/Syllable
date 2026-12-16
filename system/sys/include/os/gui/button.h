@@ -92,6 +92,10 @@ public:
 		HOVER_NONE			///< Nothing: only the colours change (STYLE_ICON, STYLE_TEXT)
 	};
 
+	/** How SetProgress() shows: a fill sweeping under the label, or a ring
+	 *  round the icon (for icon-only buttons). */
+	enum ProgressStyle { PROGRESS_FILL, PROGRESS_RING };
+
 	enum IconPosition {
 		ICON_LEFT,			///< Icon, then label (the default)
 		ICON_RIGHT,			///< Label, then icon
@@ -114,6 +118,9 @@ public:
     virtual void  KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
     virtual void  KeyUp( const char* pzString, const char* pzRawString, uint32 nQualifiers );
     virtual void  Activated( bool bIsActive );
+    virtual void  AttachedToWindow();
+    virtual void  DetachedFromWindow();
+    virtual void  TimerTick( int nID );
     virtual void  Paint(const Rect& cUpdateRect, graphics::Graphics& cGraphics);
 
     virtual void PostValueChange( const Variant& cNewValue );
@@ -165,6 +172,28 @@ public:
 	 * \endcode
 	 *****************************************************************************/
 	void SetHoverShape( HoverShape eShape, VectorImage* pcShape = NULL );
+
+	/** Show that the button's task is running.
+	 * \par Description:
+	 *	A spinner takes the icon's place (or comes before the label when
+	 *	there is no icon), and cBusyLabel, if given ("Saving..."), the
+	 *	label's.  The button keeps its size, so the layout doesn't jump,
+	 *	ignores clicks, and stays focusable.  Clear it with SetBusy( false )
+	 *	or, to say how it went, FinishBusy().
+	 *****************************************************************************/
+	void SetBusy( bool bBusy, const String& cBusyLabel = "" );
+	bool IsBusy() const;
+	/** How far the task is, 0 to 1, shown as SetProgressStyle() says; a
+	 *  value below 0 clears it.  The button ignores clicks while it shows
+	 *  progress. */
+	void SetProgress( float vProgress );
+	/** The progress, or -1 when there is none. */
+	float GetProgress() const;
+	void SetProgressStyle( ProgressStyle eStyle );
+	ProgressStyle GetProgressStyle() const;
+	/** The task is done: clears busy and progress, and shows a check
+	 *  (bSuccess) or a cross for about a second in the icon's place. */
+	void FinishBusy( bool bSuccess );
 	HoverShape GetHoverShape() const;
 	/** Room between the icon (or content) and the hover shape's edge, in
 	 *  points; the default is 4.  The shape stays inside the button. */
@@ -199,6 +228,8 @@ protected:
 private:
     Button& operator=( const Button& );
     Button( const Button& );
+	void _StartBusyTimer();
+	void _StopBusyTimer();
 
 	class Private;
 	Private *m;

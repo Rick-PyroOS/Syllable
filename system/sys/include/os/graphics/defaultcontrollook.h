@@ -101,6 +101,10 @@ public:
 	virtual void DrawFieldIcon( Graphics& cGraphics, os::View* pcView, os::Image* pcIcon, const os::Rect& cRect, uint32 nState );
 	virtual void DrawHoverShape( Graphics& cGraphics, os::View* pcView, const os::Rect& cShape, HoverShapeKind eShape,
 				     SVGImage* pcShape, uint32 nState );
+	virtual void DrawBusySpinner( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vPhase, uint32 nState );
+	virtual void DrawButtonProgress( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vProgress,
+					 ButtonProgressKind eKind, uint32 nState );
+	virtual void DrawResultMark( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, bool bSuccess, uint32 nState );
 
 protected:
 	virtual float GetDefaultCornerRadius( os::View* pcView );
@@ -124,6 +128,10 @@ protected:
 	 *  the text colour, at the fader's levels.
 	 * \return false when there is nothing to draw. */
 	bool FlatWashColour( os::View* pcView, uint32 nState, Colour& cWash );
+	/** The colour a spinner, a ring or a result mark is drawn in: the
+	 *  view's STYLE_ICON or STYLE_TEXT, else the text colour, white on an
+	 *  accent fill; faded when disabled. */
+	void GlyphColour( os::View* pcView, uint32 nState, Colour& cColour );
 	void FieldGlyphTint( os::View* pcView, uint32 nState, bool bClickable, Colour& cTint );
 	/** cResult = cColour with each channel multiplied by vFactor (> 1 lightens, < 1 darkens), clamped to 0..1. */
 	static void Shade( Colour& cResult, const Colour& cColour, double vFactor );

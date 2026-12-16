@@ -9,6 +9,7 @@
 #include <gui/view.h>
 #include <gui/button.h>
 #include <gui/dropdownmenu.h>
+#include <gui/busyindicator.h>
 #include <graphics/svgimage.h>
 #include <graphics/controllook.h>
 #include <graphics/colour.h>
@@ -220,4 +221,42 @@ TEST( VectorImageTest, ButtonHoverShapes )
 	cButton.SetHoverShape( Button::HOVER_PILL );	// the SVG is deleted
 	cButton.SetHoverPadding( -3.0f );
 	EXPECT_FLOAT_EQ( 0.0f, cButton.GetHoverPadding() );
+}
+
+TEST( VectorImageTest, ButtonBusyAndProgress )
+{
+	Button cButton( Rect( 0, 0, 99, 27 ), "b", "Save", new Message() );
+	EXPECT_FALSE( cButton.IsBusy() );
+	EXPECT_LT( cButton.GetProgress(), 0.0f );
+	EXPECT_EQ( Button::PROGRESS_FILL, cButton.GetProgressStyle() );
+	const Point cSize = cButton.GetPreferredSize( false );
+	cButton.SetBusy( true, "Saving a long while..." );
+	EXPECT_TRUE( cButton.IsBusy() );
+	// The size stays the normal label's: the layout doesn't jump
+	EXPECT_EQ( cSize.x, cButton.GetPreferredSize( false ).x );
+	cButton.SetProgress( 1.7f );
+	EXPECT_FLOAT_EQ( 1.0f, cButton.GetProgress() );
+	cButton.SetProgress( 0.25f );
+	EXPECT_FLOAT_EQ( 0.25f, cButton.GetProgress() );
+	cButton.SetProgress( -0.5f );
+	EXPECT_FLOAT_EQ( -1.0f, cButton.GetProgress() );
+	cButton.SetProgressStyle( Button::PROGRESS_RING );
+	cButton.SetProgress( 0.5f );
+	cButton.FinishBusy( true );
+	EXPECT_FALSE( cButton.IsBusy() );
+	EXPECT_LT( cButton.GetProgress(), 0.0f );
+}
+
+TEST( VectorImageTest, BusyIndicator )
+{
+	BusyIndicator cSpin( Rect( 0, 0, 31, 31 ), "s" );
+	EXPECT_FALSE( cSpin.IsRunning() );
+	cSpin.Start();
+	EXPECT_TRUE( cSpin.IsRunning() );
+	cSpin.Stop();
+	EXPECT_FALSE( cSpin.IsRunning() );
+	cSpin.SetIndicatorSize( 24.0f );
+	EXPECT_FLOAT_EQ( 24.0f, cSpin.GetPreferredSize( false ).x );
+	cSpin.SetIndicatorSize( -2.0f );
+	EXPECT_GT( cSpin.GetPreferredSize( false ).x, 0.0f );
 }

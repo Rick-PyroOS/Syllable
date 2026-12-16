@@ -487,3 +487,16 @@ void ControlLook::DrawHoverShape( Graphics& cGraphics, os::View* pcView, const o
 				  SVGImage* pcShape, uint32 nState )
 {
 }
+
+void ControlLook::DrawBusySpinner( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vPhase, uint32 nState )
+{
+}
+
+void ControlLook::DrawButtonProgress( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vProgress,
+				      ButtonProgressKind eKind, uint32 nState )
+{
+}
+
+void ControlLook::DrawResultMark( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, bool bSuccess, uint32 nState )
+{
+}

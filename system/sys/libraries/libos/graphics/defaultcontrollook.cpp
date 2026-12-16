@@ -500,6 +500,158 @@ void DefaultControlLook::DrawHoverShape( Graphics& cGraphics, os::View* pcView, 
 	}
 }
 
+void DefaultControlLook::GlyphColour( os::View* pcView, uint32 nState, Colour& cColour )
+{
+	cColour = Colour( ( nState & STATE_ON_ACCENT ) ? Colour::COL_SELECTION_TEXT : Colour::COL_TEXT );
+	if( pcView != NULL && pcView->HasStyle() && !( nState & STATE_ON_ACCENT ) )
+	{
+		if( !( ResolveColour( pcView, os::STYLE_ICON, nState, cColour ) & STYLED_NORMAL ) )
+			ResolveColour( pcView, os::STYLE_TEXT, nState, cColour );
+	}
+	if( nState & STATE_DISABLED )
+		cColour.m_nAlpha *= GetThemeControlValue( "disabled_opacity", 0.45f );
+}
+
+void DefaultControlLook::DrawBusySpinner( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vPhase, uint32 nState )
+{
+	// Three quarters of a ring, turning, and a faint track under it
+	const float vSize = std::min( cRect.Width(), cRect.Height() ) + 1.0f;
+	if( vSize < 4.0f )
+		return;
+	const float vWidth = std::max( 1.5f, vSize / 8.0f );
+	const os::Point cCentre( ( cRect.left + cRect.right + 1.0f ) / 2.0f, ( cRect.top + cRect.bottom + 1.0f ) / 2.0f );
+	const double vR = ( vSize - vWidth ) / 2.0;
+	Colour cColour;
+	GlyphColour( pcView, nState, cColour );
+
+	cGraphics.PushState();
+	cGraphics.SetOperator( OPERATOR_OVER );
+	Colour cTrack = cColour;
+	cTrack.m_nAlpha *= 0.18;
+	Shape cRing;
+	cRing.Arc( cCentre, vR, 0.0, 2.0 * M_PI );
+	PenStyle cTrackPen( cTrack, vWidth );
+	cGraphics.SetPen( cTrackPen );
+	cGraphics.DrawShape( cRing );
+
+	const double vStart = 2.0 * M_PI * vPhase - M_PI / 2.0;
+	Shape cArc;
+	cArc.Arc( cCentre, vR, vStart, vStart + M_PI * 1.5 );
+	PenStyle cPen( cColour, vWidth );
+	cPen.SetLineCap( LINE_CAP_ROUND );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawShape( cArc );
+	cGraphics.PopState();
+}
+
+void DefaultControlLook::DrawButtonProgress( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, float vProgress,
+					     ButtonProgressKind eKind, uint32 nState )
+{
+	vProgress = std::max( 0.0f, std::min( 1.0f, vProgress ) );
+	cGraphics.PushState();
+	cGraphics.SetOperator( OPERATOR_OVER );
+	if( eKind == BUTTON_PROGRESS_RING )
+	{
+		// A track round the square, and the done part from the top,
+		// clockwise, in the accent colour
+		const float vSize = std::min( cRect.Width(), cRect.Height() ) + 1.0f;
+		const float vWidth = std::max( 2.0f, vSize / 10.0f );
+		const os::Point cCentre( ( cRect.left + cRect.right + 1.0f ) / 2.0f, ( cRect.top + cRect.bottom + 1.0f ) / 2.0f );
+		const double vR = ( vSize - vWidth ) / 2.0;
+		Colour cText;
+		GlyphColour( pcView, nState, cText );
+		cText.m_nAlpha *= 0.18;
+		Shape cTrack;
+		cTrack.Arc( cCentre, vR, 0.0, 2.0 * M_PI );
+		PenStyle cTrackPen( cText, vWidth );
+		cGraphics.SetPen( cTrackPen );
+		cGraphics.DrawShape( cTrack );
+		if( vProgress > 0.0f )
+		{
+			Colour cAccent, cOn;
+			GetAccentColours( nState & ~( STATE_HOVER | STATE_ACTIVE ), cAccent, cOn );
+			if( nState & STATE_ON_ACCENT )
+				cAccent = cOn;
+			Shape cDone;
+			cDone.Arc( cCentre, vR, -M_PI / 2.0, -M_PI / 2.0 + 2.0 * M_PI * vProgress );
+			PenStyle cPen( cAccent, vWidth );
+			cPen.SetLineCap( LINE_CAP_ROUND );
+			cGraphics.SetPen( cPen );
+			cGraphics.DrawShape( cDone );
+		}
+	}
+	else if( vProgress > 0.0f )
+	{
+		// The done part of the button, in the button's own shape: the
+		// accent colour, translucent so the frame shows through; on an
+		// accent fill, a lighter band
+		float avRadii[4];
+		GetRadii( pcView, cRect, avRadii, -1.0f );
+		os::Rect cBox = cRect;
+		cBox.Resize( 1.0f, 1.0f, 0.0f, 0.0f );
+		Shape cClip;
+		RoundRect( cClip, cBox, avRadii );
+		Colour cFill, cOn;
+		GetAccentColours( nState & ~( STATE_HOVER | STATE_ACTIVE ), cFill, cOn );
+		if( nState & STATE_ON_ACCENT )
+		{
+			cFill = cOn;
+			cFill.m_nAlpha = 0.22;
+		}
+		else
+			cFill.m_nAlpha = 0.28;
+		// The button's shape, filled up to the progress with a hard stop
+		const double vEdge = std::min( 1.0, std::max( 0.0, (double)vProgress ) );
+		Colour cClear = cFill;
+		cClear.m_nAlpha = 0.0;
+		FillStyleLinear cDoneFill( os::Point( cBox.left, 0.0f ), os::Point( cBox.right, 0.0f ) );
+		cDoneFill.AddColourStop( 0.0, cFill );
+		cDoneFill.AddColourStop( vEdge, cFill );
+		cDoneFill.AddColourStop( std::min( 1.0, vEdge + 0.0001 ), cClear );
+		cDoneFill.AddColourStop( 1.0, vEdge >= 1.0 ? cFill : cClear );
+		cGraphics.SetFillStyle( cDoneFill );
+		cGraphics.FillShape( cClip );
+	}
+	cGraphics.PopState();
+}
+
+void DefaultControlLook::DrawResultMark( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, bool bSuccess, uint32 nState )
+{
+	// A check, or a cross, stroked round; green and red unless on an
+	// accent fill (then the label's white)
+	const float vSize = std::min( cRect.Width(), cRect.Height() ) + 1.0f;
+	if( vSize < 4.0f )
+		return;
+	const float x = cRect.left + ( cRect.Width() + 1.0f - vSize ) / 2.0f, y = cRect.top + ( cRect.Height() + 1.0f - vSize ) / 2.0f;
+	Colour cColour;
+	if( nState & STATE_ON_ACCENT )
+		GlyphColour( pcView, nState, cColour );
+	else
+		cColour = GetLevelColour( pcView, bSuccess ? 0 : 2 );
+	Shape cMark;
+	if( bSuccess )
+	{
+		cMark.MoveTo( os::Point( x + vSize * 0.18f, y + vSize * 0.52f ) );
+		cMark.LineTo( os::Point( x + vSize * 0.42f, y + vSize * 0.76f ) );
+		cMark.LineTo( os::Point( x + vSize * 0.84f, y + vSize * 0.26f ) );
+	}
+	else
+	{
+		cMark.MoveTo( os::Point( x + vSize * 0.24f, y + vSize * 0.24f ) );
+		cMark.LineTo( os::Point( x + vSize * 0.76f, y + vSize * 0.76f ) );
+		cMark.MoveTo( os::Point( x + vSize * 0.76f, y + vSize * 0.24f ) );
+		cMark.LineTo( os::Point( x + vSize * 0.24f, y + vSize * 0.76f ) );
+	}
+	PenStyle cPen( cColour, std::max( 1.5f, vSize / 8.0f ) );
+	cPen.SetLineCap( LINE_CAP_ROUND );
+	cPen.SetLineJoin( LINE_JOIN_ROUND );
+	cGraphics.PushState();
+	cGraphics.SetOperator( OPERATOR_OVER );
+	cGraphics.SetPen( cPen );
+	cGraphics.DrawShape( cMark );
+	cGraphics.PopState();
+}
+
 void DefaultControlLook::FieldGlyphTint( os::View* pcView, uint32 nState, bool bClickable, Colour& cTint )
 {
 	Colour cText( Colour::COL_TEXT );
@@ -1606,14 +1758,19 @@ void DefaultControlLook::DrawDropdownButton( Graphics& cGraphics, os::View* pcVi
 		Colour cText( Colour::COL_TEXT );
 		Colour cWash;
 		Blend( cWash, cNormal, cText, ( nState & STATE_ACTIVE ) ? 0.12 : 0.06 );
+		// Inside the field's 2px border and focus ring (the arrow's rect
+		// runs to the field's edge), so the ring stays whole round it
 		os::Rect cBox = cRect;
-		cBox.Resize( 1.0f, 2.0f, -1.0f, -2.0f );
+		cBox.Resize( 1.0f, 2.0f, -2.0f, -2.0f );
 		cBox.right += 1.0f;
 		cBox.bottom += 1.0f;
 		if( cBox.IsValid() )
 		{
+			float avRadii[4];
+			GetRadii( pcView, pcView != NULL ? pcView->GetBounds() : cRect, avRadii, -2.0f );
+			const float vRight = std::max( 2.0f, std::min( avRadii[1], avRadii[2] ) );
 			Shape cShape;
-			cShape.RoundRectangle( cBox, 3.0 );
+			cShape.RoundRectangle( cBox, 2.0, vRight, vRight, 2.0 );
 			FillStyleSolid cFill( cWash );
 			cGraphics.SetFillStyle( cFill );
 			cGraphics.FillShape( cShape );
