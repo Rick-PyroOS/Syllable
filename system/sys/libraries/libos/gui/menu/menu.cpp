@@ -803,7 +803,7 @@ Point MenuSeparator::GetContentSize()
 	{
 		font_height sHeight;
 
-		pcMenu->GetFontHeight( &sHeight );
+		pcMenu->GetFontMetrics( &sHeight );
 
 		if( pcMenu->GetLayout() == ITEMS_IN_ROW )
 		{

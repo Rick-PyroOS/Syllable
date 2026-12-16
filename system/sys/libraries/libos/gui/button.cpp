@@ -139,7 +139,7 @@ Point Button::GetPreferredSize( bool bLargest ) const
 		return Point( COORD_MAX, COORD_MAX );
 
 	font_height sHeight;
-	GetFontHeight( &sHeight );
+	GetFontMetrics( &sHeight );
 	Rect cPadding = graphics::ControlLook::Get()->GetButtonPadding( const_cast<Button*>( this ) );
 	const String cLabel = m->m_bLabelShown ? GetLabel() : String();
 	const Point cIcon = icon_size( m->m_pcIcon, m->m_cIconSize );
@@ -148,7 +148,7 @@ Point Button::GetPreferredSize( bool bLargest ) const
 	Point cText( 0.0f, 0.0f );
 	if( bHasLabel )
 	{
-		cText = GetTextExtent( cLabel );
+		cText = MeasureText( cLabel );
 		cText.y = std::max( cText.y, vTextHeight );
 	}
 
@@ -451,7 +451,7 @@ void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 	{
 		const Point cIcon = icon_size( m->m_pcIcon, m->m_cIconSize );
 		const bool bHasLabel = cLabel.size() > 0;
-		const Point cText = bHasLabel ? GetTextExtent( cLabel ) : Point( 0.0f, 0.0f );
+		const Point cText = bHasLabel ? MeasureText( cLabel ) : Point( 0.0f, 0.0f );
 		const float vCx = cBounds.left + ( cBounds.Width() + 1.0f ) / 2.0f;
 		const float vCy = cBounds.top + ( cBounds.Height() + 1.0f ) / 2.0f;
 		Rect cIconRect, cTextRect;

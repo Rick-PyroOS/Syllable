@@ -16,12 +16,9 @@
 // Measuring text the way graphics::Graphics draws it (Pango and cairo), for
 // code that has no Graphics to hand, such as a control's GetPreferredSize().
 //
-// os::View::GetTextExtent(), GetStringWidth() and GetFontHeight() measure
-// with the view's os::Font, which asks the appserver's old FreeType
-// FontServer.  Text a control draws through Graphics::DrawText() or a
-// ControlLook is laid out by Pango, which measures a little differently even
-// for the same family and size: size such a control with these instead, so
-// its label isn't wrapped or clipped.
+// os::View::MeasureText() and GetFontMetrics() call these.  (os::Font's own
+// metrics ask the appserver's old FreeType FontServer, which measures a
+// little differently from Pango even for the same family and size.)
 
 #include <gui/point.h>
 #include <gui/font.h>
@@ -46,7 +43,7 @@ os::Point MeasureText( const os::String& cText, const GFont& cFont, bool bDispla
  *  so what ControlLook::DrawLabel() draws button labels in. */
 os::Point MeasureText( const os::String& cText, bool bDisplayAccel = true, double nWidth = -1.0 );
 
-/** cFont's height, as Pango gives it, in os::View::GetFontHeight()'s terms:
+/** cFont's height, as Pango gives it, in os::font_height terms:
  *  ascender and descender in pixels, both positive (as the FontServer gives
  *  them), and line_gap the space between lines beyond them. */
 void GetFontHeight( const GFont& cFont, os::font_height* psHeight );

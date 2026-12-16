@@ -124,121 +124,6 @@ Font *View::GetFont() const
 	return ( m->m_pcFont );
 }
 
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
-
-float View::GetStringWidth( const String & cString ) const
-{
-	if( m->m_pcFont == NULL )
-	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
-		return ( 0 );
-	}
-	return ( m->m_pcFont->GetStringWidth( cString ) );
-}
-
-float View::GetStringWidth( const char* pzString, int nLen ) const
-{
-	if( m->m_pcFont == NULL )
-	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
-		return ( 0 );
-	}
-	return ( m->m_pcFont->GetStringWidth( pzString, nLen ) );
-}
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
-
-void View::GetStringWidths( const char *apzStringArray[], const int *anLengthArray, int nStringCount, float *avWidthArray ) const
-{
-	if( m->m_pcFont == NULL )
-	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
-		return;
-	}
-	m->m_pcFont->GetStringWidths( apzStringArray, anLengthArray, nStringCount, avWidthArray );
-}
-
-Point View::GetTextExtent( const String & cString, uint32 nFlags, int nTargetWidth ) const
-{
-	if( m->m_pcFont == NULL )
-	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
-		return Point();
-	}
-	return ( m->m_pcFont->GetTextExtent( cString, nFlags, nTargetWidth ) );
-}
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
-
-int View::GetStringLength( const String & cString, float vWidth, bool bIncludeLast ) const
-{
-	if( m->m_pcFont == NULL )
-	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
-		return ( 0 );
-	}
-	return ( m->m_pcFont->GetStringLength( cString, vWidth, bIncludeLast ) );
-}
-
-int View::GetStringLength( const char* pzString, int nLen, float vWidth, bool bIncludeLast ) const
-{
-	if( m->m_pcFont == NULL )
-	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
-		return ( 0 );
-	}
-	return ( m->m_pcFont->GetStringLength( pzString, nLen, vWidth, bIncludeLast ) );
-}
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
-
-void View::GetStringLengths( const char **apzStringArray, const int *anLengthArray, int nStringCount, float vWidth, int *anMaxLengthArray, bool bIncludeLast ) const
-{
-	if( m->m_pcFont == NULL )
-	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
-		return;
-	}
-	m->m_pcFont->GetStringLengths( apzStringArray, anLengthArray, nStringCount, vWidth, anMaxLengthArray, bIncludeLast );
-}
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
-
-void View::GetFontHeight( font_height * psHeight ) const
-{
-	if( m->m_pcFont == NULL )
-	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
-		return;
-	}
-	m->m_pcFont->GetHeight( psHeight );
-}
-
 /** Called to notify the view that the font has changed
  * \par Description:
  *	FontChanged() is a virtual hook function that can be
@@ -274,9 +159,7 @@ void View::FontChanged( Font * pcNewFont )
 /** Measures text as Paint( const Rect&, graphics::Graphics& ) draws it.
  * \par Description:
  *	The size of cText laid out by Pango in the UI font (or cFont), as
- *	graphics::Graphics::DrawText() and the ControlLook draw it.  Size
- *	controls that draw through Graphics with these, not GetStringWidth()
- *	or GetTextExtent(), which measure the old DrawString() path.
+ *	graphics::Graphics::DrawText() and the ControlLook draw it.
  * \param bAccel - Read "_" as the accelerator mark (not drawn), as labels do.
  * \param vWidth - Wrap at this width; -1 for one line.
  * \sa GetFontMetrics(), graphics::MeasureText()

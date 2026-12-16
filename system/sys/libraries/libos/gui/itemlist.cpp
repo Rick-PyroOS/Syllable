@@ -344,9 +344,9 @@ void ItemDelegate::DrawTile( graphics::Graphics& cGraphics, ItemList* pcList, co
 		// the keyboard's item gets the focus ring (STATE_ACTIVE) in a
 		// multi-select list, where it can be apart from the selection
 		float vWidth = pcList->GetIconSize();
-		vWidth = std::max( vWidth, std::min( pcList->GetStringWidth( sItem.cTitle ), cInner.Width() + 1.0f ) );
+		vWidth = std::max( vWidth, std::min( pcList->MeasureText( sItem.cTitle, false ).x, cInner.Width() + 1.0f ) );
 		if( nLines == 2 )
-			vWidth = std::max( vWidth, std::min( pcList->GetStringWidth( sItem.cSubtitle ), cInner.Width() + 1.0f ) );
+			vWidth = std::max( vWidth, std::min( pcList->MeasureText( sItem.cSubtitle, false ).x, cInner.Width() + 1.0f ) );
 		vWidth = std::min( vWidth + 12.0f, cRect.Width() + 1.0f - 4.0f );
 		float vCentre = floor( ( cRect.left + cRect.right + 1.0f ) / 2.0f );
 		Rect cHighlight( floor( vCentre - vWidth / 2.0f ), cRect.top + 3.0f, 0.0f,

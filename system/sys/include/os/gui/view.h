@@ -274,23 +274,6 @@ public:
     Point		MeasureText( const String& cText, const graphics::GFont& cFont, bool bAccel = true, double vWidth = -1.0 ) const;
     void		GetFontMetrics( font_height* psHeight ) const;
     void		GetFontMetrics( const graphics::GFont& cFont, font_height* psHeight ) const;
-
-      // Text as the old DrawString() and DrawText() draw it: measured with
-      // the view's os::Font by the appserver's FreeType font server, which
-      // differs a little from Pango even for the same family and size.
-    float		GetStringWidth( const String& cString ) const;
-    float		GetStringWidth( const char* pzString, int nLen = -1 ) const;
-    void		GetStringWidths( const char** apzStringArray, const int* anLengthArray,
-					 int nStringCount, float* avWidthArray ) const;
-
-    Point		GetTextExtent( const String& cString, uint32 nFlags = 0, int nTargetWidth = -1 ) const;
-
-    int			GetStringLength( const String& cString, float vWidth, bool bIncludeLast = false ) const;
-    int			GetStringLength( const char* pzString, int nLen, float vWidth, bool bIncludeLast = false ) const;
-    void		GetStringLengths( const char** apzStringArray, const int* anLengthArray, int nStringCount,
-					  float vWidth, int* anMaxLengthArray, bool bIncludeLast = false ) const;
-
-    void		GetFontHeight( font_height* psHeight ) const;
   
 
       // Lambda event handlers (gui/viewevents.h).  Each runs before the
