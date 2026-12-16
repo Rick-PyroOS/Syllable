@@ -29,6 +29,9 @@ function(_font_download name url sha256)
     DOWNLOAD_DIR ${CMAKE_BINARY_DIR}/downloads
     DOWNLOAD_EXTRACT_TIMESTAMP ON
     CONFIGURE_COMMAND "" BUILD_COMMAND "" INSTALL_COMMAND "")
+  if(COMMAND syllable_port_register)
+    syllable_port_register(font_${name})
+  endif()
 endfunction()
 
 # _font_install(NAME LICENCE-FILE FONT-FILE...): install a release's fonts

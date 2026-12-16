@@ -365,6 +365,90 @@ assembled, and show up as custom targets with their own `DEPENDS`:
 
 ---
 
+## The ports phase
+
+Before any OS component is compiled, the `ports` target builds all third-party
+software. This is the first phase of `./sb build` (and `./sb image`,
+`./sb image-full`).
+
+Every `syllable_port()` call is **automatically registered** with the ports
+phase — the `syllable_port` function internally calls `syllable_port_register()`
+during its definition. For hand-written targets that do *not* use
+`syllable_port` (plain `ExternalProject_Add`, `add_custom_target` unpacks,
+host-only builds), the port file must explicitly call:
+
+```cmake
+syllable_port_register(<name>)
+```
+
+immediately after creating the target. Inside `system/` trees (which may build
+stand-alone without the ports infrastructure), this is guarded:
+
+```cmake
+if(COMMAND syllable_port_register)
+  syllable_port_register(<name>)
+endif()
+```
+
+The `ports` umbrella target is created at the end of the top-level
+`CMakeLists.txt` (`add_custom_target(ports)` with `add_dependencies`). The `sb` script
+invokes it through `cmake/scripts/build-ports.sh`, which supports retrying
+failed ports (`SB_PORTS_RETRIES`) and continuing past failures
+(`SB_PORTS_KEEP_GOING`).
+
+### Registered hand-written targets
+
+These are the targets pulled into the `ports` phase that are **not** created
+by `syllable_port()`:
+
+**From `cmake/SyllablePorts.cmake` (internal host/runtime targets):**
+- `pkgconfig_host` — host pkg-config for shared ports
+- `meson_host` — host Meson build system
+- `glibc` — cross glibc runtime
+- `gccrt` — GCC runtime libraries
+
+**From `cmake/Ports.cmake` (top-level cmake):**
+- `file_host` — host `file` utility (used to compile `file`'s own magic database)
+
+**From `cmake/Grub.cmake` (top-level cmake):**
+- `grub_host` — host GRUB
+
+**From `cmake/Documentation.cmake` (top-level cmake):**
+- `doxygen_host` — host Doxygen
+
+**From `cmake/ports/10-compilers.cmake`:**
+- `native_gcc_4.1.2` — prebuilt GCC 4.1.2 unpack
+- `native_gcc_9.5.0` — prebuilt GCC 9.5.0 unpack
+- `perl_cross` — the perl-cross download that Perl's cross build uses
+- `perl` — Perl, cross-built for the image
+- `doxygen` — cross-compiled Doxygen
+
+**From `cmake/ports/20-ssl.cmake`:**
+- `cacert` — CA certificate bundle (EP)
+- `openssl3` — OpenSSL 3.x (EP)
+
+**From `cmake/ports/40-cups.cmake`:**
+- `cups` — CUPS 1.3.4 (EP)
+
+**From `cmake/ports/50-git.cmake`:**
+- `git` — Git for the image
+
+**From `cmake/ports/60-man.cmake`:**
+- `mandoc_host` — host mandoc
+- `mandoc` — cross-compiled mandoc
+- `coreutils_man` — coreutils man pages
+
+**From `system/` port trees (guarded registrations):**
+- `font_inter` — Inter font
+- `font_jetbrains_mono` — JetBrains Mono font
+- `font_noto_sans` — Noto Sans font
+- `font_noto_serif` — Noto Serif font
+- `font_dejavu` — DejaVu fonts
+- `font_liberation` — Liberation fonts
+- `mesa_gl` — Mesa GL library
+- `mesa_glut_src` — Mesa GLUT source
+- `mesa_demos_src` — Mesa demos source
+
 ## Build‑order graph (every port, and its `DEPENDS`)
 
 The dependency graph is `DEPENDS` plus the `add_dependencies` on the

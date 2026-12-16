@@ -38,6 +38,7 @@ ExternalProject_Add(git
     COMMAND ${PROJECT_SOURCE_DIR}/cmake/scripts/strip-tree.sh ${CMAKE_STRIP} ${_git_dest}
   DEPENDS curl8 openssl3 zlib
   LOG_BUILD ON LOG_INSTALL ON LOG_OUTPUT_ON_FAILURE ON)
+syllable_port_register(git)
 # a changed git.mak builds it again
 ExternalProject_Add_StepDependencies(git configure ${CMAKE_CURRENT_LIST_DIR}/git.mak)
 install(DIRECTORY ${_git_dest}/ DESTINATION . USE_SOURCE_PERMISSIONS)

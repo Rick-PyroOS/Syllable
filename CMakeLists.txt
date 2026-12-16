@@ -91,3 +91,14 @@ include(SyllableSDK)
 
 # ---- Disk image ------------------------------------------------------------------
 include(Image)
+
+# ---- The ports phase -------------------------------------------------------------
+# Every third-party port (syllable_port_register), as one target: sb builds
+# it before the rest of the OS, so the ports are finished first.  It also
+# builds the few tree libraries ports link against (libdl, libpthread).
+get_property(_syllable_ports GLOBAL PROPERTY SYLLABLE_PORT_TARGETS)
+list(REMOVE_DUPLICATES _syllable_ports)
+add_custom_target(ports)
+add_dependencies(ports ${_syllable_ports})
+list(LENGTH _syllable_ports _syllable_ports_n)
+message(STATUS "Ports: ${_syllable_ports_n} targets in the ports phase (cmake --build . --target ports)")

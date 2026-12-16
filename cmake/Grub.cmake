@@ -46,6 +46,7 @@ ExternalProject_Add(grub_host
   INSTALL_COMMAND env -u TARGET make install
   BUILD_BYPRODUCTS ${SYLLABLE_GRUB_PREFIX}/bin/grub-mkimage ${_grub_lib}/boot.img
   LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON LOG_OUTPUT_ON_FAILURE ON)
+syllable_port_register(grub_host)
 ExternalProject_Add_StepDependencies(grub_host patch ${_grub_patches})
 
 # core.img: the modules needed to find the volume and read grub.cfg; the rest

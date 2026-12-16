@@ -21,6 +21,7 @@ ExternalProject_Add(cacert
   DOWNLOAD_DIR ${CMAKE_BINARY_DIR}/downloads
   DOWNLOAD_NO_EXTRACT ON
   CONFIGURE_COMMAND "" BUILD_COMMAND "" INSTALL_COMMAND "")
+syllable_port_register(cacert)
 install(FILES ${CMAKE_BINARY_DIR}/downloads/cacert-2026-10-20.pem
         DESTINATION .${SYLLABLE_OPENSSL3_PREFIX}/ssl RENAME cert.pem)
 
@@ -48,6 +49,7 @@ ExternalProject_Add(openssl3
           COMMAND ${PROJECT_SOURCE_DIR}/cmake/scripts/strip-tree.sh ${CMAKE_STRIP} ${_ossl_dest}
   DEPENDS cacert
   LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON LOG_OUTPUT_ON_FAILURE ON)
+syllable_port_register(openssl3)
 install(DIRECTORY ${_ossl_dest}/ DESTINATION . USE_SOURCE_PERMISSIONS)
 _syllable_links(${SYLLABLE_OPENSSL3_PREFIX} @bin:/usr/index/bin @lib:/usr/index/lib
                 @lib/pkgconfig:/usr/index/lib/pkgconfig @include:/usr/index/include)
