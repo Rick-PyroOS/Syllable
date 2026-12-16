@@ -29,8 +29,11 @@
 #include <gui/image.h>
 #include <gui/exceptions.h>
 #include <util/shortcutkey.h>
+#include <functional>
+#include <vector>
 namespace os
 {
+class Action;
 #if 0
 }
 #endif // Fool Emacs auto-indent
@@ -92,6 +95,13 @@ public:
 	const 				String& GetShortcut() const;
 
 	virtual	bool		IsSelectable() const;
+
+	/** The action the item was made from (Action::AsMenuItem()), or NULL */
+	Action*				GetAction() const;
+protected:
+	/** For items made from an action */
+	void				SetAction( Action* pcAction );
+public:
 
 private:
 	virtual void		__MI_reserved_1__();
@@ -187,7 +197,26 @@ public:
     void				SetLabel( const os::String& cLabel );
     MenuLayout_e 		GetLayout() const;
     
-    bool				AddItem( const String& cLabel, Message* pcMessage, const String& cShortcut = "", Image* pcImage = NULL );
+    // Actions (as Qt's QMenu::addAction()): the items follow them
+    /** An item for pcAction, which the menu doesn't own (a window's, or
+     *  another menu's or toolbar's: one action can be in many). */
+    Action*				AddAction( Action* pcAction );
+    Action*				AddAction( Action* pcAction, int nIndex );
+    /** A new action the menu owns: sends pcMessage (owned; may be NULL)
+     *  to the menu's target.  Named after its label. */
+    Action*				AddAction( const String& cLabel, Message* pcMessage, const String& cShortcut = "", Image* pcImage = NULL );
+    /** A new action the menu owns that does nothing yet: give it a
+     *  message or handler (Action::SetMessage(), SetHandler()). */
+    Action*				AddAction( const String& cLabel );
+    /** A new action the menu owns that calls fnHandler. */
+    Action*				AddAction( const String& cLabel, std::function<void( Action& )> fnHandler, const String& cShortcut = "" );
+    void				AddSeparator();
+    /** pcMenu as a sub-menu (the same as AddItem( Menu* )) */
+    void				AddMenu( Menu* pcMenu );
+    /** The actions of its items, in order (not its sub-menus') */
+    std::vector<Action*> GetActions() const;
+
+    // Items: for your own MenuItem classes; prefer actions
     bool				AddItem( MenuItem* pcItem );
     bool				AddItem( MenuItem* pcItem, int nIndex );
     bool				AddItem( Menu* pcItem );

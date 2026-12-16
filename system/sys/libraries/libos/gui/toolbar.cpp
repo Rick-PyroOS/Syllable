@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <gui/toolbar.h>
 #include <gui/button.h>
+#include <gui/action.h>
 #include <gui/popupmenu.h>
 #include <gui/separator.h>
 #include <graphics/controllook.h>
@@ -19,8 +20,11 @@ public:
 
 	~Private()
 	{
+		for( size_t i = 0; i < m_cOwnedActions.size(); ++i )
+			delete m_cOwnedActions[i];
 	}
 	
+	std::vector<Action*> m_cOwnedActions;	// AddAction( label, ... )'s
 	LayoutNode*	m_pcRoot;
 	LayoutNode* m_pcSpacer;
 };
@@ -53,41 +57,51 @@ ToolBar::~ToolBar()
 	delete m;
 }
 
-/** Add button to ToolBar
- * \par 	Description:
- * \param	cName A name that can be used to find this object.
- * \param	cText The text to display in the button.
- * \param	pcIcon Icon to show above the text (or null for no icon).
- * \param	pcMsg Message to be sent upon activation (clicking the button).
- * \sa AddChild(), AddSeparator(), AddPopupMenu()
- * \author Henrik Isaksson (henrik@isaksson.tk)
+/** A flat button for pcAction (Action::AsButton()), which follows it.
+ * \par Description:
+ *	The toolbar doesn't own pcAction: it is usually the window's
+ *	(Window::AddAction()), and may be in its menus too.
+ * \sa AddSeparator(), AddPopupMenu(), Window::BuildToolBar()
  *****************************************************************************/
-LayoutNode* ToolBar::AddButton( const String& cName, const String& cText, Image* pcIcon, Message* pcMsg )
+LayoutNode* ToolBar::AddAction( Action* pcAction )
 {
-	Button* pcButton = new Button( Rect(), cName, cText, pcMsg );
-	pcButton->SetIcon( pcIcon );
-	pcButton->SetIconPosition( Button::ICON_TOP );
-	pcButton->SetStyle( Button::STYLE_FLAT );
-	return AddChild( pcButton, TB_FIXED_WIDTH );
+	return AddChild( pcAction->AsButton(), TB_FIXED_WIDTH );
 }
 
-/** Add a button that calls fnClick
- * \par 	Description:
- *	Like the other AddButton(), with a function to call in place of a
- *	message.  The button is flat until the mouse is over it.
- * \param	cName A name that can be used to find this object.
- * \param	cText The text to display in the button.
- * \param	pcIcon Icon to show above the text (or null for no icon).
- * \param	fnClick Called when the button is clicked.
- *****************************************************************************/
-LayoutNode* ToolBar::AddButton( const String& cName, const String& cText, Image* pcIcon, std::function<void()> fnClick )
+/** A new action, owned by the toolbar, whose button sends pcMsg to the
+ *  window.  cIcon is a theme icon name or an SVG file's path. */
+Action* ToolBar::AddAction( const String& cLabel, const String& cIcon, Message* pcMsg )
 {
-	Button* pcButton = new Button( Rect(), cName, cText, NULL );
-	pcButton->SetIcon( pcIcon );
-	pcButton->SetIconPosition( Button::ICON_TOP );
-	pcButton->SetStyle( Button::STYLE_FLAT );
-	pcButton->on_click( fnClick );
-	return AddChild( pcButton, TB_FIXED_WIDTH );
+	Action* pcAction = new Action( "toolbar", cLabel, cLabel, pcMsg );
+	pcAction->SetIcon( cIcon );
+	m->m_cOwnedActions.push_back( pcAction );
+	AddAction( pcAction );
+	return pcAction;
+}
+
+/** A new action, owned by the toolbar, that calls fnHandler */
+Action* ToolBar::AddAction( const String& cLabel, const String& cIcon, std::function<void( Action& )> fnHandler )
+{
+	Action* pcAction = new Action( "toolbar", cLabel, cLabel, ( Message* )NULL );
+	pcAction->SetIcon( cIcon ).SetHandler( fnHandler );
+	m->m_cOwnedActions.push_back( pcAction );
+	AddAction( pcAction );
+	return pcAction;
+}
+
+std::vector<Action*> ToolBar::GetActions() const
+{
+	std::vector<Action*> cActions;
+	for( int i = 0; GetChildAt( i ) != NULL; ++i )
+	{
+		Button* pcButton = dynamic_cast<Button*>( GetChildAt( i ) );
+		Action* pcAction = pcButton != NULL ? Action::FromMessage( pcButton->GetMessage() ) : NULL;
+		if( pcAction != NULL )
+			cActions.push_back( pcAction );
+	}
+	// Children are kept newest first
+	std::reverse( cActions.begin(), cActions.end() );
+	return cActions;
 }
 
 /** Add PopupMenu to ToolBar

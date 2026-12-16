@@ -37,6 +37,7 @@
 #include <util/resources.h>
 #include <atheos/image.h>
 #include <gui/menu.h>
+#include <gui/action.h>
 #include <gui/textfield.h>
 #include <gui/exceptions.h>
 #include <macros.h>
@@ -133,6 +134,12 @@ int32 Window::Private::CountClick( View *pcView, int32 nButton, bigtime_t nTime,
 
 void Window::_Cleanup()
 {
+	// Stop following the actions (a copy of the list may keep them)
+	for( std::map<Action*, int>::iterator i = m->m_cActionWatches.begin(); i != m->m_cActionWatches.end(); ++i )
+		i->first->RemoveChangeHandler( i->second );
+	m->m_cActionWatches.clear();
+	delete m->m_pcToolBarActions;
+	m->m_pcToolBarActions = NULL;
 	shortcut_map::iterator i;
 	for( i = m->m_cShortcuts.begin(); i != m->m_cShortcuts.end(); i++ ) {
 		if( ( (*i).second.m_nFlags & SDF_DELETE ) && ( (*i).second.m_pcMessage ) ) {
@@ -1021,6 +1028,17 @@ View *Window::_GetNextTabView( View * pcCurrent )
 void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 {
 	View *pcView;
+
+	// An action's menu item, button or shortcut: trigger it here, its
+	// message going to the handler the item sent to (the window, or a
+	// view for a context menu)
+	if( pcMsg->GetCode() == WM_ACTION )
+	{
+		Action* pcAction = Action::FromMessage( pcMsg );
+		if( pcAction != NULL )
+			pcAction->Trigger( pcHandler != NULL ? pcHandler : this );
+		return;
+	}
 
 	if( pcMsg->FindPointer( "_widget", ( void ** )&pcView ) == 0 && pcView != NULL && _FindHandler( pcView->m_nToken ) == pcView )
 	{
