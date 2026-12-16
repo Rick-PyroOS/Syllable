@@ -588,6 +588,18 @@ public:
 	 *  glyphs.  The default is DrawIcon(). */
 	virtual void DrawFieldIcon( Graphics& cGraphics, os::View* pcView, os::Image* pcIcon, const os::Rect& cRect, uint32 nState );
 
+	/** The shapes a button can light up on hover in place of its frame
+	 *  (os::Button::SetHoverShape()). */
+	enum HoverShapeKind { HOVER_SHAPE_CIRCLE, HOVER_SHAPE_PILL, HOVER_SHAPE_SVG };
+	/** A button's hover shape in cShape: a circle, a pill, or pcShape's
+	 *  outline filled.  Filled as a flat button is: the view's
+	 *  STYLE_HOVER_BACKGROUND (or background) colours, else a wash of
+	 *  the text colour, fading with the hover and deeper pressed (when
+	 *  the shape also gives a little); the focus ring follows a circle or
+	 *  pill.  The default draws nothing. */
+	virtual void DrawHoverShape( Graphics& cGraphics, os::View* pcView, const os::Rect& cShape, HoverShapeKind eShape,
+				     SVGImage* pcShape, uint32 nState );
+
 protected:
 	ControlLook();
 	/** The radius when the view hasn't one: its class's, else the

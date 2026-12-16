@@ -99,6 +99,8 @@ public:
 	virtual SVGImage* FindIcon( const os::String& cName );
 	virtual void DrawIcon( Graphics& cGraphics, os::View* pcView, os::Image* pcIcon, const os::Rect& cRect, uint32 nState );
 	virtual void DrawFieldIcon( Graphics& cGraphics, os::View* pcView, os::Image* pcIcon, const os::Rect& cRect, uint32 nState );
+	virtual void DrawHoverShape( Graphics& cGraphics, os::View* pcView, const os::Rect& cShape, HoverShapeKind eShape,
+				     SVGImage* pcShape, uint32 nState );
 
 protected:
 	virtual float GetDefaultCornerRadius( os::View* pcView );
@@ -117,6 +119,11 @@ protected:
 	void StyleIconTint( os::View* pcView, uint32 nState, Colour& cTint );
 	/** The quiet colour of a text field's glyphs (DrawFieldGlyph()):
 	 *  bClickable glyphs strengthen on hover and press. */
+	/** The fill of a flat button (nothing until hovered) and of a hover
+	 *  shape: the style's background and hover colours, else a wash of
+	 *  the text colour, at the fader's levels.
+	 * \return false when there is nothing to draw. */
+	bool FlatWashColour( os::View* pcView, uint32 nState, Colour& cWash );
 	void FieldGlyphTint( os::View* pcView, uint32 nState, bool bClickable, Colour& cTint );
 	/** cResult = cColour with each channel multiplied by vFactor (> 1 lightens, < 1 darkens), clamped to 0..1. */
 	static void Shade( Colour& cResult, const Colour& cColour, double vFactor );

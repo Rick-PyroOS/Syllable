@@ -382,6 +382,124 @@ void DefaultControlLook::RoundRect( Shape& cShape, const os::Rect& cRect, const 
 			       avRadii[0], avRadii[1], avRadii[2], avRadii[3] );
 }
 
+bool DefaultControlLook::FlatWashColour( os::View* pcView, uint32 nState, Colour& cWash )
+{
+	const bool bDisabled = ( nState & STATE_DISABLED ) != 0;
+	const float vHoverLevel = bDisabled ? 0.0f : StateLevel( pcView, nState, STATE_HOVER );
+	const float vPressLevel = bDisabled ? 0.0f : std::max( StateLevel( pcView, nState, STATE_ACTIVE ), StateLevel( pcView, nState, STATE_CHECKED ) );
+	Colour cBase( Colour::COL_NORMAL );
+
+	// A style's colours: its background always, its hover colour
+	// ("hover_background", or "background_hover") under the mouse, its
+	// pressed colour (or the hover one deeper) held down
+	const bool bStyled = pcView != NULL && pcView->HasStyle();
+	Colour cBack, cHoverBack, cPressBack;
+	const bool bBack = bStyled && GetStyleColour( pcView, os::STYLE_BACKGROUND, os::STYLE_NORMAL, cBack );
+	const bool bHoverBack = bStyled && ( GetStyleColour( pcView, os::STYLE_HOVER_BACKGROUND, os::STYLE_NORMAL, cHoverBack ) ||
+				GetStyleColour( pcView, os::STYLE_BACKGROUND, os::STYLE_HOVER, cHoverBack ) );
+	if( bBack || bHoverBack )
+	{
+		if( bBack )
+			cWash = cBack;
+		else
+		{
+			cWash = cHoverBack;
+			cWash.m_nAlpha = 0.0;
+		}
+		if( !bHoverBack )
+			Shade( cHoverBack, cBack, 1.08 );
+		if( !GetStyleColour( pcView, os::STYLE_BACKGROUND, os::STYLE_PRESSED, cPressBack ) )
+			Shade( cPressBack, cHoverBack, 0.85 );
+		Blend( cWash, cWash, cHoverBack, vHoverLevel );
+		Blend( cWash, cWash, cPressBack, vPressLevel );
+		if( bDisabled && bBack )
+			Blend( cWash, cWash, cBase, 0.6 );
+		return( cWash.m_nAlpha >= 0.002 );
+	}
+
+	// A soft wash of the text colour, fading with the os::StateFader:
+	// translucent, so it suits whatever is behind the button
+	const double vWash = std::max( 0.07 * vHoverLevel, 0.14 * vPressLevel );
+	if( vWash < 0.002 )
+		return( false );
+	cWash = Colour( Colour::COL_TEXT );
+	cWash.m_nAlpha *= vWash;
+	return( true );
+}
+
+void DefaultControlLook::DrawHoverShape( Graphics& cGraphics, os::View* pcView, const os::Rect& cShape, HoverShapeKind eShape,
+					 SVGImage* pcShape, uint32 nState )
+{
+	if( !cShape.IsValid() )
+		return;
+	// Pressed, the shape gives a little (up to 6% smaller)
+	const float vPress = ( nState & STATE_DISABLED ) ? 0.0f : StateLevel( pcView, nState, STATE_ACTIVE );
+	const float vW = cShape.Width() + 1.0f, vH = cShape.Height() + 1.0f;
+	const float vShrink = 0.03f * vPress;
+	const os::Rect cRect( cShape.left + vW * vShrink, cShape.top + vH * vShrink,
+			      cShape.right - vW * vShrink, cShape.bottom - vH * vShrink );
+	const float cx = ( cRect.left + cRect.right + 1.0f ) / 2.0f, cy = ( cRect.top + cRect.bottom + 1.0f ) / 2.0f;
+	const float vR = std::min( cRect.Width() + 1.0f, cRect.Height() + 1.0f ) / 2.0f;
+
+	Shape cPath;
+	if( eShape == HOVER_SHAPE_CIRCLE )
+	{
+		cPath.Arc( os::Point( cx, cy ), vR, 0.0, 2.0 * M_PI );
+		cPath.CloseShape();
+	}
+	else if( eShape == HOVER_SHAPE_PILL )
+		cPath.RoundRectangle( os::Rect( cRect.left, cRect.top, cRect.right + 1.0f, cRect.bottom + 1.0f ), vR, vR, vR, vR );
+
+	Colour cWash;
+	if( FlatWashColour( pcView, nState, cWash ) )
+	{
+		cGraphics.PushState();
+		cGraphics.SetOperator( OPERATOR_OVER );
+		if( eShape == HOVER_SHAPE_SVG )
+		{
+			// The SVG's outline filled with the wash (its own colours
+			// don't count), stretched to cRect's aspect by fitting
+			if( pcShape != NULL )
+				pcShape->Draw( cGraphics, cRect, &cWash, 1.0 );
+		}
+		else
+		{
+			FillStyleSolid cFill( cWash );
+			cGraphics.SetFillStyle( cFill );
+			cGraphics.FillShape( cPath );
+		}
+		cGraphics.PopState();
+	}
+
+	// The focus ring follows the shape
+	const float vFocus = StateLevel( pcView, nState, STATE_FOCUSED );
+	if( vFocus > 0.01f && !( nState & STATE_DISABLED ) && eShape != HOVER_SHAPE_SVG )
+	{
+		const float vWidth = GetThemeControlValue( "focus_ring_width", 2.0f );
+		Colour cFocus( Colour::COL_FOCUS );
+		ResolveColour( pcView, os::STYLE_FOCUS, nState & ~STATE_FOCUSED, cFocus );
+		cFocus.m_nAlpha *= vFocus * ( ( nState & STATE_INACTIVE_WINDOW ) ? 0.5 : 1.0 );
+		const float vOut = 1.0f + vWidth / 2.0f;
+		Shape cRing;
+		if( eShape == HOVER_SHAPE_CIRCLE )
+		{
+			cRing.Arc( os::Point( cx, cy ), vR + vOut, 0.0, 2.0 * M_PI );
+			cRing.CloseShape();
+		}
+		else
+		{
+			const float r = vR + vOut;
+			cRing.RoundRectangle( os::Rect( cRect.left - vOut, cRect.top - vOut, cRect.right + 1.0f + vOut, cRect.bottom + 1.0f + vOut ), r, r, r, r );
+		}
+		PenStyle cPen( cFocus, vWidth );
+		cGraphics.PushState();
+		cGraphics.SetOperator( OPERATOR_OVER );
+		cGraphics.SetPen( cPen );
+		cGraphics.DrawShape( cRing );
+		cGraphics.PopState();
+	}
+}
+
 void DefaultControlLook::FieldGlyphTint( os::View* pcView, uint32 nState, bool bClickable, Colour& cTint )
 {
 	Colour cText( Colour::COL_TEXT );
@@ -695,56 +813,15 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 	// then a soft wash of the text colour; pressed or on, a deeper one
 	if( ( nState & STATE_FLAT ) && !( nState & ( STATE_ACCENT | STATE_DESTRUCTIVE ) ) )
 	{
-		// A style's colours: its background always, its hover colour
-		// ("hover_background", or "background_hover") under the mouse,
-		// its pressed colour (or the hover one deeper) held down
-		Colour cBack, cHoverBack, cPressBack;
-		const bool bBack = bStyled && GetStyleColour( pcView, os::STYLE_BACKGROUND, os::STYLE_NORMAL, cBack );
-		const bool bHoverBack = bStyled && ( GetStyleColour( pcView, os::STYLE_HOVER_BACKGROUND, os::STYLE_NORMAL, cHoverBack ) ||
-					GetStyleColour( pcView, os::STYLE_BACKGROUND, os::STYLE_HOVER, cHoverBack ) );
-		if( bBack || bHoverBack )
-		{
-			const float vHoverLevel = bDisabled ? 0.0f : StateLevel( pcView, nState, STATE_HOVER );
-			const float vPressLevel = bDisabled ? 0.0f : std::max( StateLevel( pcView, nState, STATE_ACTIVE ), StateLevel( pcView, nState, STATE_CHECKED ) );
-			Colour cFillColour;
-			if( bBack )
-				cFillColour = cBack;
-			else
-			{
-				cFillColour = cHoverBack;
-				cFillColour.m_nAlpha = 0.0;
-			}
-			if( !bHoverBack )
-				Shade( cHoverBack, cBack, 1.08 );
-			if( !GetStyleColour( pcView, os::STYLE_BACKGROUND, os::STYLE_PRESSED, cPressBack ) )
-				Shade( cPressBack, cHoverBack, 0.85 );
-			Blend( cFillColour, cFillColour, cHoverBack, vHoverLevel );
-			Blend( cFillColour, cFillColour, cPressBack, vPressLevel );
-			if( bDisabled && bBack )
-				Blend( cFillColour, cFillColour, cBase, 0.6 );
-			if( cFillColour.m_nAlpha < 0.002 )
-				return;
-			FillStyleSolid cStyledFill( cFillColour );
-			cGraphics.PushState();
-			cGraphics.SetOperator( OPERATOR_OVER );
-			cGraphics.SetFillStyle( cStyledFill );
-			cGraphics.FillShape( cOuter );
-			cGraphics.PopState();
-			return;
-		}
-
-		// The wash fades in and out with the button's os::StateFader
-		const float vHoverWash = bDisabled ? 0.0f : StateLevel( pcView, nState, STATE_HOVER );
-		const float vPressWash = bDisabled ? 0.0f : std::max( StateLevel( pcView, nState, STATE_ACTIVE ), StateLevel( pcView, nState, STATE_CHECKED ) );
-		const double vWash = std::max( 0.07 * vHoverWash, 0.14 * vPressWash );
-		if( vWash < 0.002 )
-			return;
-		Colour cText( Colour::COL_TEXT );
 		Colour cWash;
-		Blend( cWash, cBase, cText, vWash );
+		if( !FlatWashColour( pcView, nState, cWash ) )
+			return;
 		FillStyleSolid cFlatFill( cWash );
+		cGraphics.PushState();
+		cGraphics.SetOperator( OPERATOR_OVER );
 		cGraphics.SetFillStyle( cFlatFill );
 		cGraphics.FillShape( cOuter );
+		cGraphics.PopState();
 		return;
 	}
 

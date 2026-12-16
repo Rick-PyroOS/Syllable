@@ -24,6 +24,7 @@
 #include <gui/textfield.h>
 #include <gui/itemlist.h>
 #include <gui/itemmodel.h>
+#include <gui/vectorimage.h>
 #include <util/message.h>
 #include <util/shortcutkey.h>
 #include <util/fuzzystring.h>
@@ -35,6 +36,7 @@
 #include <util/looper.h>
 
 #include <math.h>
+#include <string.h>
 #include <algorithm>
 #include <memory>
 #include <atheos/threads.h>
@@ -119,10 +121,21 @@ public:
 	bool HasIcons() const
 	{
 		for( size_t i = 0; i < m_cItems.size(); ++i )
-			if( m_cItems[i].pcIcon != NULL )
+			if( m_cItems[i].pcIcon != NULL || m_cItems[i].pcImage != NULL )
 				return true;
 		return false;
 	}
+
+	// The item's icon, if the dropdown owns it, goes
+	void ReleaseImage( Image* pcImage )
+	{
+		std::vector<Image*>::iterator i = std::find( m_cOwnedImages.begin(), m_cOwnedImages.end(), pcImage );
+		if( pcImage == NULL || i == m_cOwnedImages.end() )
+			return;
+		m_cOwnedImages.erase( i );
+		delete pcImage;
+	}
+	std::vector<Image*> m_cOwnedImages;	// the Image icons given to the dropdown
 
 	Window*			m_pcMenuWindow;
 	DropdownView*	m_pcPopup;
@@ -399,6 +412,8 @@ DropdownMenu::~DropdownMenu()
 		g_pcOpenDropdown = NULL;
 	delete m->m_pcSelectionMsg;
 	delete m->m_pcEditMsg;
+	for( size_t i = 0; i < m->m_cOwnedImages.size(); ++i )
+		delete m->m_cOwnedImages[i];
 	delete m;
 }
 
@@ -494,12 +509,12 @@ DropdownMenu::SearchMode DropdownMenu::GetSearchMode() const
 
 void DropdownMenu::AppendItem( const String & cString )
 {
-	InsertItem( m->m_cStringList.size(), cString, NULL );
+	InsertItem( m->m_cStringList.size(), cString, (Bitmap*)NULL );
 }
 
 void DropdownMenu::InsertItem( int nPosition, const String & cString )
 {
-	InsertItem( nPosition, cString, NULL );
+	InsertItem( nPosition, cString, (Bitmap*)NULL );
 }
 
 void DropdownMenu::AppendItem( const String& cTitle, Bitmap* pcIcon, const String& cSubtitle )
@@ -519,6 +534,41 @@ void DropdownMenu::InsertItem( int nPosition, const String& cTitle, Bitmap* pcIc
 	m->m_cItems.insert( m->m_cItems.begin() + nPosition, sItem );
 	if( m->m_nSelection >= nPosition )
 		m->m_nSelection++;
+}
+
+void DropdownMenu::AppendItem( const String& cTitle, Image* pcIcon, const String& cSubtitle )
+{
+	InsertItem( m->m_cStringList.size(), cTitle, pcIcon, cSubtitle );
+}
+
+void DropdownMenu::InsertItem( int nPosition, const String& cTitle, Image* pcIcon, const String& cSubtitle )
+{
+	if( nPosition < 0 || nPosition > int( m->m_cStringList.size() ) )
+		nPosition = m->m_cStringList.size();
+	InsertItem( nPosition, cTitle, (Bitmap*)NULL, cSubtitle );
+	m->m_cItems[nPosition].pcImage = pcIcon;
+	if( pcIcon != NULL )
+		m->m_cOwnedImages.push_back( pcIcon );
+}
+
+// A theme icon name, or a path to an SVG
+static Image* icon_from_string( const String& cIcon )
+{
+	if( cIcon.empty() )
+		return NULL;
+	if( strchr( cIcon.c_str(), '/' ) != NULL )
+		return VectorImage::Load( cIcon );
+	return VectorImage::FromTheme( cIcon );
+}
+
+void DropdownMenu::AppendItem( const String& cTitle, const String& cIcon, const String& cSubtitle )
+{
+	InsertItem( m->m_cStringList.size(), cTitle, icon_from_string( cIcon ), cSubtitle );
+}
+
+void DropdownMenu::InsertItem( int nPosition, const String& cTitle, const String& cIcon, const String& cSubtitle )
+{
+	InsertItem( nPosition, cTitle, icon_from_string( cIcon ), cSubtitle );
 }
 
 void DropdownMenu::AppendItem( const ItemData& sItem )
@@ -545,6 +595,30 @@ void DropdownMenu::SetItemIcon( int nItem, Bitmap* pcIcon )
 		Invalidate();
 		Flush();
 	}
+}
+
+void DropdownMenu::SetItemIcon( int nItem, Image* pcIcon )
+{
+	if( nItem < 0 || nItem >= int( m->m_cItems.size() ) )
+	{
+		delete pcIcon;
+		return;
+	}
+	if( m->m_cItems[nItem].pcImage != pcIcon )
+		m->ReleaseImage( m->m_cItems[nItem].pcImage );
+	m->m_cItems[nItem].pcImage = pcIcon;
+	if( pcIcon != NULL && std::find( m->m_cOwnedImages.begin(), m->m_cOwnedImages.end(), pcIcon ) == m->m_cOwnedImages.end() )
+		m->m_cOwnedImages.push_back( pcIcon );
+	if( nItem == m->m_nSelection )
+	{
+		Invalidate();
+		Flush();
+	}
+}
+
+void DropdownMenu::SetItemIcon( int nItem, const String& cIcon )
+{
+	SetItemIcon( nItem, icon_from_string( cIcon ) );
 }
 
 void DropdownMenu::SetSearchDelay( int nMilliseconds )
@@ -632,6 +706,7 @@ bool DropdownMenu::DeleteItem( int nPosition )
 	if( nPosition < 0 || nPosition >= int( m->m_cStringList.size() ) )
 		return false;
 	m->m_cStringList.erase( m->m_cStringList.begin() + nPosition );
+	m->ReleaseImage( m->m_cItems[nPosition].pcImage );
 	m->m_cItems.erase( m->m_cItems.begin() + nPosition );
 	if( m->m_nSelection == nPosition )
 		m->m_nSelection = -1;
@@ -647,6 +722,8 @@ int DropdownMenu::GetItemCount() const
 
 void DropdownMenu::Clear()
 {
+	for( size_t i = 0; i < m->m_cItems.size(); ++i )
+		m->ReleaseImage( m->m_cItems[i].pcImage );
 	m->m_cStringList.clear();
 	m->m_cItems.clear();
 	m->m_nSelection = -1;
@@ -885,14 +962,18 @@ void DropdownMenu::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics
 	{
 		Rect cText = pcLook->GetTextFieldContentRect( this, cBounds, 0 );
 		cText.right = _ArrowRect().left - 1.0f;
-		// The chosen item's icon before its text
-		Bitmap* pcIcon = ( m->m_nSelection >= 0 && m->m_nSelection < int( m->m_cItems.size() ) &&
-						   m->m_cItems[m->m_nSelection].cTitle == m->m_cText ) ? m->m_cItems[m->m_nSelection].pcIcon : NULL;
-		if( pcIcon != NULL )
+		// The chosen item's icon before its text: its Image (a VectorImage
+		// in the label's colour), else its Bitmap
+		const ItemData* psChosen = ( m->m_nSelection >= 0 && m->m_nSelection < int( m->m_cItems.size() ) &&
+					     m->m_cItems[m->m_nSelection].cTitle == m->m_cText ) ? &m->m_cItems[m->m_nSelection] : NULL;
+		if( psChosen != NULL && ( psChosen->pcImage != NULL || psChosen->pcIcon != NULL ) )
 		{
-			const Rect cSrc = pcIcon->GetBounds();
 			const float y = floor( cText.top + ( cText.Height() + 1.0f - FIELD_ICON_SIZE ) / 2.0f );
-			cGraphics.DrawBitmap( pcIcon, cSrc, Rect( cText.left, y, cText.left + FIELD_ICON_SIZE - 1.0f, y + FIELD_ICON_SIZE - 1.0f ) );
+			const Rect cIcon( cText.left, y, cText.left + FIELD_ICON_SIZE - 1.0f, y + FIELD_ICON_SIZE - 1.0f );
+			if( psChosen->pcImage != NULL )
+				pcLook->DrawIcon( cGraphics, this, psChosen->pcImage, cIcon, nState & graphics::ControlLook::STATE_DISABLED );
+			else
+				cGraphics.DrawBitmap( psChosen->pcIcon, psChosen->pcIcon->GetBounds(), cIcon );
 			cText.left += FIELD_ICON_SIZE + 6.0f;
 		}
 		pcLook->DrawLabel( cGraphics, this, cText, m->m_cText, nState & graphics::ControlLook::STATE_DISABLED,
