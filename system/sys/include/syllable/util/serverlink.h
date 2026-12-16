@@ -37,6 +37,13 @@ class Locker;
  *	  waited for at most the request timeout.  A server that has gone is
  *	  found again (it may have been restarted) and the request sent once
  *	  more, if it can't have got the first one.
+ *	- A user server (one per user, os::Server( name, Server::PER_USER ))
+ *	  is reached with the PER_USER constructor: the port is
+ *	  "l:<server>:<uid>", for the caller's own uid unless SetUid() names
+ *	  another (a root system server notifying a user, say).  Nobody
+ *	  supervises user servers yet (loginserver, M6a), so Connect() can't
+ *	  ask why one is missing: it fails at once, and WatchRestarts() says
+ *	  -ENOSYS.
  *	- WatchRestarts() follows the service through init (INIT_WATCH): when
  *	  init restarts it, the link moves to the new port and calls
  *	  Reconnected().  A link that doesn't watch moves when a request finds
@@ -58,7 +65,24 @@ public:
 	   cService: its service name in init, or "" (then nothing is asked of
 	   init, and WatchRestarts() can't be used). */
 	ServerLink( const std::string &cServer, const std::string &cService = "" );
+
+	/** SYSTEM: the server init runs, "l:<server>".  PER_USER: a user server,
+	   "l:<server>:<uid>" (SERVER_USER_PORT_FORMAT) */
+	enum Scope { SYSTEM = 0, PER_USER = 1 };
+	/** A link to a server of eScope.  nUid: whose (PER_USER only); -1 is the
+	   caller's own, getuid().  cService: its session service name for
+	   loginserver later; "" for now is fine. */
+	ServerLink( const std::string &cServer, const std::string &cService, Scope eScope, int nUid = -1 );
 	virtual ~ServerLink();
+
+	Scope GetScope() const;
+	/** PER_USER: the uid whose server this links to (SYSTEM: -1) */
+	int GetUid() const;
+	/** PER_USER: link to another user's server from now on (the next
+	   request finds its port).  -EINVAL for a SYSTEM link. */
+	status_t SetUid( int nUid );
+	/** The port name it looks for: "l:<server>" or "l:<server>:<uid>" */
+	std::string GetPortName() const;
 
 	enum { DEFAULT_CONNECT_TIMEOUT = 5000000, DEFAULT_REQUEST_TIMEOUT = 5000000 };
 	/** How long Connect() waits for the port, and SendRequest() for a reply */

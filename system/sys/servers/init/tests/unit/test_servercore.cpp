@@ -4,6 +4,8 @@
  *  os::Message (stubs/util/message.h), which keeps the replies sent.
  */
 #include <stdlib.h>
+#include <stdio.h>
+#include <unistd.h>
 #include <errno.h>
 #include <string>
 #include <servers/libserver/servercore.h>
@@ -17,8 +19,8 @@ using namespace os;
 class FakeServer : public ServerCore
 {
 public:
-	FakeServer( const std::string &cName = "fake_server" )
-		: ServerCore( cName ), m_nSaves( 0 ), m_nLoads( 0 ), m_nQuits( 0 ), m_nLogins( 0 ), m_nShutdowns( 0 ), m_nHookError( 0 ) {}
+	FakeServer( const std::string &cName = "fake_server", Scope eScope = SYSTEM, int nUid = -1 )
+		: ServerCore( cName, eScope, nUid ), m_nSaves( 0 ), m_nLoads( 0 ), m_nQuits( 0 ), m_nLogins( 0 ), m_nShutdowns( 0 ), m_nHookError( 0 ) {}
 
 	virtual void SaveState() { m_nSaves++; }
 	virtual void ConfigLoaded() { m_nLoads++; }
@@ -332,4 +334,87 @@ TEST( server_parse_args )
 	CHECK_EQ( a.m_cError, "unknown option --verbose" );
 	a = parse( "plain-argument" );			/* left for the server */
 	CHECK( !a.m_bError );
+}
+
+/* ---------------------------------------------------------------------- */
+/* User servers (PER_USER)                                                 */
+
+TEST( servercore_per_user_names )
+{
+	CHECK_EQ( ServerCore::MakeLooperName( "notify", ServerCore::SYSTEM, 100 ), "notify" );
+	CHECK_EQ( ServerCore::MakeLooperName( "notify", ServerCore::PER_USER, 100 ), "notify:100" );
+	CHECK_EQ( ServerCore::MakeLooperName( "notify", ServerCore::PER_USER, 0 ), "notify:0" );
+
+	FakeServer cSystem( "notify" );
+	CHECK( cSystem.GetScope() == ServerCore::SYSTEM );
+	CHECK_EQ( cSystem.GetOwnerUid(), -1 );
+	CHECK_EQ( cSystem.GetPortName(), "l:notify" );
+
+	FakeServer cUser( "notify", ServerCore::PER_USER, 1000 );
+	CHECK( cUser.GetScope() == ServerCore::PER_USER );
+	CHECK_EQ( cUser.GetOwnerUid(), 1000 );
+	CHECK_EQ( cUser.GetPortName(), "l:notify:1000" );
+	CHECK_EQ( cUser.GetServerName(), "notify" );	/* the name stays plain */
+
+	/* the same as SERVER_USER_PORT_FORMAT, which os::ServerLink uses */
+	char zPort[64];
+	snprintf( zPort, sizeof( zPort ), SERVER_USER_PORT_FORMAT, "notify", 1000 );
+	CHECK_EQ( cUser.GetPortName(), std::string( zPort ) );
+}
+
+TEST( servercore_per_user_config_in_home )
+{
+	const char *pzOld = getenv( "HOME" );
+	std::string cOld = pzOld != NULL ? pzOld : "";
+
+	setenv( "HOME", "/home/rick", 1 );
+	FakeServer cUser( "notify", ServerCore::PER_USER, 1000 );
+	CHECK_EQ( cUser.GetConfigPath(), "/home/rick/Settings/notify" );
+	FakeServer cSystem( "notify" );
+	CHECK_EQ( cSystem.GetConfigPath(), "/system/config/notify" );
+
+	/* no HOME: the system file */
+	unsetenv( "HOME" );
+	FakeServer cNoHome( "notify", ServerCore::PER_USER, 1000 );
+	CHECK_EQ( cNoHome.GetConfigPath(), "/system/config/notify" );
+
+	/* --config wins */
+	setenv( "HOME", "/home/rick", 1 );
+	ServerArgs cArgs;
+	cArgs.m_cConfigPath = "/tmp/n.cfg";
+	ServerCore::SetArgs( cArgs );
+	FakeServer cGiven( "notify", ServerCore::PER_USER, 1000 );
+	CHECK_EQ( cGiven.GetConfigPath(), "/tmp/n.cfg" );
+	ServerCore::SetArgs( ServerArgs() );
+
+	if( pzOld != NULL )
+		setenv( "HOME", cOld.c_str(), 1 );
+	else
+		unsetenv( "HOME" );
+}
+
+TEST( servercore_per_user_under_init_needs_its_own_pid )
+{
+	char zPid[16];
+	snprintf( zPid, sizeof( zPid ), "%d", (int)getpid() );
+
+	/* Started from the session: dlogin's INIT_SERVICE, dlogin's pid */
+	setenv( INIT_SERVICE_ENV, "dlogin", 1 );
+	setenv( INIT_SERVICE_PID_ENV, "1", 1 );
+	FakeServer cUser( "notify", ServerCore::PER_USER, 1000 );
+	CHECK( !cUser.IsUnderInit() );
+	FakeServer cSystem( "notify" );
+	CHECK( cSystem.IsUnderInit() );			/* unchanged for system servers */
+
+	/* no INIT_SERVICE_PID at all */
+	unsetenv( INIT_SERVICE_PID_ENV );
+	CHECK( !cUser.IsUnderInit() );
+
+	/* init started this very process */
+	setenv( INIT_SERVICE_PID_ENV, zPid, 1 );
+	CHECK( cUser.IsUnderInit() );
+
+	unsetenv( INIT_SERVICE_ENV );
+	unsetenv( INIT_SERVICE_PID_ENV );
+	CHECK( !cUser.IsUnderInit() );
 }

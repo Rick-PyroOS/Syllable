@@ -119,6 +119,19 @@ int os::server_main( ServerCore *pcServer, Looper *pcLooper )
 
 	/* Public, then ready: messages that come before Run() wait in the port */
 	pcLooper->SetPublic( true );
+	if( pcServer->GetScope() == ServerCore::PER_USER )
+	{
+		/* make_port_public() fails (-EEXIST) when the name is taken, and
+		   SetPublic() doesn't say: the port is left private and nobody can
+		   find it.  For a user server that means the same user already has
+		   one running (a second login, say).  Say so and exit. */
+		std::string cPort = pcServer->GetPortName();
+		if( find_port( cPort.c_str() ) != pcLooper->GetMsgPort() )
+		{
+			fprintf( stderr, "%s: %s is already taken (one is running for uid %d)\n", cName.c_str(), cPort.c_str(), pcServer->GetOwnerUid() );
+			return 1;
+		}
+	}
 	server_ready( pcServer, pcLooper->GetMsgPort() );
 
 	/* An os::Application runs its loop in this thread and deletes itself
@@ -148,6 +161,12 @@ int os::server_main( ServerCore *pcServer, Looper *pcLooper )
 
 Server::Server( const String &cName, int nPriority, int nPortSize )
 	: Looper( cName, nPriority, nPortSize ), ServerCore( cName.c_str() )
+{
+}
+
+Server::Server( const String &cName, Scope eScope, int nPriority, int nPortSize )
+	: Looper( ServerCore::MakeLooperName( cName.c_str(), eScope, getuid() ).c_str(), nPriority, nPortSize ),
+	  ServerCore( cName.c_str(), eScope, getuid() )
 {
 }
 
