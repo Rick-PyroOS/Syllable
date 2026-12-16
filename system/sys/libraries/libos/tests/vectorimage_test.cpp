@@ -8,6 +8,7 @@
 #include <gui/vectorimage.h>
 #include <gui/view.h>
 #include <gui/button.h>
+#include <gui/dropdownmenu.h>
 #include <graphics/svgimage.h>
 #include <graphics/controllook.h>
 #include <graphics/colour.h>
@@ -183,4 +184,40 @@ TEST( VectorImageTest, ButtonTakesANameOrAPath )
 	EXPECT_TRUE( pcIcon->IsValid() );
 	cButton.SetIcon( String( "" ) );
 	EXPECT_TRUE( cButton.GetIcon() == NULL );
+}
+
+TEST( VectorImageTest, DropdownItemsTakeImages )
+{
+	DropdownMenu cMenu( Rect( 0, 0, 159, 23 ), "d" );
+	cMenu.AppendItem( "Save", String( "document-save" ) );
+	cMenu.AppendItem( "Plain" );
+	cMenu.InsertItem( 0, "Logo", (Image*)VectorImage::FromData( g_zColour, strlen( g_zColour ) ) );
+	ASSERT_EQ( 3, cMenu.GetItemCount() );
+	EXPECT_TRUE( dynamic_cast<VectorImage*>( cMenu.GetItemData( 0 ).pcImage ) != NULL );
+	VectorImage* pcSave = dynamic_cast<VectorImage*>( cMenu.GetItemData( 1 ).pcImage );
+	ASSERT_TRUE( pcSave != NULL );
+	EXPECT_EQ( String( "document-save" ), pcSave->GetThemeName() );
+	EXPECT_TRUE( cMenu.GetItemData( 2 ).pcImage == NULL );
+
+	cMenu.SetItemIcon( 2, String( "edit-copy" ) );
+	EXPECT_TRUE( cMenu.GetItemData( 2 ).pcImage != NULL );
+	cMenu.SetItemIcon( 2, String( "" ) );
+	EXPECT_TRUE( cMenu.GetItemData( 2 ).pcImage == NULL );
+	EXPECT_TRUE( cMenu.DeleteItem( 0 ) );	// its image goes with it
+	cMenu.Clear();
+	EXPECT_EQ( 0, cMenu.GetItemCount() );
+}
+
+TEST( VectorImageTest, ButtonHoverShapes )
+{
+	Button cButton( Rect( 0, 0, 31, 31 ), "b", "Close", new Message() );
+	EXPECT_EQ( Button::HOVER_FRAME, cButton.GetHoverShape() );
+	EXPECT_FLOAT_EQ( 4.0f, cButton.GetHoverPadding() );
+	cButton.SetHoverShape( Button::HOVER_CIRCLE );
+	EXPECT_EQ( Button::HOVER_CIRCLE, cButton.GetHoverShape() );
+	cButton.SetHoverShape( Button::HOVER_SVG, VectorImage::FromData( g_zMono, strlen( g_zMono ) ) );
+	EXPECT_EQ( Button::HOVER_SVG, cButton.GetHoverShape() );
+	cButton.SetHoverShape( Button::HOVER_PILL );	// the SVG is deleted
+	cButton.SetHoverPadding( -3.0f );
+	EXPECT_FLOAT_EQ( 0.0f, cButton.GetHoverPadding() );
 }

@@ -35,6 +35,7 @@ namespace os
 #endif
 
 class Image;
+class VectorImage;
 
 /** A push button, toggle button or radio-style button, with a label, an
  *  icon or both.
@@ -80,6 +81,15 @@ public:
 		FRAME_RECESSED,		///< Sunk into the parent: a darker fill with a shadow inside the edge
 		FRAME_FLAT,			///< A plain fill and a border: no gradient or highlight
 		FRAME_NONE			///< No frame or background: only the label and icon (a wash while pressed or on)
+	};
+
+	/** What lights up under the mouse (SetHoverShape()). */
+	enum HoverShape {
+		HOVER_FRAME,		///< The frame, as FrameStyle and Style draw it (the default)
+		HOVER_CIRCLE,		///< A circle round the icon (or the content), and no frame
+		HOVER_PILL,			///< A pill round the icon and label, and no frame
+		HOVER_SVG,			///< An SVG's outline, fitted to the button, and no frame
+		HOVER_NONE			///< Nothing: only the colours change (STYLE_ICON, STYLE_TEXT)
 	};
 
 	enum IconPosition {
@@ -137,6 +147,29 @@ public:
 	void SetIconPosition( IconPosition ePosition );
 	IconPosition GetIconPosition() const;
 	/** The size to draw the icon at; ( 0, 0 ), the default, for its own. */
+	/** The shape that lights up under the mouse in place of the frame.
+	 * \par Description:
+	 *	For icon buttons in title bars, tabs and toolbars: with anything
+	 *	but HOVER_FRAME the button draws no frame, and the shape fades in
+	 *	on hover, deeper when pressed or on (and gives a little when
+	 *	pressed), in the view's STYLE_HOVER_BACKGROUND colour or a wash of
+	 *	the text colour.  The focus ring follows a circle or pill.
+	 *	pcShape is HOVER_SVG's outline (owned; only its shape counts).
+	 * \par Example:
+	 * \code
+	 *	pcClose->SetLabelShown( false );
+	 *	pcClose->SetIcon( "close" );
+	 *	pcClose->SetHoverShape( Button::HOVER_CIRCLE );
+	 *	pcClose->SetStyleColour( STYLE_HOVER_BACKGROUND, Color32_s( 232, 67, 46 ) );
+	 *	pcClose->SetStyleColour( STYLE_ICON, Color32_s( 255, 255, 255 ), STYLE_HOVER );
+	 * \endcode
+	 *****************************************************************************/
+	void SetHoverShape( HoverShape eShape, VectorImage* pcShape = NULL );
+	HoverShape GetHoverShape() const;
+	/** Room between the icon (or content) and the hover shape's edge, in
+	 *  points; the default is 4.  The shape stays inside the button. */
+	void SetHoverPadding( float vPadding );
+	float GetHoverPadding() const;
 	void SetIconSize( const Point& cSize );
 	Point GetIconSize() const;
 

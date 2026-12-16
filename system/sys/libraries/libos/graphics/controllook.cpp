@@ -482,3 +482,8 @@ void ControlLook::DrawFieldIcon( Graphics& cGraphics, os::View* pcView, os::Imag
 {
 	DrawIcon( cGraphics, pcView, pcIcon, cRect, nState );
 }
+
+void ControlLook::DrawHoverShape( Graphics& cGraphics, os::View* pcView, const os::Rect& cShape, HoverShapeKind eShape,
+				  SVGImage* pcShape, uint32 nState )
+{
+}

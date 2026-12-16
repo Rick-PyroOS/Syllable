@@ -7,6 +7,7 @@
 #include <gui/stringview.h>
 #include <gui/vectorimage.h>
 #include <gui/viewstyle.h>
+#include <gui/dropdownmenu.h>
 
 enum
 {
@@ -135,6 +136,40 @@ void VectorIconsLayoutView::layout() {
 	}
 	pcSizes->AddChild(new os::HLayoutSpacer(""));
 
+	// Hover shapes in place of the frame: a red circle (a close button), a
+	// pill, an SVG's outline, and none (only the icon's colour changes)
+	os::HLayoutNode* pcShapes = _AddRow(root, "shapes", "Hover shapes");
+	os::Button* pcClose = icon_button("vi_close", "Close", "close");
+	pcClose->SetLabelShown(false);
+	pcClose->SetIconSize(os::Point(16, 16));
+	pcClose->SetHoverShape(os::Button::HOVER_CIRCLE);
+	pcClose->SetStyleColour(os::STYLE_HOVER_BACKGROUND, os::Color32_s(232, 67, 46));
+	pcClose->SetStyleColour(os::STYLE_BACKGROUND, os::Color32_s(184, 50, 31), os::STYLE_PRESSED);
+	pcClose->SetStyleColour(os::STYLE_ICON, os::Color32_s(255, 255, 255), os::STYLE_HOVER);
+	pcClose->SetStyleColour(os::STYLE_ICON, os::Color32_s(255, 255, 255), os::STYLE_PRESSED);
+	_Add(pcShapes, pcClose, 32.0f);
+	os::Button* pcCircle = icon_button("vi_circle", "Settings", "preferences-system");
+	pcCircle->SetLabelShown(false);
+	pcCircle->SetHoverShape(os::Button::HOVER_CIRCLE);
+	_Add(pcShapes, pcCircle, 32.0f);
+	os::Button* pcPill = icon_button("vi_pill", "Open recent", "document-open");
+	pcPill->SetHoverShape(os::Button::HOVER_PILL);
+	_Add(pcShapes, pcPill);
+	static const char zStar[] =
+		"<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>"
+		"<path d='M12 1 L15 8.5 L23 9.2 L17 14.5 L18.8 22.5 L12 18.3 L5.2 22.5 L7 14.5 L1 9.2 L9 8.5 Z' fill='#000'/></svg>";
+	os::Button* pcStar = icon_button("vi_star", "Star", "edit-find");
+	pcStar->SetLabelShown(false);
+	pcStar->SetHoverShape(os::Button::HOVER_SVG, os::VectorImage::FromData(zStar, sizeof(zStar) - 1));
+	pcStar->SetStyleColour(os::STYLE_HOVER_BACKGROUND, os::Color32_s(249, 168, 37));
+	_Add(pcShapes, pcStar, 40.0f);
+	os::Button* pcNone = icon_button("vi_none", "Undo", "edit-undo");
+	pcNone->SetLabelShown(false);
+	pcNone->SetHoverShape(os::Button::HOVER_NONE);
+	pcNone->SetStyleColour(os::STYLE_ICON, os::Color32_s(30, 110, 220), os::STYLE_HOVER);
+	_Add(pcShapes, pcNone, 32.0f);
+	pcShapes->AddChild(new os::HLayoutSpacer(""));
+
 	// A menu with icons, and fields with icons of their own
 	os::HLayoutNode* pcFields = _AddRow(root, "fields", "Menu and fields");
 	m_pcMenuButton = icon_button("vi_menu", "Edit menu", "edit-copy", M_VI_MENU);
@@ -150,6 +185,13 @@ void VectorIconsLayoutView::layout() {
 	pcFind->SetPlaceholder("Find");
 	pcFind->SetIcon(os::TextField::SIDE_LEADING, os::String("edit-find"));
 	_Add(pcFields, pcFind, 160.0f);
+	os::DropdownMenu* pcDrop = new os::DropdownMenu(os::Rect(), "vi_dropdown");
+	pcDrop->SetReadOnly(true);
+	static const char* const apzDrop[][2] = { { "New", "document-new" }, { "Open", "document-open" }, { "Save", "document-save" }, { "Settings", "preferences-system" } };
+	for( int i = 0; i < 4; ++i )
+		pcDrop->AppendItem(apzDrop[i][0], os::String(apzDrop[i][1]));
+	pcDrop->SetSelection(2, false);
+	_Add(pcFields, pcDrop, 150.0f);
 	pcFields->AddChild(new os::HLayoutSpacer(""));
 
 	m_pcMenu = new os::Menu(os::Rect(), "vi_edit_menu", os::ITEMS_IN_COLUMN);

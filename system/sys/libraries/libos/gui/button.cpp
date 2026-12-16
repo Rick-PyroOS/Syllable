@@ -60,11 +60,15 @@ class Button::Private {
 		m_cIconSize = Point( 0.0f, 0.0f );
 		m_nNextId = FIRST_BUTTON_HANDLER;
 		m_bLabelShown = true;
+		m_eHoverShape = HOVER_FRAME;
+		m_pcHoverSVG = NULL;
+		m_vHoverPadding = 4.0f;
 	}
 	~Private()
 	{
 		delete m_pcIcon;
 		delete m_pcGrayIcon;
+		delete m_pcHoverSVG;
 	}
 
 	HandlerId NextId()
@@ -98,6 +102,9 @@ class Button::Private {
 	Point m_cIconSize;
 	HandlerId m_nNextId;
 	bool m_bLabelShown;
+	HoverShape m_eHoverShape;
+	VectorImage* m_pcHoverSVG;	// HOVER_SVG's outline, owned
+	float m_vHoverPadding;
 	CallbackList<> m_cClickHandlers;
 	CallbackList<bool> m_cToggleHandlers;
 };
@@ -393,6 +400,46 @@ uint32 Button::GetLookState() const
 	return nState;
 }
 
+// Where a hover shape goes: a circle round the icon (else the label), a
+// pill round both, an SVG over the whole button; with the padding, and
+// inside the bounds
+static Rect hover_shape_rect( Button::HoverShape eShape, float vPadding, const Rect& cBounds, const Rect& cIcon, const Rect& cLabel )
+{
+	if( eShape == Button::HOVER_SVG )
+		return cBounds;
+	Rect cContent;
+	if( eShape == Button::HOVER_CIRCLE && cIcon.IsValid() )
+		cContent = cIcon;
+	else if( cIcon.IsValid() && cLabel.IsValid() )
+		cContent = cIcon | cLabel;
+	else
+		cContent = cIcon.IsValid() ? cIcon : cLabel;
+	if( !cContent.IsValid() )
+		cContent = cBounds;
+	cContent.Resize( -vPadding, -vPadding, vPadding, vPadding );
+	if( eShape == Button::HOVER_CIRCLE )
+	{
+		// Square, on the content's centre, as big as fits
+		const float cx = ( cContent.left + cContent.right + 1.0f ) / 2.0f, cy = ( cContent.top + cContent.bottom + 1.0f ) / 2.0f;
+		float d = std::max( cContent.Width(), cContent.Height() ) + 1.0f;
+		d = std::min( d, std::min( cBounds.Width(), cBounds.Height() ) + 1.0f );
+		Rect r( floor( cx - d / 2.0f ), floor( cy - d / 2.0f ), 0.0f, 0.0f );
+		r.right = r.left + d - 1.0f;
+		r.bottom = r.top + d - 1.0f;
+		// Moved back in, if the centre is near an edge
+		if( r.left < cBounds.left )
+			r = r + Point( cBounds.left - r.left, 0.0f );
+		if( r.right > cBounds.right )
+			r = r - Point( r.right - cBounds.right, 0.0f );
+		if( r.top < cBounds.top )
+			r = r + Point( 0.0f, cBounds.top - r.top );
+		if( r.bottom > cBounds.bottom )
+			r = r - Point( 0.0f, r.bottom - cBounds.bottom );
+		return r;
+	}
+	return cContent & cBounds;
+}
+
 /** Draw the button with the current graphics::ControlLook.
  * \par Description:
  *	Works out the button's state (disabled, hovered, pressed, toggled on,
@@ -408,35 +455,28 @@ void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 	const uint32 nState = GetLookState();
 	m->m_pcFader->Update( nState );
 
-	// No DrawBackground(): the button is transparent (see the constructor),
-	// so the parent's own drawing shows round the corners
-	pcLook->DrawButton( cGraphics, this, cBounds, nState );
-
 	Rect cPadding = pcLook->GetButtonPadding( this );
 	Rect cContent = cBounds;
 	cContent.Resize( cPadding.left, cPadding.top, -cPadding.right, -cPadding.bottom );
 
 	// Text on an accent or destructive fill is drawn in the fill's text
 	// colour; with no frame there is no fill, so it keeps the normal colour
+	const bool bFrame = m->m_eHoverShape == HOVER_FRAME;
 	uint32 nLabelState = nState;
-	if( ( nState & ( graphics::ControlLook::STATE_ACCENT | graphics::ControlLook::STATE_DESTRUCTIVE ) ) &&
+	if( bFrame && ( nState & ( graphics::ControlLook::STATE_ACCENT | graphics::ControlLook::STATE_DESTRUCTIVE ) ) &&
 		!( nState & graphics::ControlLook::STATE_NO_FRAME ) )
 		nLabelState |= graphics::ControlLook::STATE_ON_ACCENT;
 
+	// Lay the icon and the label out first: a hover shape goes round them
 	const String cLabel = m->m_bLabelShown ? GetLabel() : String();
-	if( m->m_pcIcon == NULL )
-	{
-		pcLook->DrawLabel( cGraphics, this, cContent, cLabel, nLabelState,
-						   graphics::TEXTLAYOUT_ALIGN_CENTER, graphics::TEXTLAYOUT_ALIGN_MIDDLE );
-	}
-	else
+	const bool bHasLabel = cLabel.size() > 0;
+	const Point cText = bHasLabel ? MeasureText( cLabel ) : Point( 0.0f, 0.0f );
+	Rect cIconRect, cTextRect = cContent;
+	if( m->m_pcIcon != NULL )
 	{
 		const Point cIcon = icon_size( m->m_pcIcon, m->m_cIconSize );
-		const bool bHasLabel = cLabel.size() > 0;
-		const Point cText = bHasLabel ? MeasureText( cLabel ) : Point( 0.0f, 0.0f );
 		const float vCx = cBounds.left + ( cBounds.Width() + 1.0f ) / 2.0f;
 		const float vCy = cBounds.top + ( cBounds.Height() + 1.0f ) / 2.0f;
-		Rect cIconRect, cTextRect;
 		if( !bHasLabel )
 			cIconRect = Rect( floor( vCx - cIcon.x / 2.0f ), floor( vCy - cIcon.y / 2.0f ), 0.0f, 0.0f );
 		else if( m->m_eIconPosition == ICON_TOP || m->m_eIconPosition == ICON_BOTTOM )
@@ -474,8 +514,36 @@ void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 		}
 		cIconRect.right = cIconRect.left + cIcon.x - 1.0f;
 		cIconRect.bottom = cIconRect.top + cIcon.y - 1.0f;
+	}
+
+	// No DrawBackground(): the button is transparent (see the constructor),
+	// so the parent's own drawing shows round the corners
+	if( bFrame )
+		pcLook->DrawButton( cGraphics, this, cBounds, nState );
+	else if( m->m_eHoverShape != HOVER_NONE )
+	{
+		const Rect cShape = hover_shape_rect( m->m_eHoverShape, m->m_vHoverPadding, cBounds, m->m_pcIcon != NULL ? cIconRect : Rect(),
+						      bHasLabel ? Rect( cTextRect.left, floor( cTextRect.top + ( cTextRect.Height() + 1.0f - cText.y ) / 2.0f ),
+									std::min( cTextRect.right, cTextRect.left + cText.x - 1.0f ),
+									floor( cTextRect.top + ( cTextRect.Height() + 1.0f - cText.y ) / 2.0f ) + cText.y - 1.0f ) : Rect() );
+		graphics::ControlLook::HoverShapeKind eKind = graphics::ControlLook::HOVER_SHAPE_CIRCLE;
+		if( m->m_eHoverShape == HOVER_PILL )
+			eKind = graphics::ControlLook::HOVER_SHAPE_PILL;
+		else if( m->m_eHoverShape == HOVER_SVG )
+			eKind = graphics::ControlLook::HOVER_SHAPE_SVG;
+		pcLook->DrawHoverShape( cGraphics, this, cShape, eKind,
+					m->m_pcHoverSVG != NULL ? m->m_pcHoverSVG->GetSVG() : NULL, nState );
+	}
+
+	if( m->m_pcIcon == NULL )
+	{
+		pcLook->DrawLabel( cGraphics, this, cContent, cLabel, nLabelState,
+						   graphics::TEXTLAYOUT_ALIGN_CENTER, graphics::TEXTLAYOUT_ALIGN_MIDDLE );
+	}
+	else
+	{
 		// A pressed flat button nudges its icon, as a press would
-		if( ( nState & graphics::ControlLook::STATE_ACTIVE ) && ( nState & graphics::ControlLook::STATE_FLAT ) )
+		if( bFrame && ( nState & graphics::ControlLook::STATE_ACTIVE ) && ( nState & graphics::ControlLook::STATE_FLAT ) )
 			cIconRect = cIconRect + Point( 0.0f, 1.0f );
 		// A VectorImage takes the label's colour for the state; a bitmap
 		// has a grey copy for disabled
@@ -492,7 +560,8 @@ void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 
 	// The ring over the button's own border: the bounds grown by the 1px
 	// the look leaves outside its ring
-	if( nState & graphics::ControlLook::STATE_FOCUSED )
+	// (a circle or pill hover shape draws its own, round the shape)
+	if( ( nState & graphics::ControlLook::STATE_FOCUSED ) && m->m_eHoverShape != HOVER_CIRCLE && m->m_eHoverShape != HOVER_PILL )
 	{
 		Rect cRing = cBounds;
 		cRing.Resize( -1.0f, -1.0f, 1.0f, 1.0f );
@@ -561,6 +630,33 @@ void Button::SetIcon( Image* pcIcon )
 	m->m_pcGrayIcon = NULL;
 	Invalidate();
 	Flush();
+}
+
+void Button::SetHoverShape( HoverShape eShape, VectorImage* pcShape )
+{
+	if( pcShape != m->m_pcHoverSVG )
+		delete m->m_pcHoverSVG;
+	m->m_pcHoverSVG = pcShape;
+	m->m_eHoverShape = eShape;
+	Invalidate();
+	Flush();
+}
+
+Button::HoverShape Button::GetHoverShape() const
+{
+	return m->m_eHoverShape;
+}
+
+void Button::SetHoverPadding( float vPadding )
+{
+	m->m_vHoverPadding = std::max( 0.0f, vPadding );
+	Invalidate();
+	Flush();
+}
+
+float Button::GetHoverPadding() const
+{
+	return m->m_vHoverPadding;
 }
 
 void Button::SetIcon( const String& cIcon )

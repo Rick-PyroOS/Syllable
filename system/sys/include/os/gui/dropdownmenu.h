@@ -49,7 +49,10 @@ namespace os
  *	debounced (SetSearchDelay()): the list filters once typing pauses.
  * \par
  *	Items can carry an icon and a subtitle (AppendItem( cTitle, pcIcon,
- *	cSubtitle )).  A search provider (SetSearchProvider()) replaces the
+ *	cSubtitle )).  An icon can be an os::VectorImage, or a theme icon
+ *	name or SVG path (AppendItem( "Save", "document-save" )): it stays
+ *	sharp, and a one-colour one is drawn in the text's colour (white on
+ *	the selected row).  A search provider (SetSearchProvider()) replaces the
  *	built-in filter: it gets each query and answers with the items to
  *	show, at once (synchronous) or later from any thread (asynchronous).
  *	The list shows "Searching..." until it answers, and "No results" for
@@ -110,12 +113,24 @@ public:
 	 *  it) and an optional second line. */
 	void	AppendItem( const String& cTitle, Bitmap* pcIcon, const String& cSubtitle = "" );
 	void	InsertItem( int nPosition, const String& cTitle, Bitmap* pcIcon, const String& cSubtitle = "" );
+	/** An item with an Image for its icon, owned by the dropdown (deleted
+	 *  with the item, or with the dropdown). */
+	void	AppendItem( const String& cTitle, Image* pcIcon, const String& cSubtitle = "" );
+	void	InsertItem( int nPosition, const String& cTitle, Image* pcIcon, const String& cSubtitle = "" );
+	/** An item with an SVG icon: a theme icon name ("document-save") or a
+	 *  path (with a '/') to an SVG file, as os::VectorImage. */
+	void	AppendItem( const String& cTitle, const String& cIcon, const String& cSubtitle = "" );
+	void	InsertItem( int nPosition, const String& cTitle, const String& cIcon, const String& cSubtitle = "" );
 	/** Add a full row: title, subtitle, icon, accessory text, a shortcut,
 	 *  or a section header (ItemData::SECTION, not selectable). */
 	void	AppendItem( const ItemData& sItem );
 	/** Everything an item shows */
 	const ItemData& GetItemData( int nItem ) const;
 	void	SetItemIcon( int nItem, Bitmap* pcIcon );
+	/** Owned, as AppendItem( cTitle, Image* ); NULL removes the icon. */
+	void	SetItemIcon( int nItem, Image* pcIcon );
+	/** A theme icon name or an SVG path; "" removes the icon. */
+	void	SetItemIcon( int nItem, const String& cIcon );
     bool	DeleteItem( int nPosition );
     int		GetItemCount() const;
     void	Clear();
