@@ -43,6 +43,13 @@ install(FILES
         Pyro/controls/search.svg Pyro/controls/clear.svg
         DESTINATION system/config/themes/Pyro/controls)
 
+# Icons by name (os::VectorImage::FromTheme( "document-save" ), Button::
+# SetIcon( "edit-copy" )): /system/config/themes/<theme>/icons/<name>.svg,
+# then Pyro's.  One-colour 16x16 SVGs that controls draw in their text
+# colour; the names are the freedesktop icon naming spec's.
+file(GLOB _pyro_icons RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/Pyro/icons/*.svg)
+install(FILES ${_pyro_icons} DESTINATION system/config/themes/Pyro/icons)
+
 # The cursors (black with a white outline; the appserver rasterises each once
 # per theme, servers/appserver/server/cursors.cpp):
 # /system/config/themes/<theme>/cursors/<name>.svg, and cursors.json beside

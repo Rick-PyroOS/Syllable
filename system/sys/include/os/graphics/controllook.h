@@ -29,6 +29,7 @@
 #include <graphics/textlayout.h>
 #include <gui/animate.h>
 #include <gui/viewstyle.h>
+#include <gui/image.h>
 
 namespace os
 {
@@ -37,6 +38,8 @@ namespace os
 
 namespace graphics
 {
+
+class SVGImage;
 
 /** How every libos control draws itself.
  * \par Description:
@@ -563,6 +566,27 @@ public:
 	 *  The default look only; "" drops it.
 	 * \return false if it couldn't be read. */
 	virtual bool LoadStyle( const os::String& cPath );
+
+	// ---------------------------------------------------------------
+	// Icons (os::VectorImage, and os::Image)
+	// ---------------------------------------------------------------
+
+	/** The theme's icon cName (a name such as "document-save", never a
+	 *  path), a new reference (Release() it), or NULL.  The default looks
+	 *  in Pyro's icons/ and controls/; DefaultControlLook in the current
+	 *  theme's first. */
+	virtual SVGImage* FindIcon( const os::String& cName );
+	/** Draw pcIcon in cRect for a control in nState (the state its label
+	 *  is drawn in, STATE_ON_ACCENT included).  An os::VectorImage is
+	 *  drawn as vectors: a monochrome one in the label's colour (the
+	 *  view's STYLE_ICON colour, else its text colour), faded as the
+	 *  label is when disabled; a many-coloured one in its own colours,
+	 *  faded when disabled.  Any other os::Image is drawn scaled. */
+	virtual void DrawIcon( Graphics& cGraphics, os::View* pcView, os::Image* pcIcon, const os::Rect& cRect, uint32 nState );
+	/** An icon a text field shows in place of a glyph (TextField::
+	 *  SetIcon( Side, Image* )), coloured as DrawFieldGlyph() colours its
+	 *  glyphs.  The default is DrawIcon(). */
+	virtual void DrawFieldIcon( Graphics& cGraphics, os::View* pcView, os::Image* pcIcon, const os::Rect& cRect, uint32 nState );
 
 protected:
 	ControlLook();

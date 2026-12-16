@@ -20,6 +20,7 @@
 #include <graphics/controllook.h>
 #include <graphics/textmetrics.h>
 #include <math.h>
+#include <string.h>
 #include <algorithm>
 #include <graphics/defaultcontrollook.h>
 #include <graphics/fillstyle.h>
@@ -29,6 +30,9 @@
 #include <util/locker.h>
 #include <gui/view.h>
 #include <gui/statefader.h>
+#include <gui/vectorimage.h>
+#include <graphics/svgimage.h>
+#include <graphics/graphics.h>
 
 using namespace graphics;
 
@@ -433,4 +437,48 @@ void ControlLook::GetCornerRadii( os::View* pcView, const os::Rect& cRect, float
 bool ControlLook::LoadStyle( const os::String& cPath )
 {
 	return( false );
+}
+
+// ---------------------------------------------------------------
+// Icons
+// ---------------------------------------------------------------
+
+SVGImage* ControlLook::FindIcon( const os::String& cName )
+{
+	if( cName.empty() || strchr( cName.c_str(), '/' ) != NULL )
+		return( NULL );
+	SVGImage* pcIcon = SVGImage::Load( os::String( "/system/config/themes/Pyro/icons/" ) + cName + ".svg" );
+	if( pcIcon == NULL )
+		pcIcon = SVGImage::Load( os::String( "/system/config/themes/Pyro/controls/" ) + cName + ".svg" );
+	return( pcIcon );
+}
+
+void ControlLook::DrawIcon( Graphics& cGraphics, os::View* pcView, os::Image* pcIcon, const os::Rect& cRect, uint32 nState )
+{
+	if( pcIcon == NULL || !cRect.IsValid() )
+		return;
+	os::VectorImage* pcVector = dynamic_cast<os::VectorImage*>( pcIcon );
+	if( pcVector != NULL )
+	{
+		Colour cTint( ( nState & STATE_ON_ACCENT ) ? Colour::COL_SELECTION_TEXT : Colour::COL_TEXT );
+		if( ResolveColour( pcView, os::STYLE_ICON, nState, cTint ) == 0 )
+			ResolveColour( pcView, os::STYLE_TEXT, nState, cTint );
+		pcVector->Draw( cGraphics, cRect, &cTint, ( nState & STATE_DISABLED ) ? 0.4 : 1.0 );
+		return;
+	}
+	os::BitmapImage* pcBitmapImage = dynamic_cast<os::BitmapImage*>( pcIcon );
+	if( pcBitmapImage != NULL )
+	{
+		os::Bitmap* pcBitmap = pcBitmapImage->LockBitmap();
+		if( pcBitmap != NULL )
+			cGraphics.DrawBitmap( pcBitmap, pcBitmapImage->GetBounds(), cRect );
+		pcBitmapImage->UnlockBitmap();
+		return;
+	}
+	pcIcon->Draw( pcIcon->GetBounds(), cRect, cGraphics );
+}
+
+void ControlLook::DrawFieldIcon( Graphics& cGraphics, os::View* pcView, os::Image* pcIcon, const os::Rect& cRect, uint32 nState )
+{
+	DrawIcon( cGraphics, pcView, pcIcon, cRect, nState );
 }

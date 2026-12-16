@@ -95,6 +95,15 @@ public:
 	 *  own alpha.  For one-colour glyphs that follow the theme's colours,
 	 *  in place of SVG's currentColor. */
 	void Draw( Graphics& cGraphics, const os::Rect& cDst, const Colour& cTint ) const;
+	/** As Draw(), with pcTint optional (NULL: the image's own colours),
+	 *  and every colour's alpha multiplied by vOpacity (0 to 1): how a
+	 *  disabled control fades a many-coloured icon. */
+	void Draw( Graphics& cGraphics, const os::Rect& cDst, const Colour* pcTint, double vOpacity ) const;
+	/** True if every fill and stroke is one solid grey (black included,
+	 *  and what SVG's currentColor parses to): a glyph meant to be drawn
+	 *  in a control's text colour.  An icon with other colours, or a
+	 *  gradient, keeps its own. */
+	bool IsMonochrome() const;
 	/** As Draw(), straight into a cairo context: for code that draws with
 	 *  cairo and has no Graphics, such as the appserver's decorators.
 	 *  pcTint may be NULL.  psCairo's state is saved and restored; unlike
@@ -120,7 +129,7 @@ private:
 	SVGImage( const SVGImage& );
 	SVGImage& operator=( const SVGImage& );
 
-	void _Draw( Graphics& cGraphics, const os::Rect& cDst, const Colour* pcTint ) const;
+	void _Draw( Graphics& cGraphics, const os::Rect& cDst, const Colour* pcTint, double vAlpha ) const;
 
 	class Private;
 	Private* m;

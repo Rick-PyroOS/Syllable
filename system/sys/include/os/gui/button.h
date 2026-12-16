@@ -124,8 +124,13 @@ public:
 
 	/** The icon; the button takes ownership (deletes it), NULL for none.
 	 *  It is drawn at its own size unless SetIconSize() says otherwise,
-	 *  and greyed when the button is disabled. */
+	 *  and greyed when the button is disabled.  An os::VectorImage is
+	 *  drawn as vectors in the label's colour (if it is one-colour), so it
+	 *  follows hover, accent and disabled with no second image. */
 	void SetIcon( Image* pcIcon );
+	/** An SVG icon: a path (with a '/') to an SVG file, else a theme icon
+	 *  name such as "document-save" (os::VectorImage::FromTheme()). */
+	void SetIcon( const String& cIcon );
 	Image* GetIcon() const;
 	/** Take the icon back without deleting it. */
 	Image* ReleaseIcon();

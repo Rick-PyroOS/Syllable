@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Pyro icon: a new page.  One colour: controls draw it in their text colour
+     (os::VectorImage, ControlLook::DrawIcon()), so only its shape and alpha
+     count.  16x16, with its own padding. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <path d="M4 2.5 H9.5 L12.5 5.5 V13.5 H4 Z M9.5 2.5 V5.5 H12.5" fill="none" stroke="#000" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M8.25 7.5 V11.5 M6.25 9.5 H10.25" fill="none" stroke="#000" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

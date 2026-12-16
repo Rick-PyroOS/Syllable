@@ -23,6 +23,7 @@
 #include <graphics/textmetrics.h>
 
 #include "itemlistcore.h"
+#include <gui/vectorimage.h>
 
 #include <algorithm>
 #include <map>
@@ -164,6 +165,28 @@ static uint32 expander_state( const ItemData& sItem, uint32 nRowState )
 	return nState;
 }
 
+// An item's icon in cDst: its Image (a VectorImage in the row's text
+// colour cText), else its Bitmap
+static void draw_item_icon( graphics::Graphics& cGraphics, ItemList* pcList, const ItemData& sItem, const Rect& cDst,
+			    const graphics::Colour& cText, bool bEnabled )
+{
+	VectorImage* pcVector = dynamic_cast<VectorImage*>( sItem.pcImage );
+	if( pcVector != NULL )
+	{
+		pcVector->Draw( cGraphics, cDst, &cText, ( bEnabled || pcVector->IsMonochrome() ) ? 1.0 : 0.5 );
+		return;
+	}
+	if( sItem.pcImage != NULL )
+	{
+		ControlLook::Get()->DrawIcon( cGraphics, pcList, sItem.pcImage, cDst, bEnabled ? 0 : ControlLook::STATE_DISABLED );
+		return;
+	}
+	graphics::eOperator eOld = cGraphics.GetOperator();
+	cGraphics.SetOperator( graphics::OPERATOR_OVER );
+	cGraphics.DrawBitmap( sItem.pcIcon, sItem.pcIcon->GetBounds(), cDst );
+	cGraphics.SetOperator( eOld );
+}
+
 void ItemDelegate::DrawItem( graphics::Graphics& cGraphics, ItemList* pcList, const Rect& cRect, ItemIndex nIndex,
 			     const ItemData& sItem, uint32 nState )
 {
@@ -225,14 +248,12 @@ void ItemDelegate::DrawItem( graphics::Graphics& cGraphics, ItemList* pcList, co
 					pcLook->DrawCheckBox( cGraphics, pcList, cBox, check_state( sItem, nState ) );
 					cCell.left = cBox.right + 7.0f;
 				}
-				if( sItem.pcIcon != NULL )
+				if( sItem.pcIcon != NULL || sItem.pcImage != NULL )
 				{
 					float vIcon = pcList->GetIconSize();
 					float vTop = floor( cCell.top + ( cCell.Height() + 1.0f - vIcon ) / 2.0f );
-					graphics::eOperator eOld = cGraphics.GetOperator();
-					cGraphics.SetOperator( graphics::OPERATOR_OVER );
-					cGraphics.DrawBitmap( sItem.pcIcon, sItem.pcIcon->GetBounds(), Rect( cCell.left, vTop, cCell.left + vIcon - 1, vTop + vIcon - 1 ) );
-					cGraphics.SetOperator( eOld );
+					draw_item_icon( cGraphics, pcList, sItem, Rect( cCell.left, vTop, cCell.left + vIcon - 1, vTop + vIcon - 1 ), cText,
+							sItem.bEnabled && !( nState & ControlLook::STATE_DISABLED ) );
 					cCell.left += vIcon + 8.0f;
 				}
 				draw_line( cGraphics, cCell, sItem.cTitle, cText, pcList->GetColumnAlignment( 0 ) );
@@ -264,14 +285,12 @@ void ItemDelegate::DrawItem( graphics::Graphics& cGraphics, ItemList* pcList, co
 	}
 
 	// Icon
-	if( sItem.pcIcon != NULL )
+	if( sItem.pcIcon != NULL || sItem.pcImage != NULL )
 	{
 		float vIcon = pcList->GetIconSize();
 		float vTop = floor( r.top + ( r.Height() + 1.0f - vIcon ) / 2.0f );
-		graphics::eOperator eOld = cGraphics.GetOperator();
-		cGraphics.SetOperator( graphics::OPERATOR_OVER );
-		cGraphics.DrawBitmap( sItem.pcIcon, sItem.pcIcon->GetBounds(), Rect( r.left, vTop, r.left + vIcon - 1, vTop + vIcon - 1 ) );
-		cGraphics.SetOperator( eOld );
+		draw_item_icon( cGraphics, pcList, sItem, Rect( r.left, vTop, r.left + vIcon - 1, vTop + vIcon - 1 ), cText,
+				sItem.bEnabled && !( nState & ControlLook::STATE_DISABLED ) );
 		r.left += vIcon + 10.0f;
 	}
 
@@ -357,18 +376,18 @@ void ItemDelegate::DrawTile( graphics::Graphics& cGraphics, ItemList* pcList, co
 			nIconState |= ControlLook::STATE_ACTIVE;
 		pcLook->DrawIconItem( cGraphics, pcList, cHighlight, nIconState );
 	}
-	if( sItem.pcIcon != NULL )
+	if( sItem.pcIcon != NULL || sItem.pcImage != NULL )
 	{
 		float vRoom = std::min( cInner.Width() + 1.0f, vTextTop - 6.0f - cInner.top );
-		float vIcon = std::min( vRoom, std::max( pcList->GetIconSize(), sItem.pcIcon->GetBounds().Width() + 1.0f ) );
+		// A bitmap at its own size if larger; a vector image at the icon size
+		float vOwn = sItem.pcImage != NULL ? 0.0f : sItem.pcIcon->GetBounds().Width() + 1.0f;
+		float vIcon = std::min( vRoom, std::max( pcList->GetIconSize(), vOwn ) );
 		if( vIcon >= 8.0f )
 		{
 			float vLeft = floor( cInner.left + ( cInner.Width() + 1.0f - vIcon ) / 2.0f );
 			float vTop = floor( cInner.top + ( vTextTop - 6.0f - cInner.top - vIcon ) / 2.0f );
-			graphics::eOperator eOld = cGraphics.GetOperator();
-			cGraphics.SetOperator( graphics::OPERATOR_OVER );
-			cGraphics.DrawBitmap( sItem.pcIcon, sItem.pcIcon->GetBounds(), Rect( vLeft, vTop, vLeft + vIcon - 1, vTop + vIcon - 1 ) );
-			cGraphics.SetOperator( eOld );
+			draw_item_icon( cGraphics, pcList, sItem, Rect( vLeft, vTop, vLeft + vIcon - 1, vTop + vIcon - 1 ), cText,
+					sItem.bEnabled && !( nState & ControlLook::STATE_DISABLED ) );
 		}
 	}
 	draw_line( cGraphics, Rect( cInner.left, vTextTop, cInner.right, vTextTop + vLine - 1.0f ), sItem.cTitle, cText,

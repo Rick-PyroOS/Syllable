@@ -25,6 +25,7 @@ namespace os
 {
 
 class Bitmap;
+class Image;
 
 typedef int ItemIndex;
 
@@ -43,6 +44,10 @@ struct ItemData
 	String cAccessory;	///< quiet text at the right end (optional)
 	String cShortcut;	///< drawn as a key cap at the right end ("Ctrl+O", optional)
 	Bitmap* pcIcon;		///< not owned; drawn scaled to the icon size (optional)
+	/** Not owned; drawn in place of pcIcon (optional).  An os::VectorImage
+	 *  stays sharp at any icon size, and a one-colour one is drawn in the
+	 *  row's text colour (the selection's on a selected row). */
+	Image* pcImage;
 	Kind eKind;
 	bool bEnabled;
 	void* pUserData;	///< the app's
@@ -70,7 +75,7 @@ struct ItemData
 	};
 	Check eCheck;
 
-	ItemData() : pcIcon( NULL ), eKind( ROW ), bEnabled( true ), pUserData( NULL ), eExpander( EXPANDER_NONE ), nIndent( 0 ), eCheck( CHECK_NONE ) {}
+	ItemData() : pcIcon( NULL ), pcImage( NULL ), eKind( ROW ), bEnabled( true ), pUserData( NULL ), eExpander( EXPANDER_NONE ), nIndent( 0 ), eCheck( CHECK_NONE ) {}
 };
 
 /** Told about changes to an ItemModel.  ItemList is one. */
