@@ -92,7 +92,26 @@ public:
 	virtual os::Rect GetToolTipInsets( os::View* pcView, os::tooltip_style eStyle, os::tooltip_placement eSide );
 	virtual float GetToolTipArrowMargin( os::View* pcView );
 
+	// Per-view style: the class is looked up in the application's style
+	// file, then in the theme's "classes"
+	virtual bool GetStyleColour( os::View* pcView, os::style_role eRole, os::style_state eState, Colour& cColour );
+	virtual bool LoadStyle( const os::String& cPath );
+
 protected:
+	virtual float GetDefaultCornerRadius( os::View* pcView );
+	/** pcView's corner radii for cRect (GetCornerRadii()), each as the
+	 *  old whole-point radii were (floor()), plus vDelta, at least 0. */
+	void GetRadii( os::View* pcView, const os::Rect& cRect, float avRadii[4], float vDelta = 0.0f );
+	/** A rounded rectangle over the inclusive pixels of cRect (its path
+	 *  from left to right + 1), each corner its radius from avRadii. */
+	static void RoundRect( Shape& cShape, const os::Rect& cRect, const float avRadii[4] );
+	/** cColour shaded for a state the style has no colour of its own for:
+	 *  lighter by vHover, deeper by vPressed, back towards the window by
+	 *  vDisabled. */
+	void ShadeForState( Colour& cColour, float vHover, float vPressed, float vDisabled );
+	/** The icon tint for pcView: the style's "icon", else its "text",
+	 *  over cTint (the look's own) */
+	void StyleIconTint( os::View* pcView, uint32 nState, Colour& cTint );
 	/** cResult = cColour with each channel multiplied by vFactor (> 1 lightens, < 1 darkens), clamped to 0..1. */
 	static void Shade( Colour& cResult, const Colour& cColour, double vFactor );
 	/** cResult = cA * ( 1 - vMix ) + cB * vMix. */

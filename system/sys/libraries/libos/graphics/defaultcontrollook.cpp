@@ -47,7 +47,16 @@ using namespace graphics;
 class DefaultControlLook::Private
 {
 public:
-	Private() : m_cLock( "default_control_look_lock" ), m_bHaveMode( false ), m_bDark( false ), m_vCaretWidth( 0.0f )
+	// A style class: its colours by "role" or "role_state", and its radius
+	struct ClassStyle
+	{
+		ClassStyle() : vRadius( os::RADIUS_THEME ) {}
+		std::map<std::string, os::Color32_s> cColours;
+		float vRadius;
+	};
+
+	Private() : m_cLock( "default_control_look_lock" ), m_bHaveMode( false ), m_bDark( false ), m_vCaretWidth( 0.0f ),
+		m_vCornerRadius( os::RADIUS_THEME )
 	{
 	}
 
@@ -75,34 +84,81 @@ public:
 		m_bHaveMode = true;
 	}
 
-	// Reads the "controls" object of the theme's mode (the appserver's
-	// mode rules: a mode the theme doesn't have falls back to "light"),
-	// e.g.  "controls": { "warning": "#f9a825", "caret_width": 2 }.
-	// The caller holds m_cLock
+	// Reads the "controls" and "classes" of the theme's mode (the
+	// appserver's mode rules: a mode the theme doesn't have falls back to
+	// "light"), e.g.  "controls": { "warning": "#f9a825", "caret_width": 2 },
+	// then the same from the application's style file, if it loaded one,
+	// over them.  The caller holds m_cLock
 	void LoadControls()
 	{
 		m_cControlColours.clear();
 		m_cControlValues.clear();
+		m_cThemeClasses.clear();
+		m_cAppClasses.clear();
 		m_vCaretWidth = 0.0f;
+		m_vCornerRadius = os::RADIUS_THEME;
 
 		// A theme name is a file name in THEMES_DIR, never a path
-		if( m_cTheme == "" || strchr( m_cTheme.c_str(), '/' ) != NULL )
-			return;
+		if( m_cTheme != "" && strchr( m_cTheme.c_str(), '/' ) == NULL )
+		{
+			os::JSON cTheme;
+			if( cTheme.Load( os::String( "/system/config/themes/" ) + m_cTheme + ".json" ) == 0 && !cTheme.HasError() )
+				ReadMode( cTheme, m_cThemeClasses );
+		}
+		if( m_cAppStyle != "" )
+		{
+			os::JSON cStyle;
+			if( cStyle.Load( m_cAppStyle ) == 0 && !cStyle.HasError() )
+			{
+				// A style file's top-level "controls" and "classes" are
+				// for every mode; its "modes" (as a theme's) over them
+				if( cStyle.HasValue( "controls" ) )
+					ReadControls( cStyle.GetObject( "controls" ) );
+				if( cStyle.HasValue( "classes" ) )
+					ReadClasses( cStyle.GetObject( "classes" ), m_cAppClasses );
+				ReadMode( cStyle, m_cAppClasses );
+			}
+		}
+	}
 
-		os::JSON cTheme;
-		if( cTheme.Load( os::String( "/system/config/themes/" ) + m_cTheme + ".json" ) != 0 || cTheme.HasError() )
+	// The "controls" and "classes" of cDoc's "modes" object for the mode
+	void ReadMode( const os::JSON& cDoc, std::map<std::string, ClassStyle>& cClasses )
+	{
+		if( !cDoc.HasValue( "modes" ) )
 			return;
-		os::JSON cModes = cTheme.GetObject( "modes" );
+		os::JSON cModes = cDoc.GetObject( "modes" );
 		os::String cMode = m_cMode;
 		if( !cModes.HasValue( cMode.c_str() ) )
 			cMode = "light";
 		if( !cModes.HasValue( cMode.c_str() ) )
 			return;
 		os::JSON cColours = cModes.GetObject( cMode.c_str() );
-		if( !cColours.HasValue( "controls" ) )
-			return;
-		os::JSON cControls = cColours.GetObject( "controls" );
+		if( cColours.HasValue( "controls" ) )
+			ReadControls( cColours.GetObject( "controls" ) );
+		if( cColours.HasValue( "classes" ) )
+			ReadClasses( cColours.GetObject( "classes" ), cClasses );
+	}
 
+	// A radius in a theme: a number of points (0 to 32), or "pill"
+	static bool ReadRadius( const os::JSON& cObject, const char* pzName, float* pvRadius )
+	{
+		if( cObject.GetType( pzName ) == os::JSON::JSON_STRING )
+		{
+			if( cObject.GetString( pzName ) != "pill" )
+				return( false );
+			*pvRadius = os::RADIUS_PILL;
+			return( true );
+		}
+		const float v = cObject.GetFloat( pzName, -1.0f );
+		if( v < 0.0f || v > 32.0f )
+			return( false );
+		*pvRadius = v;
+		return( true );
+	}
+
+	// One "controls" object, over what is read already
+	void ReadControls( const os::JSON& cControls )
+	{
 		static const char* const apzColours[] = { "warning", "error", "caret", "selection_inactive", "selection_inactive_text",
 			"button", "button_hover", "button_pressed", "button_border", "highlight" };
 		const os::Color32_s sNone( 0, 0, 0, 0 );
@@ -124,9 +180,73 @@ public:
 			if( v >= asValues[i].vMin && v <= asValues[i].vMax )
 				m_cControlValues[asValues[i].pzName] = v;
 		}
-		m_vCaretWidth = cControls.GetFloat( "caret_width", 0.0f );
-		if( m_vCaretWidth < 0.0f || m_vCaretWidth > 8.0f )
-			m_vCaretWidth = 0.0f;	// nonsense: use the look's own
+		if( cControls.HasValue( "caret_width" ) )
+		{
+			const float v = cControls.GetFloat( "caret_width", 0.0f );
+			if( v > 0.0f && v <= 8.0f )	// else nonsense: the look's own
+				m_vCaretWidth = v;
+		}
+		if( cControls.HasValue( "corner_radius" ) )
+			ReadRadius( cControls, "corner_radius", &m_vCornerRadius );
+	}
+
+	// A "classes" object: { "close": { "background_hover": "#e8432e", "radius": "pill" } }
+	void ReadClasses( const os::JSON& cObject, std::map<std::string, ClassStyle>& cClasses )
+	{
+		const os::Color32_s sNone( 0, 0, 0, 0 );
+		for( int i = 0; i < cObject.CountMembers(); ++i )
+		{
+			const os::String cName = cObject.GetMemberName( i );
+			if( cObject.GetType( cName.c_str() ) != os::JSON::JSON_OBJECT )
+				continue;
+			os::JSON cClass = cObject.GetObject( cName.c_str() );
+			ClassStyle& sClass = cClasses[std::string( cName.c_str() )];
+			for( int j = 0; j < cClass.CountMembers(); ++j )
+			{
+				const os::String cKey = cClass.GetMemberName( j );
+				if( cKey == "radius" )
+				{
+					float v;
+					if( ReadRadius( cClass, "radius", &v ) )
+						sClass.vRadius = v;
+				}
+				else if( cClass.GetType( cKey.c_str() ) == os::JSON::JSON_STRING )
+					sClass.cColours[std::string( cKey.c_str() )] = cClass.GetColor32( cKey.c_str(), sNone );
+			}
+		}
+	}
+
+	// A class's colour for "role_state" in the app's style, then the theme;
+	// the caller holds m_cLock
+	bool FindClassColour( const os::String& cClass, const std::string& cKey, os::Color32_s* psColour )
+	{
+		std::map<std::string, ClassStyle>* apcLevels[] = { &m_cAppClasses, &m_cThemeClasses };
+		for( int i = 0; i < 2; ++i )
+		{
+			std::map<std::string, ClassStyle>::iterator c = apcLevels[i]->find( std::string( cClass.c_str() ) );
+			if( c == apcLevels[i]->end() )
+				continue;
+			std::map<std::string, os::Color32_s>::iterator k = c->second.cColours.find( cKey );
+			if( k != c->second.cColours.end() )
+			{
+				*psColour = k->second;
+				return( true );
+			}
+		}
+		return( false );
+	}
+
+	// A class's radius, app's style then theme's; RADIUS_THEME if neither
+	float FindClassRadius( const os::String& cClass )
+	{
+		std::map<std::string, ClassStyle>* apcLevels[] = { &m_cAppClasses, &m_cThemeClasses };
+		for( int i = 0; i < 2; ++i )
+		{
+			std::map<std::string, ClassStyle>::iterator c = apcLevels[i]->find( std::string( cClass.c_str() ) );
+			if( c != apcLevels[i]->end() && c->second.vRadius != os::RADIUS_THEME )
+				return( c->second.vRadius );
+		}
+		return( os::RADIUS_THEME );
 	}
 
 	// Locking: m_cLock guards the fields below, and is never held
@@ -140,6 +260,11 @@ public:
 	std::map<std::string, os::Color32_s> m_cControlColours;	// the mode's "controls" colours
 	std::map<std::string, float> m_cControlValues;	// its shading and motion numbers
 	float		m_vCaretWidth;	// its "caret_width", 0 if not set
+	float		m_vCornerRadius;	// its "corner_radius" (or RADIUS_PILL), RADIUS_THEME if not set
+	os::String	m_cAppStyle;	// the application's style file (LoadStyle()), "" for none
+
+	std::map<std::string, ClassStyle> m_cThemeClasses;	// the theme's "classes" for the mode
+	std::map<std::string, ClassStyle> m_cAppClasses;	// the application's style file's
 };
 
 // Where themes keep their files, as the appserver's config.cpp and the Pyro
@@ -182,7 +307,96 @@ void DefaultControlLook::Blend( Colour& cResult, const Colour& cA, const Colour&
 
 int DefaultControlLook::GetCornerRadius( os::View* pcView ) const
 {
-	return( 4 );
+	// The theme's "corner_radius" (a number; a pill needs the rect, so
+	// GetCornerRadii()), else 4
+	os::AutoLocker cLock( &m->m_cLock );
+
+	m->FetchTheme();
+	return( m->m_vCornerRadius >= 0.0f ? int( m->m_vCornerRadius ) : 4 );
+}
+
+float DefaultControlLook::GetDefaultCornerRadius( os::View* pcView )
+{
+	{
+		os::AutoLocker cLock( &m->m_cLock );
+
+		m->FetchTheme();
+		const os::String cClass = pcView != NULL ? pcView->GetStyleClass() : os::String();
+		if( !cClass.empty() )
+		{
+			const float v = m->FindClassRadius( cClass );
+			if( v != os::RADIUS_THEME )
+				return( v );
+		}
+		if( m->m_vCornerRadius != os::RADIUS_THEME )
+			return( m->m_vCornerRadius );
+	}
+	return( 4.0f );
+}
+
+bool DefaultControlLook::GetStyleColour( os::View* pcView, os::style_role eRole, os::style_state eState, Colour& cColour )
+{
+	if( pcView == NULL )
+		return( false );
+	if( ControlLook::GetStyleColour( pcView, eRole, eState, cColour ) )
+		return( true );
+	const os::String cClass = pcView->GetStyleClass();
+	if( cClass.empty() )
+		return( false );
+
+	os::AutoLocker cLock( &m->m_cLock );
+
+	m->FetchTheme();
+	os::Color32_s sColour;
+	if( !m->FindClassColour( cClass, std::string( os::style_role_name( eRole ) ) + os::style_state_suffix( eState ), &sColour ) )
+		return( false );
+	cColour = Colour( sColour.red / 255.0, sColour.green / 255.0, sColour.blue / 255.0, sColour.alpha / 255.0 );
+	return( true );
+}
+
+bool DefaultControlLook::LoadStyle( const os::String& cPath )
+{
+	// "" drops the application's style
+	os::JSON cStyle;
+	if( !cPath.empty() && ( cStyle.Load( cPath ) != 0 || cStyle.HasError() ) )
+		return( false );
+
+	os::AutoLocker cLock( &m->m_cLock );
+
+	m->m_cAppStyle = cPath;
+	m->m_bHaveMode = false;		// read again, with the style, at the next paint
+	return( true );
+}
+
+void DefaultControlLook::GetRadii( os::View* pcView, const os::Rect& cRect, float avRadii[4], float vDelta )
+{
+	GetCornerRadii( pcView, cRect, avRadii );
+	for( int i = 0; i < 4; ++i )
+		avRadii[i] = std::max( 0.0f, float( floor( avRadii[i] ) ) + vDelta );
+}
+
+void DefaultControlLook::RoundRect( Shape& cShape, const os::Rect& cRect, const float avRadii[4] )
+{
+	cShape.RoundRectangle( os::Rect( cRect.left, cRect.top, cRect.right + 1.0f, cRect.bottom + 1.0f ),
+			       avRadii[0], avRadii[1], avRadii[2], avRadii[3] );
+}
+
+void DefaultControlLook::StyleIconTint( os::View* pcView, uint32 nState, Colour& cTint )
+{
+	if( pcView == NULL || !pcView->HasStyle() )
+		return;
+	if( ResolveColour( pcView, os::STYLE_ICON, nState, cTint ) == 0 )
+		ResolveColour( pcView, os::STYLE_TEXT, nState, cTint );
+}
+
+void DefaultControlLook::ShadeForState( Colour& cColour, float vHover, float vPressed, float vDisabled )
+{
+	Shade( cColour, cColour, ( 1.0 + 0.08 * vHover * ( 1.0 - vPressed ) ) * ( 1.0 - 0.15 * vPressed ) );
+	if( vDisabled > 0.0f )
+	{
+		Colour cBase( Colour::COL_NORMAL );
+		Blend( cColour, cColour, cBase, 0.6 * vDisabled );
+	}
 }
 
 bool DefaultControlLook::IsDarkMode()
@@ -247,10 +461,12 @@ void DefaultControlLook::DrawLabel( Graphics& cGraphics, os::View* pcView, const
 	Colour cText( Colour::COL_TEXT );
 	if( nState & STATE_ON_ACCENT )
 		cText = Colour( Colour::COL_SELECTION_TEXT );
+	// The view's own text colour (gui/viewstyle.h), if it has one
+	const uint32 nStyled = ResolveColour( pcView, os::STYLE_TEXT, nState, cText );
 
 	// Disabled: disabled_opacity (40%) of the text shows, fading back
 	// as the control comes alive
-	const float vDisabled = StateLevel( pcView, nState, STATE_DISABLED );
+	const float vDisabled = ( nStyled & STYLED_DISABLED ) ? 0.0f : StateLevel( pcView, nState, STATE_DISABLED );
 	if( vDisabled > 0.0f )
 	{
 		Colour cNormal( Colour::COL_NORMAL );
@@ -280,13 +496,15 @@ void DefaultControlLook::DrawFocusRing( Graphics& cGraphics, os::View* pcView, c
 	if( !cRing.IsValid() )
 		return;
 
-	const float vRadius = std::max( 1.0f, float( GetCornerRadius( pcView ) ) - 0.5f );
+	float avRadii[4];
+	GetRadii( pcView, cRect, avRadii, -1.0f );
 	Colour cFocus( Colour::COL_FOCUS );
-	cFocus.m_nAlpha = vLevel * ( ( nState & STATE_INACTIVE_WINDOW ) ? 0.5 : 1.0 );
+	ResolveColour( pcView, os::STYLE_FOCUS, nState & ~STATE_FOCUSED, cFocus );
+	cFocus.m_nAlpha *= vLevel * ( ( nState & STATE_INACTIVE_WINDOW ) ? 0.5 : 1.0 );
 	PenStyle cPen( cFocus, vWidth );
 
 	Shape cShape;
-	cShape.RoundRectangle( cRing, vRadius );
+	RoundRect( cShape, cRing, avRadii );
 	cGraphics.PushState();
 	cGraphics.SetOperator( OPERATOR_OVER );
 	cGraphics.SetPen( cPen );
@@ -296,8 +514,9 @@ void DefaultControlLook::DrawFocusRing( Graphics& cGraphics, os::View* pcView, c
 
 void DefaultControlLook::DrawArrow( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, ArrowDirection eDirection, uint32 nState )
 {
-	// The text colour, faded when disabled
+	// The text colour (or the view's icon colour), faded when disabled
 	Colour cText( Colour::COL_TEXT );
+	StyleIconTint( pcView, nState & ~STATE_DISABLED, cText );
 	Colour cTint;
 	if( nState & STATE_DISABLED )
 	{
@@ -355,7 +574,12 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 	const bool bDisabled = ( nState & STATE_DISABLED ) != 0;
 	const bool bPressed = ( nState & ( STATE_ACTIVE | STATE_CHECKED ) ) != 0;
 	const bool bHover = ( nState & STATE_HOVER ) != 0 && !bDisabled;
-	const int nRadius = GetCornerRadius( pcView );
+	// The corners (the view's own, its class's or the theme's), and the
+	// same one point in, for the lines inside the border
+	float avRadii[4], avInner[4];
+	GetRadii( pcView, cRect, avRadii );
+	GetRadii( pcView, cRect, avInner, -1.0f );
+	const bool bStyled = pcView != NULL && pcView->HasStyle();
 	
 	// Stroke 1px lines on pixel centres, so they're crisp at 1x
 	os::Rect cBox = cRect;
@@ -368,7 +592,7 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 	Colour cShadow( Colour::COL_SHADOW );
 
 	Shape cOuter;
-	cOuter.RoundRectangle( cBox, nRadius );
+	RoundRect( cOuter, cBox, avRadii );
 
 	// No frame: nothing at all, but a light wash while pressed or on, so a
 	// click and a toggle still show
@@ -389,6 +613,44 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 	// then a soft wash of the text colour; pressed or on, a deeper one
 	if( ( nState & STATE_FLAT ) && !( nState & ( STATE_ACCENT | STATE_DESTRUCTIVE ) ) )
 	{
+		// A style's colours: its background always, its hover colour
+		// ("hover_background", or "background_hover") under the mouse,
+		// its pressed colour (or the hover one deeper) held down
+		Colour cBack, cHoverBack, cPressBack;
+		const bool bBack = bStyled && GetStyleColour( pcView, os::STYLE_BACKGROUND, os::STYLE_NORMAL, cBack );
+		const bool bHoverBack = bStyled && ( GetStyleColour( pcView, os::STYLE_HOVER_BACKGROUND, os::STYLE_NORMAL, cHoverBack ) ||
+					GetStyleColour( pcView, os::STYLE_BACKGROUND, os::STYLE_HOVER, cHoverBack ) );
+		if( bBack || bHoverBack )
+		{
+			const float vHoverLevel = bDisabled ? 0.0f : StateLevel( pcView, nState, STATE_HOVER );
+			const float vPressLevel = bDisabled ? 0.0f : std::max( StateLevel( pcView, nState, STATE_ACTIVE ), StateLevel( pcView, nState, STATE_CHECKED ) );
+			Colour cFillColour;
+			if( bBack )
+				cFillColour = cBack;
+			else
+			{
+				cFillColour = cHoverBack;
+				cFillColour.m_nAlpha = 0.0;
+			}
+			if( !bHoverBack )
+				Shade( cHoverBack, cBack, 1.08 );
+			if( !GetStyleColour( pcView, os::STYLE_BACKGROUND, os::STYLE_PRESSED, cPressBack ) )
+				Shade( cPressBack, cHoverBack, 0.85 );
+			Blend( cFillColour, cFillColour, cHoverBack, vHoverLevel );
+			Blend( cFillColour, cFillColour, cPressBack, vPressLevel );
+			if( bDisabled && bBack )
+				Blend( cFillColour, cFillColour, cBase, 0.6 );
+			if( cFillColour.m_nAlpha < 0.002 )
+				return;
+			FillStyleSolid cStyledFill( cFillColour );
+			cGraphics.PushState();
+			cGraphics.SetOperator( OPERATOR_OVER );
+			cGraphics.SetFillStyle( cStyledFill );
+			cGraphics.FillShape( cOuter );
+			cGraphics.PopState();
+			return;
+		}
+
 		// The wash fades in and out with the button's os::StateFader
 		const float vHoverWash = bDisabled ? 0.0f : StateLevel( pcView, nState, STATE_HOVER );
 		const float vPressWash = bDisabled ? 0.0f : std::max( StateLevel( pcView, nState, STATE_ACTIVE ), StateLevel( pcView, nState, STATE_CHECKED ) );
@@ -421,11 +683,14 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 			GetAccentColours( nState, cFillColour, cOn );
 		else
 			Shade( cFillColour, cBase, bRecessed ? 0.93 : 1.04 );
+		// The style's background, its states' colours fading in; a state
+		// it has no colour for is shaded as the look's own
+		const uint32 nFill = ResolveColour( pcView, os::STYLE_BACKGROUND, nState, cFillColour );
 		if( !bDisabled )
 		{
-			if( bPressed )
+			if( bPressed && !( nFill & ( STYLED_PRESSED | STYLED_CHECKED ) ) )
 				Shade( cFillColour, cFillColour, bFilled ? 0.85 : 0.9 );
-			else if( bHover )
+			else if( bHover && !bPressed && !( nFill & STYLED_HOVER ) )
 				Shade( cFillColour, cFillColour, bFilled ? 1.1 : 1.04 );
 		}
 		FillStyleSolid cPlainFill( cFillColour );
@@ -441,7 +706,7 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 				Colour cInnerShadow = cShadow;
 				cInnerShadow.m_nAlpha = bPressed ? 0.55 : 0.35;
 				Shape cInner;
-				cInner.RoundRectangle( cInnerBox, nRadius > 1 ? nRadius - 1 : 0 );
+				RoundRect( cInner, cInnerBox, avInner );
 				PenStyle cInnerPen( cInnerShadow, 1.0 );
 				cGraphics.SetPen( cInnerPen );
 				cGraphics.DrawShape( cInner );
@@ -459,6 +724,7 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 			cBorder = Colour( Colour::COL_ICON_SELECTED );
 		else
 			cBorder = cShadow;
+		ResolveColour( pcView, os::STYLE_BORDER, nState, cBorder );
 		PenStyle cBorderPen( cBorder, ( nState & STATE_DEFAULT ) && !bDisabled ? 1.5 : 1.0 );
 		cGraphics.SetPen( cBorderPen );
 		cGraphics.DrawShape( cOuter );
@@ -478,12 +744,15 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 		}
 		else
 			GetAccentColours( nState, cFillColour, cOn );
+		const uint32 nFill = ResolveColour( pcView, os::STYLE_BACKGROUND, nState, cFillColour );
 		if( !bDisabled )
 		{
 			// Lighter on hover and deeper pressed, fading as the
-			// button's os::StateFader says
-			const float vHoverLevel = StateLevel( pcView, nState, STATE_HOVER );
-			const float vPressLevel = std::max( StateLevel( pcView, nState, STATE_ACTIVE ), StateLevel( pcView, nState, STATE_CHECKED ) );
+			// button's os::StateFader says (unless the style has
+			// colours of its own for those)
+			const float vHoverLevel = ( nFill & STYLED_HOVER ) ? 0.0f : StateLevel( pcView, nState, STATE_HOVER );
+			const float vPressLevel = ( nFill & ( STYLED_PRESSED | STYLED_CHECKED ) ) ? 0.0f :
+						  std::max( StateLevel( pcView, nState, STATE_ACTIVE ), StateLevel( pcView, nState, STATE_CHECKED ) );
 			Shade( cFillColour, cFillColour, ( 1.0 + 0.1 * vHoverLevel * ( 1.0 - vPressLevel ) ) * ( 1.0 - 0.15 * vPressLevel ) );
 		}
 		Colour cTop, cBottom;
@@ -497,6 +766,7 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 
 		Colour cEdge;
 		Shade( cEdge, cFillColour, 0.8 );
+		ResolveColour( pcView, os::STYLE_BORDER, nState, cEdge );
 		PenStyle cEdgePen( cEdge, 1.0 );
 		cGraphics.SetPen( cEdgePen );
 		cGraphics.DrawShape( cOuter );
@@ -513,11 +783,42 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 
 	Colour cRaised, cHoverFill, cPressedFill, cEdge;
 	GetButtonLadder( cRaised, cHoverFill, cPressedFill, cEdge );
+	// The view's style replaces the ladder's rungs: its background, a step
+	// lighter on hover and deeper pressed unless it has colours for those
+	Colour cStyle, cCheckedFill, cDisabledFill;
+	bool bCheckedStyle = false, bDisabledStyle = false;
+	if( bStyled )
+	{
+		if( GetStyleColour( pcView, os::STYLE_BACKGROUND, os::STYLE_NORMAL, cStyle ) )
+		{
+			cRaised = cStyle;
+			Shade( cHoverFill, cStyle, 1.08 );
+			Shade( cPressedFill, cStyle, 0.85 );
+		}
+		if( GetStyleColour( pcView, os::STYLE_BACKGROUND, os::STYLE_HOVER, cStyle ) )
+			cHoverFill = cStyle;
+		if( GetStyleColour( pcView, os::STYLE_BACKGROUND, os::STYLE_PRESSED, cStyle ) )
+			cPressedFill = cStyle;
+		bCheckedStyle = GetStyleColour( pcView, os::STYLE_BACKGROUND, os::STYLE_CHECKED, cCheckedFill );
+		bDisabledStyle = GetStyleColour( pcView, os::STYLE_BACKGROUND, os::STYLE_DISABLED, cDisabledFill );
+		if( GetStyleColour( pcView, os::STYLE_BORDER, os::STYLE_NORMAL, cStyle ) )
+			cEdge = cStyle;
+	}
 	Colour cFillColour;
 	Blend( cFillColour, cRaised, cHoverFill, vHover );
-	Blend( cFillColour, cFillColour, cPressedFill, vPressed );
-	// Disabled: flat, part way back to the window
-	Blend( cFillColour, cFillColour, cBase, 0.6 * vDisabled );
+	if( bCheckedStyle )
+	{
+		// On and held down apart: the checked colour, then pressed over it
+		Blend( cFillColour, cFillColour, cCheckedFill, StateLevel( pcView, nState, STATE_CHECKED ) );
+		Blend( cFillColour, cFillColour, cPressedFill, StateLevel( pcView, nState, STATE_ACTIVE ) );
+	}
+	else
+		Blend( cFillColour, cFillColour, cPressedFill, vPressed );
+	// Disabled: flat, part way back to the window (or the style's colour)
+	if( bDisabledStyle )
+		Blend( cFillColour, cFillColour, cDisabledFill, vDisabled );
+	else
+		Blend( cFillColour, cFillColour, cBase, 0.6 * vDisabled );
 
 	// A slight vertical gradient, lighter at the top; it turns over as the
 	// button goes down, and flattens when disabled
@@ -534,6 +835,17 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 	Blend( cBorder, cEdge, cBase, 0.5 * vDisabled );
 	if( !IsDarkMode() )
 		Blend( cBorder, cBorder, Colour( Colour::COL_TEXT ), 0.22 * vHover );
+	if( bStyled )
+	{
+		// The style's border colours for the states, fading in as the
+		// fill does
+		if( GetStyleColour( pcView, os::STYLE_BORDER, os::STYLE_HOVER, cStyle ) )
+			Blend( cBorder, cBorder, cStyle, vHover );
+		if( GetStyleColour( pcView, os::STYLE_BORDER, os::STYLE_PRESSED, cStyle ) )
+			Blend( cBorder, cBorder, cStyle, vPressed );
+		if( GetStyleColour( pcView, os::STYLE_BORDER, os::STYLE_DISABLED, cStyle ) )
+			Blend( cBorder, cBorder, cStyle, vDisabled );
+	}
 	Colour cBorderBottom;
 	Shade( cBorderBottom, cBorder, IsDarkMode() ? 0.7 : 0.8 );
 	Blend( cBorderBottom, cBorder, cBorderBottom, 1.0 - vPressed );
@@ -542,7 +854,7 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 	cBorderFill.AddColourStop( 0.0, cBorder );
 	cBorderFill.AddColourStop( 1.0, cBorderBottom );
 	Shape cRing;
-	cRing.RoundRectangle( cRect, nRadius + 0.5 );
+	RoundRect( cRing, cRect, avRadii );
 	cGraphics.SetFillStyle( cBorderFill );
 	cGraphics.FillShape( cRing );
 
@@ -554,7 +866,7 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 		cFill.AddColourStop( 0.0, cTop );
 		cFill.AddColourStop( 1.0, cBottom );
 		Shape cInsideShape;
-		cInsideShape.RoundRectangle( cInside, std::max( 0.0, nRadius - 0.5 ) );
+		RoundRect( cInsideShape, cInside, avInner );
 		cGraphics.SetFillStyle( cFill );
 		cGraphics.FillShape( cInsideShape );
 	}
@@ -562,15 +874,15 @@ void DefaultControlLook::DrawButton( Graphics& cGraphics, os::View* pcView, cons
 	// A 1px highlight along the top inside edge, so it looks raised: gone
 	// while pressed (it looks pushed in) and when disabled
 	const double vHighlight = GetThemeControlValue( "highlight_alpha", IsDarkMode() ? 0.10f : 0.8f ) * ( 1.0 - vPressed ) * ( 1.0 - vDisabled );
-	if( vHighlight > 0.01 && cInside.Width() > nRadius * 2.0f )
+	if( vHighlight > 0.01 && cInside.Width() > avRadii[0] + avRadii[1] )
 	{
 		Colour cHighlight;
 		if( !GetThemeControlColour( "highlight", cHighlight ) )
 			cHighlight = cShine;
 		cHighlight.m_nAlpha = vHighlight;
 		Shape cLine;
-		cLine.MoveTo( os::Point( cInside.left + nRadius, cInside.top + 0.5f ) );
-		cLine.LineTo( os::Point( cInside.right - nRadius, cInside.top + 0.5f ) );
+		cLine.MoveTo( os::Point( cInside.left + avRadii[0], cInside.top + 0.5f ) );
+		cLine.LineTo( os::Point( cInside.right - avRadii[1], cInside.top + 0.5f ) );
 		PenStyle cHighlightPen( cHighlight, 1.0 );
 		cGraphics.PushState();
 		cGraphics.SetOperator( OPERATOR_OVER );
@@ -606,6 +918,8 @@ void DefaultControlLook::DrawCheckBox( Graphics& cGraphics, os::View* pcView, co
 
 	Colour cAccent, cMark;
 	GetAccentColours( nState, cAccent, cMark );
+	if( pcView != NULL && pcView->HasStyle() )
+		ResolveColour( pcView, os::STYLE_ICON, nState & ~( STATE_CHECKED | STATE_PARTIAL ), cMark );
 	cMark.m_nAlpha *= vOn;
 	const float s = std::min( cRect.Width(), cRect.Height() ) + 1.0f;
 	const float x = cRect.left + ( cRect.Width() + 1.0f - s ) / 2.0f;
@@ -646,6 +960,8 @@ void DefaultControlLook::DrawRadioButton( Graphics& cGraphics, os::View* pcView,
 	// (colour only: the dot keeps its size as it fades)
 	Colour cAccent, cDot;
 	GetAccentColours( nState, cAccent, cDot );
+	if( pcView != NULL && pcView->HasStyle() )
+		ResolveColour( pcView, os::STYLE_ICON, nState & ~STATE_CHECKED, cDot );
 	cDot.m_nAlpha *= vOn;
 	const float s = std::min( cRect.Width(), cRect.Height() ) + 1.0f;
 	const float vCx = cRect.left + ( cRect.Width() + 1.0f ) / 2.0f;
@@ -972,7 +1288,10 @@ void DefaultControlLook::DrawTextField( Graphics& cGraphics, os::View* pcView, c
 		}
 	}
 	else if( bFocused )
+	{
 		cRing = Colour( Colour::COL_FOCUS );
+		ResolveColour( pcView, os::STYLE_FOCUS, nState & ~STATE_FOCUSED, cRing );
+	}
 	const bool bRing = bValidation || bFocused;
 	// Full strength, or faded (disabled, or only focused in an inactive window)
 	const bool bStrongRing = bRing && !bDisabled && ( bValidation || !bInactive );
@@ -994,13 +1313,15 @@ void DefaultControlLook::DrawTextField( Graphics& cGraphics, os::View* pcView, c
 		return;
 	}
 
-	const int nRadius = GetCornerRadius( pcView );
+	float avRadii[4], avInner[4];
+	GetRadii( pcView, cRect, avRadii );
+	GetRadii( pcView, cRect, avInner, -1.0f );
 
 	// Stroke 1px lines on pixel centres, so they're crisp at 1x
 	os::Rect cBox = cRect;
 	cBox.Resize( 0.5f, 0.5f, -0.5f, -0.5f );
 	Shape cOuter;
-	cOuter.RoundRectangle( cBox, nRadius );
+	RoundRect( cOuter, cBox, avRadii );
 
 	// Levels from the field's os::StateFader: the focus ring fades in and
 	// hover fades both ways
@@ -1011,7 +1332,8 @@ void DefaultControlLook::DrawTextField( Graphics& cGraphics, os::View* pcView, c
 	// ladder: fields are holes, buttons bumps), part way to the window's
 	// colour when disabled
 	Colour cBackground( Colour::COL_TEXT_BACKGROUND );
-	if( bDisabled )
+	const uint32 nBackground = ResolveColour( pcView, os::STYLE_BACKGROUND, nState, cBackground );
+	if( bDisabled && !( nBackground & STYLED_DISABLED ) )
 		Blend( cBackground, cBackground, cNormal, 0.6 );
 	FillStyleSolid cFill( cBackground );
 	cGraphics.SetFillStyle( cFill );
@@ -1019,7 +1341,7 @@ void DefaultControlLook::DrawTextField( Graphics& cGraphics, os::View* pcView, c
 
 	// Sunk in: a soft shadow inside the top edge, two lines fading down
 	const double vInsetAlpha = GetThemeControlValue( "inset_alpha", bDark ? 0.35f : 0.12f ) * ( bDisabled ? 0.4 : 1.0 );
-	if( vInsetAlpha > 0.01 && cBox.Width() > nRadius * 2.0f && cBox.Height() > 4.0f )
+	if( vInsetAlpha > 0.01 && cBox.Width() > avRadii[0] + avRadii[1] && cBox.Height() > 4.0f )
 	{
 		cGraphics.PushState();
 		cGraphics.SetOperator( OPERATOR_OVER );
@@ -1047,7 +1369,8 @@ void DefaultControlLook::DrawTextField( Graphics& cGraphics, os::View* pcView, c
 		cTarget = Colour( Colour::COL_SHADOW );
 	Colour cBorder;
 	Blend( cBorder, cNormal, cTarget, bDisabled ? 0.45 : 0.9 );
-	if( vHover > 0.0f )
+	const uint32 nBorder = ResolveColour( pcView, os::STYLE_BORDER, nState & ~STATE_FOCUSED, cBorder );
+	if( vHover > 0.0f && !( nBorder & STYLED_HOVER ) )
 	{
 		Colour cText( Colour::COL_TEXT );
 		Blend( cBorder, cBorder, cText, 0.25 * vHover );
@@ -1076,7 +1399,7 @@ void DefaultControlLook::DrawTextField( Graphics& cGraphics, os::View* pcView, c
 			cInner.m_nAlpha = bValidation ? 0.4 : 0.9 * vFocus;
 
 			Shape cInnerShape;
-			cInnerShape.RoundRectangle( cInnerBox, nRadius > 1 ? nRadius - 1 : 1 );
+			RoundRect( cInnerShape, cInnerBox, avInner );
 			PenStyle cInnerPen( cInner, 1.0 );
 			cGraphics.PushState();
 			cGraphics.SetOperator( OPERATOR_OVER );
@@ -1828,6 +2151,7 @@ void DefaultControlLook::DrawCaret( Graphics& cGraphics, os::View* pcView, const
 	Colour cColour;
 	if( !GetThemeControlColour( "caret", cColour ) )
 		cColour = Colour( Colour::COL_TEXT );
+	ResolveColour( pcView, os::STYLE_CARET, nState, cColour );
 	if( nState & STATE_INACTIVE_WINDOW )
 	{
 		Colour cBackground( Colour::COL_TEXT_BACKGROUND );
@@ -1856,6 +2180,8 @@ void DefaultControlLook::GetSelectionColours( os::View* pcView, uint32 nState, C
 	{
 		cBackground = Colour( Colour::COL_SELECTION );
 		cText = Colour( Colour::COL_SELECTION_TEXT );
+		ResolveColour( pcView, os::STYLE_SELECTION, nState, cBackground );
+		ResolveColour( pcView, os::STYLE_SELECTION_TEXT, nState, cText );
 		return;
 	}
 
@@ -1883,6 +2209,8 @@ void DefaultControlLook::DrawFieldGlyph( Graphics& cGraphics, os::View* pcView, 
 	// strength while pressed
 	Colour cText( Colour::COL_TEXT );
 	Colour cBackground( Colour::COL_TEXT_BACKGROUND );
+	StyleIconTint( pcView, nState & ( STATE_DISABLED | STATE_INACTIVE_WINDOW ), cText );
+	ResolveColour( pcView, os::STYLE_BACKGROUND, nState & ( STATE_DISABLED | STATE_INACTIVE_WINDOW ), cBackground );
 	double vFade;
 	if( nState & STATE_DISABLED )
 		vFade = 0.7;
@@ -2258,7 +2586,20 @@ void DefaultControlLook::DrawIndicatorBox( Graphics& cGraphics, os::View* pcView
 		cShape.CloseShape();
 	}
 	else
-		cShape.RoundRectangle( cBox, 3.0 );
+	{
+		// 3 points unless the view has a radius of its own
+		float avRadii[4] = { 3.0f, 3.0f, 3.0f, 3.0f };
+		if( pcView != NULL && pcView->HasStyle() )
+		{
+			const os::Rect cSquare( x, y, x + s - 1.0f, y + s - 1.0f );
+			float avOwn[4];
+			GetCornerRadii( pcView, cSquare, avOwn );
+			for( int i = 0; i < 4; ++i )
+				if( pcView->GetCornerRadius( os::view_corner( i ) ) != os::RADIUS_THEME )
+					avRadii[i] = avOwn[i];
+		}
+		RoundRect( cShape, cBox, avRadii );
+	}
 
 	// Levels from the control's os::StateFader: the accent fades in as it
 	// turns on, hover fades; pressed is at once.  A tri-state box's mixed
@@ -2271,9 +2612,11 @@ void DefaultControlLook::DrawIndicatorBox( Graphics& cGraphics, os::View* pcView
 	// border, the accent border on hover
 	Colour cNormal( Colour::COL_NORMAL );
 	Colour cOffFill( Colour::COL_TEXT_BACKGROUND );
-	if( bDisabled )
+	// The style's box colour for off (its checked colour is the on fill)
+	const uint32 nOffStyled = ResolveColour( pcView, os::STYLE_BACKGROUND, nState & ~( STATE_CHECKED | STATE_PARTIAL ), cOffFill );
+	if( bDisabled && !( nOffStyled & STYLED_DISABLED ) )
 		Blend( cOffFill, cOffFill, cNormal, 0.6 );
-	else if( bPressed )
+	else if( bPressed && !( nOffStyled & STYLED_PRESSED ) )
 	{
 		Colour cText( Colour::COL_TEXT );
 		Blend( cOffFill, cOffFill, cText, 0.1 );
@@ -2283,7 +2626,12 @@ void DefaultControlLook::DrawIndicatorBox( Graphics& cGraphics, os::View* pcView
 	if( !bDisabled )		// a little towards the text, so an empty box isn't faint
 		Blend( cOffBorder, cOffBorder, Colour( Colour::COL_TEXT ), IsDarkMode() ? 0.25 : 0.1 );
 	GetAccentColours( nState, cAccent, cOn );
+	// The style's checked background is the on colour (and its hover border)
+	Colour cStyleOn;
+	if( pcView != NULL && pcView->HasStyle() && GetStyleColour( pcView, os::STYLE_BACKGROUND, os::STYLE_CHECKED, cStyleOn ) )
+		cAccent = cStyleOn;
 	Blend( cOffBorder, cOffBorder, cAccent, vHover );
+	ResolveColour( pcView, os::STYLE_BORDER, nState & ~( STATE_CHECKED | STATE_PARTIAL ), cOffBorder );
 
 	// On: the accent, lighter on hover, deeper while pressed
 	Colour cOnFill, cOnBorder;

@@ -34,6 +34,7 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 	toolTipsView = NULL;
 	notificationsView = NULL;
 	splittersView = NULL;
+	stylesView = NULL;
 	animationView = NULL;
 	chartsView = NULL;
 	iconsView = NULL;
@@ -62,6 +63,7 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 	m_pcTabView->AppendLazyTab("Notifications", [this, cFrame]() { return (os::View*)(notificationsView = new NotificationsLayoutView(cFrame)); });
 	m_pcTabView->AppendLazyTab("Rich Text", [this, cFrame]() { return (os::View*)(richTextView = new RichTextLayoutView(cFrame)); });
 	m_pcTabView->AppendLazyTab("Splitters", [this, cFrame]() { return (os::View*)(splittersView = new SplittersLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Styles", [this, cFrame]() { return (os::View*)(stylesView = new StylesLayoutView(cFrame)); });
 	m_pcTabView->AppendLazyTab("Table", [this, cFrame]() { return (os::View*)(tableView = new TableLayoutView(cFrame)); });
 	m_pcTabView->AppendLazyTab("Tooltips", [this, cFrame]() { return (os::View*)(toolTipsView = new ToolTipsLayoutView(cFrame)); });
 	m_pcTabView->AppendLazyTab("Tree", [this, cFrame]() { return (os::View*)(treeView = new TreeLayoutView(cFrame)); });

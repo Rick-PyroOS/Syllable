@@ -51,6 +51,11 @@ public:
 	void Rectangle( const os::Point& cFrom, const os::Point& cTo );
 	void RoundRectangle( const os::Point cP1, const os::Point cP2, const int nRadius = 5 );
 	void RoundRectangle( const os::Rect cRect, const int nRadius = 5  );
+	/** A closed rectangle with each corner its own circular arc, clockwise
+	 *  from the top left.  cRect's edges are the path (not inclusive
+	 *  pixels, as the int form takes them); a radius is cut to half the
+	 *  shorter side, and 0 is a square corner. */
+	void RoundRectangle( const os::Rect& cRect, double vTopLeft, double vTopRight, double vBottomRight, double vBottomLeft );
 
 	void MoveRelTo( const os::Point& cTo );
 	void LineRelTo( const os::Point& cTo );

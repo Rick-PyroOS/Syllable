@@ -50,6 +50,21 @@ public:
 
 	Font *m_pcFont;
 
+	// Per-view style, made on first use (most views have none)
+	struct Style
+	{
+		Style() : nSet( 0 ), cClass()
+		{
+			for( int i = 0; i < 4; ++i )
+				avRadius[i] = RADIUS_THEME;
+		}
+		uint64 nSet;	// bit role * STYLE_STATE_COUNT + state: asColours[] holds a colour
+		Color32_s asColours[STYLE_ROLE_COUNT * STYLE_STATE_COUNT];
+		float avRadius[4];
+		String cClass;
+	};
+	Style* m_pcStyle;
+
 	int m_nBeginPaintCount;
 	int __unused;
 

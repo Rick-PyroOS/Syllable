@@ -37,6 +37,7 @@
 #include <gui/region.h>
 #include <gui/colors.h>		// the palette, here before it had its own header
 #include <gui/viewflags.h>
+#include <gui/viewstyle.h>
 #include <gui/viewevents.h>
 #include <graphics/graphics.h>
 
@@ -172,6 +173,19 @@ public:
 
     void		SetResizeMask( uint32 nFlags );
     uint32		GetResizeMask()	const;
+
+      // Per-view style (gui/viewstyle.h): this view's colours and corner
+      // radius in place of the theme's.  Each setter repaints the view.
+    void		SetStyleColour( style_role eRole, const Color32_s& sColour, style_state eState = STYLE_NORMAL );
+    void		ClearStyleColour( style_role eRole, style_state eState = STYLE_NORMAL );
+    bool		GetStyleColour( style_role eRole, style_state eState, Color32_s* psColour ) const;
+    void		ClearStyle();	///< Every colour, the radius and the class
+    void		SetCornerRadius( float vRadius );	///< All four; RADIUS_THEME or RADIUS_PILL too
+    void		SetCornerRadii( float vTopLeft, float vTopRight, float vBottomRight, float vBottomLeft );
+    float		GetCornerRadius( view_corner eCorner = CORNER_TOP_LEFT ) const;	///< RADIUS_THEME if not set
+    void		SetStyleClass( const String& cClass );	///< A class in the theme or the application's style file
+    String		GetStyleClass() const;
+    bool		HasStyle() const;	///< Anything set at all
     
     void		Show( bool bVisible = true );
     void		Hide() { Show( false ); }

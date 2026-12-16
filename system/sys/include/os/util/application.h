@@ -116,6 +116,12 @@ public:
 
 	const Catalog* GetCatalog() const;
 	void SetCatalog( Catalog* pcCatalog );
+	/** Load a style file for the whole application: the theme file's
+	 *  "controls" and "classes" (gui/viewstyle.h), over the theme's.
+	 *  Call it before opening windows (or Invalidate() them after).
+	 *  "" drops it.
+	 * \return false if the file couldn't be read. */
+	bool LoadStyle( const String& cPath );
 	bool SetCatalog( const String& cCatalogName );
 
 	Locale* GetApplicationLocale() const;

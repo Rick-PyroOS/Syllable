@@ -115,7 +115,7 @@ public:
 		double vX, vY;
 		uint32 nState;
 		bool bPlaceholder;
-		uint32 anColours[4];	// text, background, selection back and text: a theme switch redraws
+		uint32 anColours[5];	// text, background, selection back and text, placeholder: a theme or style change redraws
 		double vGutter;		// the line numbers' width
 		bool operator==( const Key& k ) const
 		{
@@ -1117,14 +1117,20 @@ void TextField::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 		sKey.vGutter = vGutter;
 		sKey.nState = nState & ( ControlLook::STATE_DISABLED | ControlLook::STATE_FOCUSED | ControlLook::STATE_INACTIVE_WINDOW );
 		sKey.bPlaceholder = bPlaceholder;
+		// The field's own colours, if it has a style (gui/viewstyle.h)
 		graphics::Colour cText( graphics::Colour::COL_TEXT );
 		graphics::Colour cBackground( graphics::Colour::COL_TEXT_BACKGROUND );
+		const uint32 nTextStyled = pcLook->ResolveColour( this, STYLE_TEXT, nState, cText );
+		pcLook->ResolveColour( this, STYLE_BACKGROUND, nState, cBackground );
+		graphics::Colour cPlaceholder = mix( cText, cBackground, ( nState & ControlLook::STATE_DISABLED ) ? 0.7 : 0.5 );
+		pcLook->ResolveColour( this, STYLE_PLACEHOLDER, nState, cPlaceholder );
 		graphics::Colour cSelBack, cSelText;
 		pcLook->GetSelectionColours( this, nState, cSelBack, cSelText );
 		sKey.anColours[0] = pack_colour( cText );
 		sKey.anColours[1] = pack_colour( cBackground );
 		sKey.anColours[2] = pack_colour( cSelBack );
 		sKey.anColours[3] = pack_colour( cSelText );
+		sKey.anColours[4] = pack_colour( cPlaceholder );
 		if( !m->bDrawnValid || !( sKey == m->sDrawn ) )
 		{
 			cairo_t* cr = cairo_create( m->psSurface );
@@ -1144,13 +1150,13 @@ void TextField::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 			}
 			if( bPlaceholder )
 			{
-				sStyle.sText = to_text_colour( mix( cText, cBackground, ( nState & ControlLook::STATE_DISABLED ) ? 0.7 : 0.5 ) );
+				sStyle.sText = to_text_colour( cPlaceholder );
 				sStyle.bDrawSelection = false;
 				m->pcPlaceholder->Draw( cr, sKey.vX, vY, 0, sGeo.vLineHeight, sStyle );
 			}
 			else
 			{
-				sStyle.sText = to_text_colour( ( nState & ControlLook::STATE_DISABLED ) ? mix( cText, cBackground, 0.55 ) : cText );
+				sStyle.sText = to_text_colour( ( ( nState & ControlLook::STATE_DISABLED ) && !( nTextStyled & ControlLook::STYLED_DISABLED ) ) ? mix( cText, cBackground, 0.55 ) : cText );
 				sStyle.sSelectionBackground = to_text_colour( cSelBack );
 				sStyle.sSelectionText = to_text_colour( cSelText );
 				sStyle.bDrawSelection = ( nState & ControlLook::STATE_FOCUSED ) != 0;
