@@ -7,8 +7,8 @@
 #include <sys/stat.h>
 #include <util/string.h>
 #include "./provider.h"
-#include "posix/fcntl.h"
-#include "storage/directory.h"
+#include <posix/fcntl.h>
+#include <storage/directory.h>
 
 /*
  * These are inline so a plugin .so can use them without linking against

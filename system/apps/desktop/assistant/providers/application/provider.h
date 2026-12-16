@@ -2,10 +2,10 @@
 #define APPLICATION_PROVIDER_H
 
 #include "../provider.h"
-#include "storage/nodemonitor.h"
-#include "syllable/inttypes.h"
-#include "util/handler.h"
-#include "util/variant.h"
+#include <storage/nodemonitor.h>
+#include <syllable/inttypes.h>
+#include <util/handler.h>
+#include <util/variant.h>
 #include <vector>
 
 using namespace assistant;
@@ -24,11 +24,15 @@ public:
 	status_t Initialize();
 	status_t Launch( const Result &result );
 
-	const os::Settings& Settings() const;
+	os::Settings Settings() const;
 	status_t Watch();
 	status_t RebuildCache();
 	status_t SaveSettings();
 	os::View *SettingsView();
+	std::vector<Result> GetResults() {
+		return m_cCache;
+	};
+
 	// std::vector<assistant::Action> GetActions();
 	void WriteCache();
 public:
@@ -51,8 +55,6 @@ private:
 	os::Settings m_cSettings;
 	std::vector<os::String> m_cPaths;
 	int m_nFuzzyScore;
-
-
 	std::vector<os::NodeMonitor*> m_cNodeMonitors;
 };
 

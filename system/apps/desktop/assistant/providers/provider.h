@@ -33,7 +33,15 @@ namespace assistant{
 class Provider : public os::Handler
 {
 public:
-	Provider( const os::String cName ) : Handler( cName ),m_pcApp(NULL),m_nPlugin(-1) {};
+	enum KIND {
+		Application,
+		File,
+		CalendarEvent,
+		Command,
+	};
+
+public:
+	Provider( const os::String cName, KIND eKind ) : Handler( cName ),m_pcApp(NULL),m_nPlugin(-1) {};
 	virtual ~Provider() {};
 public:
 	image_id GetPluginId()
@@ -65,17 +73,18 @@ public:
 private:
 	os::Looper* m_pcApp;
 	image_id	m_nPlugin;
-
+	KIND		m_eKind;
 public:
 
 	virtual status_t Initialize() = 0;
 	virtual std::vector<Result> Process( const os::Variant & ) = 0;
 	virtual status_t Launch( const Result & ) = 0;
-	virtual const os::Settings& Settings() const = 0;
+	virtual os::Settings Settings() const = 0;
 	virtual status_t Watch() = 0;
 	virtual status_t RebuildCache() = 0;
 	virtual os::View *SettingsView() = 0;
 	virtual void WriteCache() = 0;
+	virtual std::vector<Result> GetResults() = 0;
 };
 
 typedef Provider* init_provider_plugin( os::Path cPluginFile );

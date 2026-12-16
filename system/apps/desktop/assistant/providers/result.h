@@ -5,6 +5,7 @@
 #include <gui/image.h>
 #include <map>
 #include <tr1/memory>
+#include "action.h"
 
 namespace assistant
 {
@@ -18,7 +19,6 @@ typedef std::tr1::shared_ptr<os::Image> IconPtr;
 class Result
 {
 public:
-	//TODO: use a GCC primative to see if you can get the caller name instead of passing it.
 	Result() : m_vScore( 0.0f )
 	{
 	}
@@ -29,7 +29,7 @@ public:
 		os::String name,
 		os::String description,
 		os::Image *icon = NULL,
-		float score = 0.0f ) : m_cProvider(provider), m_cName(name), m_cDescription(description),m_pcIcon(icon),m_cMetaData(),m_vScore(score)
+		float score = 0.0f ) : m_cProvider(provider), m_cName(name), m_cDescription(description),m_pcIcon(icon),m_cMetaData(),m_vScore(score),m_cActions()
 	{
 	}
 
@@ -38,7 +38,7 @@ public:
 		os::String name,
 		os::String description,
 		const IconPtr& icon,
-		float score = 0.0f ) : m_cProvider(provider), m_cName(name), m_cDescription(description),m_pcIcon(icon),m_cMetaData(),m_vScore(score)
+		float score = 0.0f ) : m_cProvider(provider), m_cName(name), m_cDescription(description),m_pcIcon(icon),m_cMetaData(),m_vScore(score), m_cActions()
 	{
 	}
 
@@ -56,6 +56,7 @@ public:
 	{
 		return m_cDescription;
 	}
+
 
 	const std::map<os::String, os::String> &metaData() const
 	{
@@ -94,6 +95,10 @@ public:
 		return m_vScore;
 	}
 
+	void addAction(const assistant::Action& action){
+		m_cActions.push_back(action);
+	}
+
 public:
 	const bool Valid() const
 	{
@@ -107,6 +112,7 @@ private:
 	IconPtr m_pcIcon;
 	std::map<os::String, os::String> m_cMetaData;
 	float m_vScore;
+	std::vector<assistant::Action> m_cActions;
 };
 
 /* Highest score first, for std::stable_sort */

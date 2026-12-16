@@ -23,7 +23,9 @@ private:
 	bool OkToQuit();
 	TopView* m_pcView;
 	os::Message* m_pcEscapeMessage;
+	os::Message* m_pcShowMessage;
 	os::ShortcutKey m_cEscapeShortcutKey;
+	os::ShortcutKey m_ShowShortcutKey;
 };
 
 #endif

@@ -7,7 +7,6 @@
 #include <posix/errno.h>
 #include <storage/nodemonitor.h>
 #include <syllable/inttypes.h>
-#include <gui/listview.h>
 #include <gui/slider.h>
 #include <posix/fcntl.h>
 #include <posix/stat.h>
@@ -15,13 +14,18 @@
 #include <storage/diriterator.h>
 #include <gui/view.h>
 #include <gui/layoutview.h>
-#include <gui/imagebutton.h>
 #include <gui/stringview.h>
 #include "provider.h"
 #include "../helpers.h"
-#include "../../fuzzy.h"
-#include "util/exceptions.h"
-
+#include "../action.h"
+#include <gui/theme.h>
+#include <util/exceptions.h>
+#include <util/fuzzystring.h>
+#include <algorithm>
+#include <iostream>
+#include <iterator>
+#include <vector>
+#include <gui/button.h>
 using namespace assistant;
 
 enum
@@ -32,7 +36,7 @@ enum
 /* Installing an app fires many node-monitor events; rebuild once they settle */
 static const bigtime_t REBUILD_DELAY = 500000;
 
-ApplicationProvider::ApplicationProvider() : Provider( "ApplicationProvider" ),
+ApplicationProvider::ApplicationProvider() : Provider( "ApplicationProvider",Provider::KIND::Application ),
 	m_pcManager(NULL), m_cSettings( ( os::SeekableIO* )NULL ), m_nFuzzyScore(5)
 {
 
@@ -49,7 +53,8 @@ status_t ApplicationProvider::Initialize()
 		return EINVAL;
 	}
 
-	os::String path = SettingsDirectory( GetName() );
+	os::Handler* handler = dynamic_cast<os::Handler*>(this);
+	os::String path = SettingsDirectory( handler->GetName() );
 	if (!IsDirectory(path)){
 		MakeDirectories(path);
 	}
@@ -93,9 +98,11 @@ ApplicationProvider::~ApplicationProvider()
 		m_pcManager->Put();
 	}
 
-	if( GetLooper() != NULL )
+	os::Looper* looper = dynamic_cast<os::Looper*>(this);
+	if( looper != NULL )
 	{
-		GetLooper()->RemoveTimer( this, TIMER_REBUILD );
+		os::Handler* handler = dynamic_cast<os::Handler*>(this);
+		looper->RemoveTimer( handler, TIMER_REBUILD );
 	}
 
 	//nomodel-begin -- This is choosing the wrong functions
@@ -152,24 +159,35 @@ void ApplicationProvider::LoadApplicationDirectories()
 std::vector<Result> ApplicationProvider::Process( const os::Variant& cCookie )
 {
 	os::String cName = cCookie.AsString();
-	std::vector<Result> results;
+	std::vector<assistant::Result> results;
+	std::vector<assistant::Result> cache = m_cCache;
+
 	if( cName.empty() )
 	{
 		return results;
 	}
 
-	//nomodel-begin -- Don't use copy_if, untested on 4.1.2
-	for( std::vector<Result>::const_iterator i = m_cCache.begin(); i != m_cCache.end(); ++i )
-	{
-		int score = 0;
-		if( fts::fuzzy_match( cName.c_str(), i->name().c_str(), score ) && score > m_nFuzzyScore )
-		{
-			Result result = *i;
-			result.setScore( ( float )score );
-			results.push_back( result );
-		}
+	os::FuzzyString string = {cName};
+
+	for (assistant::Result& res : cache){
+		res.setScore(string.GetScore(res.name()));
 	}
-	//nomodel-end
+
+	results.clear();
+	std::copy_if(cache.begin(),cache.end(),std::back_inserter(results), [this](const assistant::Result result){
+		return result.score() > m_nFuzzyScore;
+	});
+
+	for (Result& result : results){
+			result.addAction(Action {
+					"Open in FileBrowser",
+					os::ShortcutKey("SUPER+ENTER"),
+					[result]() {
+						os::String cPath = result.metaData( "path" );
+						printf("%s\n",cPath.c_str());
+					}
+			});
+	}
 	return results;
 }
 
@@ -191,7 +209,8 @@ status_t ApplicationProvider::WatchPath( const os::String path )
 	os::NodeMonitor* monitor = NULL;
 
 	//nomodel
-	if (!(monitor = new os::NodeMonitor( path, NWATCH_ALL, this ))){
+	os::Handler* handler = dynamic_cast<os::Handler*>(this);
+	if (!(monitor = new os::NodeMonitor( path, NWATCH_ALL, handler ))){
 		return ENOMEM;
 	}
 
@@ -211,8 +230,11 @@ void ApplicationProvider::HandleMessage( os::Message* pcMessage )
 		case os::M_NODE_MONITOR:
 		{
 			/* Restart the timer so a burst of events causes one rebuild */
-			GetLooper()->RemoveTimer( this, TIMER_REBUILD );
-			GetLooper()->AddTimer( this, TIMER_REBUILD, REBUILD_DELAY, true );
+			os::Handler* handler = dynamic_cast<os::Handler*>(this);
+			os::Looper* looper = handler->GetLooper();
+
+			looper->RemoveTimer( handler, TIMER_REBUILD );
+			looper->AddTimer( handler, TIMER_REBUILD, REBUILD_DELAY, true );
 			break;
 		}
 		case M_FUZZY_CHANGED:
@@ -227,7 +249,7 @@ void ApplicationProvider::HandleMessage( os::Message* pcMessage )
 		}
 		//TODO: M_APPLICATION_PATH_ADDED / M_APPLICATION_PATH_REMOVED need a path picker
 		default:
-			Provider::HandleMessage( pcMessage );
+//			Provider::HandleMessage( pcMessage );
 			break;
 	}
 }
@@ -272,7 +294,8 @@ status_t ApplicationProvider::RebuildCache()
 			pcItemIcon = NULL;
 		}
 
-		Result result = Result( GetName(), cList.GetName( i ), cList.GetCategory( i ), pcItemIcon, 1.0f );
+		os::Handler* handler = dynamic_cast<os::Handler*>(this);
+		Result result = Result( handler->GetName(), cList.GetName( i ), cList.GetCategory( i ), pcItemIcon, 1.0f );
 		result.addMetaData( std::pair<os::String, os::String>( "path", cList.GetPath( i ) ) );
 		cache.push_back( result );
 		seen.insert( cList.GetPath( i ) );
@@ -300,8 +323,9 @@ status_t ApplicationProvider::RebuildCache()
 			}
 
 			//nomodel -- FIXME: RGC - This means that any binary can be added, we should check the signature of the app to determine if it is a Syllable compiled application.
+			os::Handler* handler = dynamic_cast<os::Handler*>(this);
 			os::String applicationName = os::Path( applicationPath ).GetLeaf();
-			Result result = Result( GetName(), applicationName, path, pcItemIcon, 1.0f );
+			Result result = Result( handler->GetName(), applicationName, path, pcItemIcon, 1.0f );
 			result.addMetaData( std::pair<os::String, os::String>( "path", applicationPath ) );
 			cache.push_back( result );
 			seen.insert( applicationPath );
@@ -351,7 +375,7 @@ std::vector<os::String> ApplicationProvider::GetApplications( const os::String& 
 	return paths;
 }
 
-const os::Settings& ApplicationProvider::Settings() const
+os::Settings ApplicationProvider::Settings() const
 {
 	return m_cSettings;
 }
@@ -364,20 +388,17 @@ os::View* ApplicationProvider::SettingsView()
 
 
 	os::VLayoutNode* paths = new os::VLayoutNode( "pathsNode" );
-	os::ListView* pathsListView = new os::ListView( os::Rect(), "Paths" );
-	pathsListView->InsertColumn( "Path", 100 );
-	for( std::vector<os::String>::const_iterator i = m_cPaths.begin(); i != m_cPaths.end(); ++i )
-	{
-		os::ListViewStringRow* row = new os::ListViewStringRow();
-		row->AppendString( *i );
-		pathsListView->InsertRow( row );
-	}
+
+
 
 	os::HLayoutNode* buttonNode = new os::HLayoutNode( "pathsButtonNode" );
-	os::ImageButton* pathsAddButton = new os::ImageButton( os::Rect(), "addButton", "Add", new os::Message( M_APPLICATION_PATH_ADDED ), NULL );
-	os::ImageButton* pathsRemoveButton = new os::ImageButton( os::Rect(), "removeButton", "Remove", new os::Message( M_APPLICATION_PATH_REMOVED ), NULL );
-	pathsAddButton->SetTarget( this );
-	pathsRemoveButton->SetTarget( this );
+	os::Button* pathsAddButton = new os::Button( os::Rect(), "addButton", "Add", new os::Message( M_APPLICATION_PATH_ADDED ));
+	pathsAddButton->SetFrameStyle(os::Button::FRAME_NONE);
+	pathsAddButton->SetIcon(os::Theme::GetInstance()->GetThemeGlyph("add")->ToBitmapImage(os::IPoint(8,8)));
+
+	os::Button* pathsRemoveButton = new os::Button( os::Rect(), "removeButton", "Remove", new os::Message( M_APPLICATION_PATH_REMOVED ) );
+	pathsAddButton->SetTarget( dynamic_cast<os::Handler*>(this));
+	pathsRemoveButton->SetTarget( dynamic_cast<os::Handler*>(this));
 	buttonNode->AddChild( new os::HLayoutSpacer( "", 0.8 ) );
 	buttonNode->AddChild( pathsAddButton );
 	buttonNode->AddChild( new os::HLayoutSpacer( "", 5, 5 ) );
@@ -385,14 +406,11 @@ os::View* ApplicationProvider::SettingsView()
 
 
 	//nomodel-begin -- Paths will never be deleted
-	paths->AddChild( pathsListView, 0.8 );
 	paths->AddChild( buttonNode );
 	root->AddChild( paths );
 	//nomodel-end
 
 	os::VLayoutNode* binaryListNode = new os::VLayoutNode( "" );
-	os::ListView* binaryListView = new os::ListView( os::Rect(), "Applications" );
-	binaryListView->InsertColumn( "Applications", 100 );
 
 	/* Safe to read the cache: this runs on the provider thread, like RebuildCache */
 	for( std::vector<Result>::const_iterator i = m_cCache.begin(); i != m_cCache.end(); ++i )
@@ -401,14 +419,10 @@ os::View* ApplicationProvider::SettingsView()
 		//TODO: use this for M_APPLICATION_VISIBILITY_TOGGLED
 		bool enabled = true;
 		m_cSettings.FindBool( name.c_str(), &enabled );
-
-		os::ListViewStringRow* row = new os::ListViewStringRow();
-		row->AppendString( name );
-		binaryListView->InsertRow( row, false );
+		
 	}
 
     //nomodel -- This is not an issue with delete
-	binaryListNode->AddChild( binaryListView );
 	root->AddChild( binaryListNode );
 
 	os::VLayoutNode* fuzzyScoreNode = new os::VLayoutNode( "fuzzyScoreNode" );
@@ -416,7 +430,7 @@ os::View* ApplicationProvider::SettingsView()
 	os::Slider* fuzzySlider = new os::Slider( os::Rect(), "fuzzyScore", new os::Message( M_FUZZY_CHANGED ) );
 	fuzzySlider->SetMinMax( 0, 10 );
 	fuzzySlider->SetValue( m_nFuzzyScore, false );
-	fuzzySlider->SetTarget( this );
+	fuzzySlider->SetTarget( dynamic_cast<os::Handler*>(this ));
 	fuzzyScoreNode->AddChild( fuzzyScoreDescription );
 	fuzzyScoreNode->AddChild( fuzzySlider );
 
@@ -434,6 +448,7 @@ extern "C"
 {
 Provider* init_provider_plugin( os::Path cPluginFile )
 {
-	return( new ApplicationProvider() );
+	ApplicationProvider* provider = new ApplicationProvider();
+	return( dynamic_cast<Provider*>(provider));
 }
 }

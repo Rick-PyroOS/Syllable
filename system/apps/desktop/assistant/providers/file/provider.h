@@ -2,11 +2,11 @@
 #define FILE_PROVIDER_H
 
 #include "../provider.h"
-#include "storage/nodemonitor.h"
-#include "syllable/inttypes.h"
-#include "util/handler.h"
-#include "util/locker.h"
-#include "util/variant.h"
+#include <storage/nodemonitor.h>
+#include <syllable/inttypes.h>
+#include <util/handler.h>
+#include <util/locker.h>
+#include <util/variant.h>
 #include <vector>
 
 using namespace assistant;
@@ -17,6 +17,10 @@ public:
 	FileProvider();
 	virtual ~FileProvider();
 
+	std::vector<Result> GetResults(){
+		return {};
+	}
+	
 	std::vector<Result> Process( const os::Variant & );
 	status_t Initialize();
 	status_t Launch( const Result &result );
