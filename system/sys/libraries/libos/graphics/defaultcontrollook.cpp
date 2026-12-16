@@ -19,6 +19,7 @@
 
 
 #include <graphics/defaultcontrollook.h>
+#include <gui/vectorimage.h>
 #include <graphics/colour.h>
 #include <graphics/fillstyle.h>
 #include <graphics/penstyle.h>
@@ -379,6 +380,87 @@ void DefaultControlLook::RoundRect( Shape& cShape, const os::Rect& cRect, const 
 {
 	cShape.RoundRectangle( os::Rect( cRect.left, cRect.top, cRect.right + 1.0f, cRect.bottom + 1.0f ),
 			       avRadii[0], avRadii[1], avRadii[2], avRadii[3] );
+}
+
+void DefaultControlLook::FieldGlyphTint( os::View* pcView, uint32 nState, bool bClickable, Colour& cTint )
+{
+	Colour cText( Colour::COL_TEXT );
+	Colour cBackground( Colour::COL_TEXT_BACKGROUND );
+	StyleIconTint( pcView, nState & ( STATE_DISABLED | STATE_INACTIVE_WINDOW ), cText );
+	ResolveColour( pcView, os::STYLE_BACKGROUND, nState & ( STATE_DISABLED | STATE_INACTIVE_WINDOW ), cBackground );
+	double vFade;
+	if( nState & STATE_DISABLED )
+		vFade = 0.7;
+	else if( bClickable && ( nState & STATE_ACTIVE ) )
+		vFade = 0.0;
+	else if( bClickable && ( nState & STATE_HOVER ) )
+		vFade = 0.2;
+	else
+		vFade = 0.45;
+	Blend( cTint, cText, cBackground, vFade );
+}
+
+SVGImage* DefaultControlLook::FindIcon( const os::String& cName )
+{
+	if( cName.empty() || strchr( cName.c_str(), '/' ) != NULL )
+		return( NULL );
+	// The theme's name under m_cLock, then nothing held from here on
+	const os::String cTheme = GetThemeName();
+	static const char* const apzDirs[] = { "/icons/", "/controls/" };
+	for( int i = 0; i < 2; ++i )
+	{
+		SVGImage* pcIcon = NULL;
+		if( cTheme != "" && strchr( cTheme.c_str(), '/' ) == NULL )
+			pcIcon = SVGImage::Load( os::String( THEMES_DIR ) + "/" + cTheme + apzDirs[i] + cName + ".svg" );
+		if( pcIcon == NULL && cTheme != FALLBACK_THEME )
+			pcIcon = SVGImage::Load( os::String( THEMES_DIR ) + "/" + FALLBACK_THEME + apzDirs[i] + cName + ".svg" );
+		if( pcIcon != NULL )
+			return( pcIcon );
+	}
+	return( NULL );
+}
+
+void DefaultControlLook::DrawIcon( Graphics& cGraphics, os::View* pcView, os::Image* pcIcon, const os::Rect& cRect, uint32 nState )
+{
+	os::VectorImage* pcVector = dynamic_cast<os::VectorImage*>( pcIcon );
+	if( pcVector == NULL || !cRect.IsValid() )
+	{
+		ControlLook::DrawIcon( cGraphics, pcView, pcIcon, cRect, nState );
+		return;
+	}
+	// As DrawLabel() colours the label: the icon goes with it
+	Colour cTint( ( nState & STATE_ON_ACCENT ) ? Colour::COL_SELECTION_TEXT : Colour::COL_TEXT );
+	uint32 nStyled = ResolveColour( pcView, os::STYLE_ICON, nState, cTint );
+	if( nStyled == 0 )
+		nStyled = ResolveColour( pcView, os::STYLE_TEXT, nState, cTint );
+	const float vDisabled = ( nStyled & STYLED_DISABLED ) ? 0.0f : StateLevel( pcView, nState, STATE_DISABLED );
+	const double vKeep = GetThemeControlValue( "disabled_opacity", 0.4f );
+	double vOpacity = 1.0;
+	if( vDisabled > 0.0f )
+	{
+		Colour cNormal( Colour::COL_NORMAL );
+		Blend( cTint, cTint, cNormal, ( 1.0 - vKeep ) * vDisabled );
+		// A many-coloured icon fades instead
+		if( !pcVector->IsMonochrome() && !pcVector->HasTint() )
+			vOpacity = 1.0 - ( 1.0 - vKeep ) * vDisabled;
+	}
+	pcVector->Draw( cGraphics, cRect, &cTint, vOpacity );
+}
+
+void DefaultControlLook::DrawFieldIcon( Graphics& cGraphics, os::View* pcView, os::Image* pcIcon, const os::Rect& cRect, uint32 nState )
+{
+	os::VectorImage* pcVector = dynamic_cast<os::VectorImage*>( pcIcon );
+	if( pcVector == NULL )
+	{
+		ControlLook::DrawFieldIcon( cGraphics, pcView, pcIcon, cRect, nState );
+		return;
+	}
+	// The glyphs' quiet colour; clickable ones (the field has a message or
+	// menu for them) strengthen under the mouse, as the clear glyph does
+	Colour cTint;
+	FieldGlyphTint( pcView, nState, ( nState & ( STATE_HOVER | STATE_ACTIVE ) ) != 0, cTint );
+	const bool bMono = pcVector->IsMonochrome() || pcVector->HasTint();
+	pcVector->Draw( cGraphics, cRect, &cTint, ( !bMono && ( nState & STATE_DISABLED ) ) ? 0.5 : 1.0 );
 }
 
 void DefaultControlLook::StyleIconTint( os::View* pcView, uint32 nState, Colour& cTint )
@@ -2207,21 +2289,8 @@ void DefaultControlLook::DrawFieldGlyph( Graphics& cGraphics, os::View* pcView, 
 	// The text colour, part way to the field's background: quieter than
 	// the text.  The clear glyph is a button: stronger on hover, full
 	// strength while pressed
-	Colour cText( Colour::COL_TEXT );
-	Colour cBackground( Colour::COL_TEXT_BACKGROUND );
-	StyleIconTint( pcView, nState & ( STATE_DISABLED | STATE_INACTIVE_WINDOW ), cText );
-	ResolveColour( pcView, os::STYLE_BACKGROUND, nState & ( STATE_DISABLED | STATE_INACTIVE_WINDOW ), cBackground );
-	double vFade;
-	if( nState & STATE_DISABLED )
-		vFade = 0.7;
-	else if( eGlyph == FIELD_GLYPH_CLEAR && ( nState & STATE_ACTIVE ) )
-		vFade = 0.0;
-	else if( eGlyph == FIELD_GLYPH_CLEAR && ( nState & STATE_HOVER ) )
-		vFade = 0.2;
-	else
-		vFade = 0.45;
 	Colour cTint;
-	Blend( cTint, cText, cBackground, vFade );
+	FieldGlyphTint( pcView, nState, eGlyph == FIELD_GLYPH_CLEAR, cTint );
 
 	// The theme's glyph: controls/search.svg, controls/clear.svg
 	const char* pzName = ( eGlyph == FIELD_GLYPH_SEARCH ) ? "search" : "clear";
@@ -2260,6 +2329,9 @@ void DefaultControlLook::DrawFieldGlyph( Graphics& cGraphics, os::View* pcView, 
 		cCross.LineTo( os::Point( x0 + 10.25f * k, y0 + 10.25f * k ) );
 		cCross.MoveTo( os::Point( x0 + 10.25f * k, y0 + 5.75f * k ) );
 		cCross.LineTo( os::Point( x0 + 5.75f * k, y0 + 10.25f * k ) );
+		// The cross in the field's background, cut out of the disc
+		Colour cBackground( Colour::COL_TEXT_BACKGROUND );
+		ResolveColour( pcView, os::STYLE_BACKGROUND, nState & ( STATE_DISABLED | STATE_INACTIVE_WINDOW ), cBackground );
 		PenStyle cPen( cBackground, 1.5 * k );
 		cGraphics.SetPen( cPen );
 		cGraphics.DrawShape( cCross );

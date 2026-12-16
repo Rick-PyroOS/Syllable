@@ -32,6 +32,7 @@
 #include "notifications/view.h"
 #include "splitters/view.h"
 #include "styles/view.h"
+#include "vectoricons/view.h"
 #include "animation/view.h"
 #include "charts/view.h"
 #include "richtext/view.h"
@@ -83,6 +84,7 @@ private:
 	NotificationsLayoutView* notificationsView;
 	SplittersLayoutView* splittersView;
 	StylesLayoutView* stylesView;
+	VectorIconsLayoutView* vectorIconsView;
 	AnimationLayoutView* animationView;
 	ChartsLayoutView* chartsView;
 	IconsLayoutView* iconsView;

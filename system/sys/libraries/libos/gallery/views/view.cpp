@@ -35,6 +35,7 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 	notificationsView = NULL;
 	splittersView = NULL;
 	stylesView = NULL;
+	vectorIconsView = NULL;
 	animationView = NULL;
 	chartsView = NULL;
 	iconsView = NULL;
@@ -68,6 +69,7 @@ WidgetGalleryView::WidgetGalleryView(const os::Rect& cFrame) : os::View(cFrame, 
 	m_pcTabView->AppendLazyTab("Tooltips", [this, cFrame]() { return (os::View*)(toolTipsView = new ToolTipsLayoutView(cFrame)); });
 	m_pcTabView->AppendLazyTab("Tree", [this, cFrame]() { return (os::View*)(treeView = new TreeLayoutView(cFrame)); });
 	m_pcTabView->AppendLazyTab("Text Fields", [this, cFrame]() { return (os::View*)(fieldsView = new FieldsLayoutView(cFrame)); });
+	m_pcTabView->AppendLazyTab("Vector Icons", [this, cFrame]() { return (os::View*)(vectorIconsView = new VectorIconsLayoutView(cFrame)); });
 	m_pcTabView->AppendLazyTab("Views", [this, cFrame]() { return (os::View*)(viewsView = new ViewsLayoutView(cFrame)); });
 
 	m_pcRootNode->AddChild(m_pcTabView,1);

@@ -13,6 +13,7 @@
  */
 
 #include <string.h>
+#include <gui/vectorimage.h>
 #include <gui/textfield.h>
 #include <gui/animate.h>
 #include <gui/statefader.h>
@@ -146,6 +147,7 @@ public:
 	String cFontDescription;
 
 	Icon aeIcon[2];
+	Image* apcIconImage[2];	// ICON_IMAGE's, owned
 	Menu* apcIconMenu[2];
 	Message* apcIconMessage[2];
 	Menu* pcContextMenu;	// the app's, not owned
@@ -206,6 +208,7 @@ public:
 		nPrefChars = 20;
 		nMaxLength = 0;
 		aeIcon[0] = aeIcon[1] = ICON_NONE;
+		apcIconImage[0] = apcIconImage[1] = NULL;
 		apcIconMenu[0] = apcIconMenu[1] = NULL;
 		apcIconMessage[0] = apcIconMessage[1] = NULL;
 		pcContextMenu = NULL;
@@ -230,7 +233,10 @@ public:
 		*pbAlive = false;
 		_FreeBuffer();
 		for( int i = 0; i < 2; ++i )
+		{
 			delete apcIconMessage[i];
+			delete apcIconImage[i];
+		}
 		delete pcChangedMessage;
 		delete pcCancelMessage;
 		delete pcDefaultMenu;
@@ -830,10 +836,38 @@ bool TextField::CanRedo() const
 
 void TextField::SetIcon( Side eSide, Icon eIcon )
 {
+	if( eIcon != ICON_IMAGE )
+	{
+		delete m->apcIconImage[eSide];
+		m->apcIconImage[eSide] = NULL;
+	}
+	else if( m->apcIconImage[eSide] == NULL )
+		eIcon = ICON_NONE;
 	m->aeIcon[eSide] = eIcon;
 	m->bDrawnValid = false;
 	Invalidate();
 	Flush();
+}
+
+void TextField::SetIcon( Side eSide, Image* pcImage )
+{
+	if( pcImage != m->apcIconImage[eSide] )
+		delete m->apcIconImage[eSide];
+	m->apcIconImage[eSide] = pcImage;
+	m->aeIcon[eSide] = pcImage != NULL ? ICON_IMAGE : ICON_NONE;
+	m->bDrawnValid = false;
+	Invalidate();
+	Flush();
+}
+
+void TextField::SetIcon( Side eSide, const String& cIcon )
+{
+	if( cIcon.empty() )
+		SetIcon( eSide, (Image*)NULL );
+	else if( strchr( cIcon.c_str(), '/' ) != NULL )
+		SetIcon( eSide, (Image*)VectorImage::Load( cIcon ) );
+	else
+		SetIcon( eSide, (Image*)VectorImage::FromTheme( cIcon ) );
 }
 
 void TextField::SetIconMenu( Side eSide, Menu* pcMenu )
@@ -1078,6 +1112,14 @@ void TextField::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 			nGlyphState |= ControlLook::STATE_HOVER;
 		if( m->ePressed == ePart )
 			nGlyphState |= ControlLook::STATE_ACTIVE;
+		if( m->aeIcon[i] == ICON_IMAGE )
+		{
+			// Hover and press only when clicking it does something
+			if( m->apcIconMenu[i] == NULL && m->apcIconMessage[i] == NULL )
+				nGlyphState &= ~( ControlLook::STATE_HOVER | ControlLook::STATE_ACTIVE );
+			pcLook->DrawFieldIcon( cGraphics, this, m->apcIconImage[i], r, nGlyphState );
+			continue;
+		}
 		pcLook->DrawFieldGlyph( cGraphics, this, r, m->aeIcon[i] == ICON_SEARCH ? ControlLook::FIELD_GLYPH_SEARCH : ControlLook::FIELD_GLYPH_CLEAR, nGlyphState );
 	}
 	if( sGeo.cClear.IsValid() )

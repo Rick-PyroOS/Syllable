@@ -96,6 +96,9 @@ public:
 	// file, then in the theme's "classes"
 	virtual bool GetStyleColour( os::View* pcView, os::style_role eRole, os::style_state eState, Colour& cColour );
 	virtual bool LoadStyle( const os::String& cPath );
+	virtual SVGImage* FindIcon( const os::String& cName );
+	virtual void DrawIcon( Graphics& cGraphics, os::View* pcView, os::Image* pcIcon, const os::Rect& cRect, uint32 nState );
+	virtual void DrawFieldIcon( Graphics& cGraphics, os::View* pcView, os::Image* pcIcon, const os::Rect& cRect, uint32 nState );
 
 protected:
 	virtual float GetDefaultCornerRadius( os::View* pcView );
@@ -112,6 +115,9 @@ protected:
 	/** The icon tint for pcView: the style's "icon", else its "text",
 	 *  over cTint (the look's own) */
 	void StyleIconTint( os::View* pcView, uint32 nState, Colour& cTint );
+	/** The quiet colour of a text field's glyphs (DrawFieldGlyph()):
+	 *  bClickable glyphs strengthen on hover and press. */
+	void FieldGlyphTint( os::View* pcView, uint32 nState, bool bClickable, Colour& cTint );
 	/** cResult = cColour with each channel multiplied by vFactor (> 1 lightens, < 1 darkens), clamped to 0..1. */
 	static void Shade( Colour& cResult, const Colour& cColour, double vFactor );
 	/** cResult = cA * ( 1 - vMix ) + cB * vMix. */

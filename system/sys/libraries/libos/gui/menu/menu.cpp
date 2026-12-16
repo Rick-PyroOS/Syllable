@@ -606,24 +606,6 @@ Rect MenuItem::GetGutterFrame() const
 	return Rect( vLeft, cFrame.top, vLeft + pcMenu->_GetColumnWidth( 0 ) - ICON_TO_TEXT_SPACE - 1.0f, cFrame.bottom );
 }
 
-// Draw an Image (a BitmapImage) scaled into cDst
-static void draw_menu_image( graphics::Graphics& cGraphics, View* pcView, Image* pcImage, const Rect& cDst )
-{
-	BitmapImage* pcBitmapImage = dynamic_cast<BitmapImage*>( pcImage );
-	if( pcBitmapImage == NULL )
-	{
-		pcImage->Draw( cDst.LeftTop(), cGraphics );
-		return;
-	}
-	Bitmap* pcBitmap = pcBitmapImage->LockBitmap();
-	if( pcBitmap != NULL )
-	{
-		const Point cSize = pcBitmapImage->GetSize();
-		cGraphics.DrawBitmap( pcBitmap, Rect( 0.0f, 0.0f, cSize.x - 1.0f, cSize.y - 1.0f ), cDst );
-	}
-	pcBitmapImage->UnlockBitmap();
-}
-
 /** Draws the os::MenuItem with the graphics::ControlLook.
  * \par Description:
  *	The highlight (DrawMenuItem()), the icon in the gutter, the label, the
@@ -665,7 +647,7 @@ void MenuItem::DrawItem( graphics::Graphics& cGraphics )
 		{
 			const Point cSize = pcImage->GetSize();
 			const float y = floor( cFrame.top + ( cFrame.Height() + 1.0f - cSize.y ) / 2.0f );
-			draw_menu_image( cGraphics, pcMenu, pcImage, Rect( x, y, x + cSize.x - 1.0f, y + cSize.y - 1.0f ) );
+			pcLook->DrawIcon( cGraphics, pcMenu, pcImage, Rect( x, y, x + cSize.x - 1.0f, y + cSize.y - 1.0f ), nTextState );
 			x += cSize.x + ICON_TO_TEXT_SPACE;
 		}
 		pcLook->DrawLabel( cGraphics, pcMenu, Rect( x, cFrame.top, cFrame.right - cPad.right, cFrame.bottom ), GetLabel(), nTextState,
@@ -678,7 +660,7 @@ void MenuItem::DrawItem( graphics::Graphics& cGraphics )
 	{
 		const Point cSize = pcImage->GetSize();
 		const float y = floor( cFrame.top + ( cFrame.Height() + 1.0f - cSize.y ) / 2.0f );
-		draw_menu_image( cGraphics, pcMenu, pcImage, Rect( cGutter.left, y, cGutter.left + cSize.x - 1.0f, y + cSize.y - 1.0f ) );
+		pcLook->DrawIcon( cGraphics, pcMenu, pcImage, Rect( cGutter.left, y, cGutter.left + cSize.x - 1.0f, y + cSize.y - 1.0f ), nTextState );
 	}
 	x = cGutter.right + 1.0f + ICON_TO_TEXT_SPACE;
 	float vRight = cFrame.right - cPad.right;

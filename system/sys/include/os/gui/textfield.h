@@ -66,7 +66,8 @@ public:
 	{
 		ICON_NONE,
 		ICON_SEARCH,	///< graphics::ControlLook::FIELD_GLYPH_SEARCH
-		ICON_CLEAR	///< FIELD_GLYPH_CLEAR, clicking it clears the field
+		ICON_CLEAR,	///< FIELD_GLYPH_CLEAR, clicking it clears the field
+		ICON_IMAGE	///< an image of the app's (SetIcon( Side, Image* ))
 	};
 
 	/** A side of the field, for the icon slots */
@@ -182,6 +183,14 @@ public:
 	// --- Icons and menus -----------------------------------------------------
 
 	void SetIcon( Side eSide, Icon eIcon );
+	/** An icon of the app's on eSide, owned (NULL removes it): a password
+	 *  eye, a copy button, a dropdown.  An os::VectorImage is drawn in the
+	 *  field's glyph colour, stronger under the mouse when the icon does
+	 *  something (SetIconMessage(), SetIconMenu()). */
+	void SetIcon( Side eSide, Image* pcImage );
+	/** An SVG path (with a '/') or a theme icon name, as SetIcon( Side,
+	 *  Image* ) with an os::VectorImage. */
+	void SetIcon( Side eSide, const String& cIcon );
 	/** A menu that opens under the field when the icon is clicked.  Not
 	 *  owned: keep it alive while it's set. */
 	void SetIconMenu( Side eSide, Menu* pcMenu );

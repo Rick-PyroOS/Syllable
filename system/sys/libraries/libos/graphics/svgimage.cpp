@@ -330,15 +330,48 @@ static bool is_gradient( const NSVGpaint& sPaint )
 
 void SVGImage::Draw( Graphics& cGraphics, const os::Rect& cDst ) const
 {
-	_Draw( cGraphics, cDst, NULL );
+	_Draw( cGraphics, cDst, NULL, 1.0 );
 }
 
 void SVGImage::Draw( Graphics& cGraphics, const os::Rect& cDst, const Colour& cTint ) const
 {
-	_Draw( cGraphics, cDst, &cTint );
+	_Draw( cGraphics, cDst, &cTint, 1.0 );
 }
 
-void SVGImage::_Draw( Graphics& cGraphics, const os::Rect& cDst, const Colour* pcTint ) const
+void SVGImage::Draw( Graphics& cGraphics, const os::Rect& cDst, const Colour* pcTint, double vOpacity ) const
+{
+	if( vOpacity <= 0.0 )
+		return;
+	_Draw( cGraphics, cDst, pcTint, std::min( vOpacity, 1.0 ) );
+}
+
+bool SVGImage::IsMonochrome() const
+{
+	bool bAny = false;
+	for( const NSVGshape* psShape = m->m_psImage->shapes; psShape != NULL; psShape = psShape->next )
+	{
+		if( !( psShape->flags & NSVG_FLAGS_VISIBLE ) )
+			continue;
+		const NSVGpaint* apsPaints[2] = { &psShape->fill, &psShape->stroke };
+		for( int i = 0; i < 2; ++i )
+		{
+			if( apsPaints[i]->type == NSVG_PAINT_NONE || apsPaints[i]->type == NSVG_PAINT_UNDEF )
+				continue;
+			if( i == 1 && psShape->strokeWidth <= 0.0f )
+				continue;
+			if( apsPaints[i]->type != NSVG_PAINT_COLOR )
+				return( false );
+			// 0xAABBGGRR: a grey has the same red, green and blue
+			const unsigned int c = apsPaints[i]->color;
+			if( ( c & 0xff ) != ( ( c >> 8 ) & 0xff ) || ( c & 0xff ) != ( ( c >> 16 ) & 0xff ) )
+				return( false );
+			bAny = true;
+		}
+	}
+	return( bAny );
+}
+
+void SVGImage::_Draw( Graphics& cGraphics, const os::Rect& cDst, const Colour* pcTint, double vAlpha ) const
 {
 	const NSVGimage* psImage = m->m_psImage;
 
@@ -374,7 +407,7 @@ void SVGImage::_Draw( Graphics& cGraphics, const os::Rect& cDst, const Colour* p
 				cPath.CloseShape();
 		}
 
-		const double vOpacity = psShape->opacity;
+		const double vOpacity = psShape->opacity * vAlpha;
 
 		// Fill (the default paint order: fill, then stroke)
 		if( psShape->fill.type == NSVG_PAINT_COLOR || ( is_gradient( psShape->fill ) && pcTint != NULL ) )

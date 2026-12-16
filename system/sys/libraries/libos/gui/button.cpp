@@ -23,6 +23,8 @@
 #include <util/looper.h>
 #include <util/message.h>
 #include <util/shortcutkey.h>
+#include <gui/vectorimage.h>
+#include <string.h>
 #include <gui/button.h>
 #include <gui/image.h>
 #include <gui/window.h>
@@ -391,26 +393,6 @@ uint32 Button::GetLookState() const
 	return nState;
 }
 
-// Draw pcIcon scaled to cDst
-static void draw_icon( graphics::Graphics& cGraphics, View* pcView, Image* pcIcon, const Rect& cDst )
-{
-	BitmapImage* pcBitmapImage = dynamic_cast<BitmapImage*>( pcIcon );
-	if( pcBitmapImage != NULL )
-	{
-		Bitmap* pcBitmap = pcBitmapImage->LockBitmap();
-		if( pcBitmap != NULL )
-		{
-			const Point cSize = pcBitmapImage->GetSize();
-			cGraphics.DrawBitmap( pcBitmap, Rect( 0.0f, 0.0f, cSize.x - 1.0f, cSize.y - 1.0f ), cDst );
-		}
-		pcBitmapImage->UnlockBitmap();
-		return;
-	}
-	// Another kind of image draws itself into the view
-	const Point cSize = pcIcon->GetSize();
-	pcIcon->Draw( Rect( 0.0f, 0.0f, cSize.x - 1.0f, cSize.y - 1.0f ), cDst, cGraphics );
-}
-
 /** Draw the button with the current graphics::ControlLook.
  * \par Description:
  *	Works out the button's state (disabled, hovered, pressed, toggled on,
@@ -495,7 +477,9 @@ void Button::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 		// A pressed flat button nudges its icon, as a press would
 		if( ( nState & graphics::ControlLook::STATE_ACTIVE ) && ( nState & graphics::ControlLook::STATE_FLAT ) )
 			cIconRect = cIconRect + Point( 0.0f, 1.0f );
-		draw_icon( cGraphics, this, IsEnabled() ? m->m_pcIcon : m->GetGrayIcon(), cIconRect );
+		// A VectorImage takes the label's colour for the state; a bitmap
+		// has a grey copy for disabled
+		pcLook->DrawIcon( cGraphics, this, IsEnabled() ? m->m_pcIcon : m->GetGrayIcon(), cIconRect, nLabelState );
 
 		if( bHasLabel )
 		{
@@ -577,6 +561,15 @@ void Button::SetIcon( Image* pcIcon )
 	m->m_pcGrayIcon = NULL;
 	Invalidate();
 	Flush();
+}
+
+void Button::SetIcon( const String& cIcon )
+{
+	// A path has a '/'; anything else is a theme icon's name
+	if( strchr( cIcon.c_str(), '/' ) != NULL )
+		SetIcon( VectorImage::Load( cIcon ) );
+	else
+		SetIcon( cIcon.empty() ? NULL : VectorImage::FromTheme( cIcon ) );
 }
 
 Image* Button::GetIcon() const

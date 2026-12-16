@@ -1,0 +1,186 @@
+/*  os::VectorImage: loading, sizes, the monochrome guess, tints, theme
+ *  icons and drawing through the control look (into pixels, so the
+ *  colours can be checked).
+ */
+
+#include <gtest/gtest.h>
+
+#include <gui/vectorimage.h>
+#include <gui/view.h>
+#include <gui/button.h>
+#include <graphics/svgimage.h>
+#include <graphics/controllook.h>
+#include <graphics/colour.h>
+
+#include <string.h>
+
+using namespace os;
+
+typedef graphics::ControlLook CL;
+
+namespace
+{
+	const char g_zMono[] =
+		"<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'>"
+		"<rect x='0' y='0' width='16' height='16' fill='#000'/></svg>";
+	const char g_zColour[] =
+		"<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10' viewBox='0 0 20 10'>"
+		"<rect x='0' y='0' width='10' height='10' fill='#ff0000'/>"
+		"<rect x='10' y='0' width='10' height='10' fill='#0000ff'/></svg>";
+
+	VectorImage* make( const char* pz )
+	{
+		return VectorImage::FromData( pz, strlen( pz ) );
+	}
+
+	// The pixel at (x, y) of a CS_RGB32 bitmap image: B, G, R, A
+	void pixel( BitmapImage* pcImage, int x, int y, uint8* p )
+	{
+		Bitmap* pcBitmap = pcImage->LockBitmap();
+		ASSERT_TRUE( pcBitmap != NULL );
+		const uint8* pRow = pcBitmap->LockRaster() + y * pcBitmap->GetBytesPerRow();
+		memcpy( p, pRow + x * 4, 4 );
+		pcBitmap->UnlockRaster();
+		pcImage->UnlockBitmap();
+	}
+}
+
+TEST( VectorImageTest, ParsesAndKnowsItsSize )
+{
+	VectorImage* pcImage = make( g_zColour );
+	ASSERT_TRUE( pcImage != NULL );
+	EXPECT_TRUE( pcImage->IsValid() );
+	EXPECT_EQ( String( "image/svg+xml" ), pcImage->ImageType() );
+	EXPECT_FLOAT_EQ( 20.0f, pcImage->GetSize().x );
+	EXPECT_FLOAT_EQ( 10.0f, pcImage->GetSize().y );
+	pcImage->SetSize( Point( 40, 20 ) );
+	EXPECT_FLOAT_EQ( 40.0f, pcImage->GetSize().x );
+	delete pcImage;
+
+	EXPECT_TRUE( VectorImage::FromData( "not svg", 7 ) == NULL );
+	EXPECT_TRUE( VectorImage::Load( "/no/such/icon.svg" ) == NULL );
+}
+
+TEST( VectorImageTest, GuessesMonochrome )
+{
+	VectorImage* pcMono = make( g_zMono );
+	VectorImage* pcColour = make( g_zColour );
+	ASSERT_TRUE( pcMono != NULL && pcColour != NULL );
+	EXPECT_TRUE( pcMono->IsMonochrome() );
+	EXPECT_FALSE( pcColour->IsMonochrome() );
+	pcColour->SetMonochrome( true );
+	EXPECT_TRUE( pcColour->IsMonochrome() );
+	delete pcMono;
+	delete pcColour;
+}
+
+TEST( VectorImageTest, AMonochromeIconTakesTheTint )
+{
+	VectorImage* pcMono = make( g_zMono );
+	ASSERT_TRUE( pcMono != NULL );
+	graphics::Colour cRed( 1.0, 0.0, 0.0 );
+	BitmapImage* pcPixels = pcMono->ToBitmapImage( IPoint( 16, 16 ), &cRed );
+	ASSERT_TRUE( pcPixels != NULL );
+	uint8 p[4];
+	pixel( pcPixels, 8, 8, p );
+	EXPECT_EQ( 0, p[0] );
+	EXPECT_EQ( 255, p[2] );
+	delete pcPixels;
+
+	// A fixed tint wins
+	pcMono->SetTint( Color32_s( 0, 0, 255 ) );
+	pcPixels = pcMono->ToBitmapImage( IPoint( 16, 16 ), &cRed );
+	pixel( pcPixels, 8, 8, p );
+	EXPECT_EQ( 255, p[0] );
+	EXPECT_EQ( 0, p[2] );
+	delete pcPixels;
+	delete pcMono;
+}
+
+TEST( VectorImageTest, AColourIconKeepsItsColours )
+{
+	VectorImage* pcColour = make( g_zColour );
+	ASSERT_TRUE( pcColour != NULL );
+	graphics::Colour cGreen( 0.0, 1.0, 0.0 );
+	BitmapImage* pcPixels = pcColour->ToBitmapImage( IPoint( 20, 10 ), &cGreen );
+	ASSERT_TRUE( pcPixels != NULL );
+	uint8 p[4];
+	pixel( pcPixels, 3, 5, p );
+	EXPECT_EQ( 255, p[2] );		// red
+	EXPECT_EQ( 0, p[1] );
+	pixel( pcPixels, 16, 5, p );
+	EXPECT_EQ( 255, p[0] );		// blue
+	delete pcPixels;
+	delete pcColour;
+}
+
+TEST( VectorImageTest, CopiesShareTheSVG )
+{
+	VectorImage* pcImage = make( g_zMono );
+	ASSERT_TRUE( pcImage != NULL );
+	pcImage->SetTint( Color32_s( 1, 2, 3 ) );
+	VectorImage cCopy( *pcImage );
+	EXPECT_EQ( pcImage->GetSVG(), cCopy.GetSVG() );
+	EXPECT_TRUE( cCopy.HasTint() );
+	delete pcImage;
+	EXPECT_TRUE( cCopy.IsValid() );		// its own reference
+}
+
+TEST( VectorImageTest, ColorizeSetsTheTint )
+{
+	VectorImage* pcImage = make( g_zMono );
+	ASSERT_TRUE( pcImage != NULL );
+	EXPECT_EQ( 0, pcImage->ApplyFilter( ColorizeFilter( Color32_s( 9, 8, 7 ) ) ) );
+	EXPECT_TRUE( pcImage->HasTint() );
+	EXPECT_EQ( 9, pcImage->GetTint().red );
+	EXPECT_NE( 0, pcImage->ApplyFilter( Image::F_GLOW ) );
+	delete pcImage;
+}
+
+TEST( VectorImageTest, ThemeIconsByName )
+{
+	// Pyro's icons are on the image (system/other/themes/Pyro/icons)
+	VectorImage* pcSave = VectorImage::FromTheme( "document-save" );
+	ASSERT_TRUE( pcSave != NULL );
+	EXPECT_TRUE( pcSave->IsValid() );
+	EXPECT_EQ( String( "document-save" ), pcSave->GetThemeName() );
+	EXPECT_TRUE( pcSave->IsMonochrome() );
+	EXPECT_FLOAT_EQ( 16.0f, pcSave->GetSize().x );
+	delete pcSave;
+
+	// The controls' glyphs too
+	VectorImage* pcClose = VectorImage::FromTheme( "close" );
+	EXPECT_TRUE( pcClose->IsValid() );
+	delete pcClose;
+
+	// Missing: still an image, drawing nothing; never a path
+	VectorImage* pcNone = VectorImage::FromTheme( "no-such-icon" );
+	ASSERT_TRUE( pcNone != NULL );
+	EXPECT_FALSE( pcNone->IsValid() );
+	EXPECT_FLOAT_EQ( 16.0f, pcNone->GetSize().x );
+	delete pcNone;
+	VectorImage* pcPath = VectorImage::FromTheme( "../controls/close" );
+	EXPECT_FALSE( pcPath->IsValid() );
+	delete pcPath;
+
+	graphics::SVGImage* pcFound = CL::Get()->FindIcon( "edit-copy" );
+	ASSERT_TRUE( pcFound != NULL );
+	pcFound->Release();
+	EXPECT_TRUE( CL::Get()->FindIcon( "/etc/passwd" ) == NULL );
+}
+
+TEST( VectorImageTest, ButtonTakesANameOrAPath )
+{
+	Button cButton( Rect( 0, 0, 79, 23 ), "b", "Save", new Message() );
+	cButton.SetIcon( String( "document-save" ) );
+	VectorImage* pcIcon = dynamic_cast<VectorImage*>( cButton.GetIcon() );
+	ASSERT_TRUE( pcIcon != NULL );
+	EXPECT_EQ( String( "document-save" ), pcIcon->GetThemeName() );
+	cButton.SetIcon( String( "/system/config/themes/Pyro/icons/edit-copy.svg" ) );
+	pcIcon = dynamic_cast<VectorImage*>( cButton.GetIcon() );
+	ASSERT_TRUE( pcIcon != NULL );
+	EXPECT_TRUE( pcIcon->GetThemeName().empty() );
+	EXPECT_TRUE( pcIcon->IsValid() );
+	cButton.SetIcon( String( "" ) );
+	EXPECT_TRUE( cButton.GetIcon() == NULL );
+}
