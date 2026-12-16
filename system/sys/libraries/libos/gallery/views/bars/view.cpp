@@ -3,11 +3,41 @@
 
 #include <gui/requesters.h>
 #include <gui/stringview.h>
+#include <gui/window.h>
+#include <gui/menu.h>
+#include <gui/textfield.h>
 
 BarsLayoutView::BarsLayoutView(const os::Rect& cFrame) : BaseView(cFrame){
 	m_pcStatusBar = NULL;
 	m_pcHScroll = NULL;
 	m_pcVScroll = NULL;
+}
+
+// A window with the window's own bars: the standard menus, a menu of
+// its own between Edit and View, a toolbar and a status bar around a
+// text field
+static void open_bars_window(){
+	os::Window* pcWindow = new os::Window(os::Rect(120, 120, 579, 419), "bars_demo", "Window bars", os::WND_BARS);
+	pcWindow->Lock();
+	pcWindow->AddStandardMenus();
+	os::Menu* pcFormat = new os::Menu(os::Rect(), "Format", os::ITEMS_IN_COLUMN);
+	pcFormat->AddItem("Bigger", new os::Message(1));
+	pcFormat->AddItem("Smaller", new os::Message(2));
+	pcWindow->GetMenuBar()->AddItem(pcFormat, 2);
+	os::StatusBar* pcStatus = pcWindow->GetStatusBar();
+	pcStatus->AddPanel("status", "Ready");
+	pcStatus->AddPanel("mode", "UTF-8", 6, os::StatusPanel::F_FIXED);
+	pcWindow->GetToolBar()->AddButton("new", "New", NULL, [pcStatus](){ pcStatus->SetText("status", "New clicked"); });
+	pcWindow->GetToolBar()->AddButton("open", "Open", NULL, [pcStatus](){ pcStatus->SetText("status", "Open clicked"); });
+	os::Rect cContent = pcWindow->GetContentView()->GetBounds();
+	os::TextField* pcText = new os::TextField(cContent.Resize(8, 8, -8, -8), "text",
+		"Try the Edit menu on this text, F10 or Alt+E for the menu bar, and View to hide the bars.", NULL, os::CF_FOLLOW_ALL);
+	pcText->SetMultiLine(true);
+	pcWindow->AddChild(pcText);
+	pcText->MakeFocus();
+	pcWindow->Unlock();
+	pcWindow->Show();
+	pcWindow->MakeFocus();
 }
 
 static os::StringView* page_label(const char* pzText){
@@ -39,6 +69,11 @@ void BarsLayoutView::layout(){
 	m_pcStatusBar->AddPanel("mode", "UTF-8", 6, os::StatusPanel::F_FIXED);
 	os::LayoutNode* pcStatusNode = pcBarsNode->AddChild(m_pcStatusBar, 1.0f);
 	pcStatusNode->LimitMaxSize(os::Point(os::COORD_MAX, m_pcStatusBar->GetPreferredSize(false).y));
+	pcBarsNode->AddChild(new os::VLayoutSpacer("", 8, 8));
+	os::Button* pcBarsWindow = new os::Button(os::Rect(), "bars_window", "Window with bars...", NULL);
+	pcBarsWindow->on_click([](){ open_bars_window(); });
+	os::LayoutNode* pcBarsWindowNode = pcBarsNode->AddChild(pcBarsWindow, 0.0f);
+	pcBarsWindowNode->LimitMaxSize(pcBarsWindow->GetPreferredSize(false));
 	pcBarsFrame->SetRoot(pcBarsNode);
 	root->AddChild(pcBarsFrame, 0.0f);
 	root->AddChild(new os::VLayoutSpacer("", 8, 8));

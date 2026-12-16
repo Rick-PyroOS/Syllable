@@ -247,6 +247,8 @@ public:
 	virtual void Activated( bool bIsActive );
 	virtual void WindowActivated( bool bIsActive );
 	virtual void HandleMessage( Message* pcMessage );
+	/** Undo, Redo, Cut, Copy, Paste, Delete (the selection) and Select All */
+	virtual bool DoEditCommand( edit_command eCommand );
 
 protected:
 	/** For SearchField and NumberField: a key before the field handles it.

@@ -221,6 +221,9 @@ public:
 
     MenuItem*			Track( const Point& cScreenPos );
     void 				Open( Point cScrPos );
+    /** A menu bar: select item nIndex and open its menu, as a click does,
+     *  for the keyboard (F10, Alt and a letter); the arrows go on from it. */
+    void				OpenItem( int nIndex );
     
     void 				SetEnable(bool);
     bool 				IsEnabled();

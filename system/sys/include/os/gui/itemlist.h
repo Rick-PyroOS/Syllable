@@ -275,6 +275,8 @@ public:
 	virtual void Activated( bool bIsActive );
 	virtual void WindowActivated( bool bIsActive );
 	virtual void HandleMessage( Message* pcMessage );
+	/** Select All (in a multiple-selection list) */
+	virtual bool DoEditCommand( edit_command eCommand );
 
 private:
 	ItemList( const ItemList& );

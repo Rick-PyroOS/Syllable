@@ -2360,3 +2360,13 @@ bool ItemList::_AncestorIs( ItemIndex nIndex, ItemIndex nAncestor ) const
 	}
 	return false;
 }
+
+bool ItemList::DoEditCommand( edit_command eCommand )
+{
+	if( eCommand == EDIT_SELECT_ALL && IsMultiSelect() )
+	{
+		SelectAll();
+		return( true );
+	}
+	return( false );
+}

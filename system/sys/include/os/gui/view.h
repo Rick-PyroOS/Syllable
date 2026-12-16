@@ -66,6 +66,18 @@ enum tab_order
 	NEXT_TAB_ORDER = -2
 };
 
+/** The Edit menu's commands, for the focused view (View::DoEditCommand()). */
+enum edit_command
+{
+	EDIT_UNDO,
+	EDIT_REDO,
+	EDIT_CUT,
+	EDIT_COPY,
+	EDIT_PASTE,
+	EDIT_DELETE,
+	EDIT_SELECT_ALL
+};
+
 /** Base class for all GUI components.
  * \ingroup gui
  *
@@ -121,6 +133,11 @@ public:
     virtual Point	GetPreferredSize( bool bLargest ) const;
 
     virtual void	WheelMoved( const Point& cDelta );
+
+    /** Do an Edit menu command (the window's standard Edit menu sends
+     *  them to the focused view, then to its parents until one does it).
+     * \return true if the view did it; the default does nothing. */
+    virtual bool	DoEditCommand( edit_command eCommand );
 private:
     // The pre-cairo Paint( const Rect& ) is gone; override
     // Paint( const Rect&, graphics::Graphics& ).  Declared final so an old

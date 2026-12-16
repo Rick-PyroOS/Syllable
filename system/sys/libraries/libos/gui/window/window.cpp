@@ -192,6 +192,8 @@ Window::Window( const Rect & cFrame, const String & cName, const String & cTitle
 
 	m->m_nFlags = nFlags;
 	m->m_bIsRunning = false;
+	// The bars are the window's own: the appserver doesn't see them
+	nFlags &= ~WND_BARS;
 
 	try
 	{
@@ -221,6 +223,12 @@ Window::Window( const Rect & cFrame, const String & cName, const String & cTitle
 
 		m->m_pcTopView->_Attached( this, NULL, hTopView, 1 );
 		Application::GetInstance()->AddWindow( this );
+		if( m->m_nFlags & WND_MENUBAR )
+			GetMenuBar();
+		if( m->m_nFlags & WND_TOOLBAR )
+			GetToolBar();
+		if( m->m_nFlags & WND_STATUSBAR )
+			GetStatusBar();
 	}
 	catch( ... )
 	{
@@ -292,7 +300,7 @@ void Window::SetFlags( uint32 nFlags )
 	{
 		Message cReq( WR_SET_FLAGS );
 
-		cReq.AddInt32( "flags", nFlags );
+		cReq.AddInt32( "flags", nFlags & ~WND_BARS );
 		if( Messenger( m->m_hLayerPort ).SendMessage( &cReq ) < 0 )
 		{
 			dbprintf( "Error: Window::SetFlags() failed to send request to server\n" );
@@ -300,6 +308,12 @@ void Window::SetFlags( uint32 nFlags )
 		else
 		{
 			m->m_nFlags = nFlags;
+			if( nFlags & WND_MENUBAR )
+				GetMenuBar();
+			if( nFlags & WND_TOOLBAR )
+				GetToolBar();
+			if( nFlags & WND_STATUSBAR )
+				GetStatusBar();
 		}
 	}
 }
@@ -605,6 +619,8 @@ void Window::Show( bool bMakeVisible )
 {
 	if( bMakeVisible && !m->m_bIconSet )
 		_SetApplicationIcon();
+	if( bMakeVisible && m->m_pcContentView != NULL )
+		_LayoutBars();
 	m->m_pcTopView->Show( bMakeVisible );
 	if( m->m_bIsRunning == false )
 	{
@@ -664,7 +680,10 @@ void Window::Start()
 
 void Window::AddChild( View * pcChild, bool bAssignTabOrder )
 {
-	m->m_pcTopView->AddChild( pcChild, bAssignTabOrder );
+	if( m->m_pcContentView != NULL )
+		m->m_pcContentView->AddChild( pcChild, bAssignTabOrder );
+	else
+		m->m_pcTopView->AddChild( pcChild, bAssignTabOrder );
 }
 
 /** Remove a view from the window.
@@ -678,11 +697,16 @@ void Window::AddChild( View * pcChild, bool bAssignTabOrder )
 
 void Window::RemoveChild( View * pcChild )
 {
-	m->m_pcTopView->RemoveChild( pcChild );
+	if( m->m_pcContentView != NULL && pcChild->GetParent() == m->m_pcContentView )
+		m->m_pcContentView->RemoveChild( pcChild );
+	else
+		m->m_pcTopView->RemoveChild( pcChild );
 }
 
 void Window::_ViewDeleted( View * pcView )
 {
+	if( pcView == m->m_pcFocusBeforeMenu )
+		m->m_pcFocusBeforeMenu = NULL;
 	if( pcView == m->m_pcLastMouseView )
 	{
 		m->m_pcLastMouseView = NULL;
@@ -1182,6 +1206,13 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 				}
 
 				View *pcFocusChild = GetFocusChild();
+
+				// Left Alt and a menu's letter opens the menu bar before the
+				// focused view sees the key (a text field would type it;
+				// Right Alt, AltGr, still types characters)
+				if( m->m_pcMenuBar != NULL && ( nQualifier & QUAL_LALT ) && !( nQualifier & QUAL_CTRL ) &&
+				    _HandleMenuBarKey( pzString, pzRawString, nQualifier ) )
+					break;
 				
 				if( pcFocusChild != NULL )
 				{
@@ -1419,12 +1450,20 @@ void Window::_HandleShortcuts( const char* pzString, const char* pzRawString, ui
 {
 	ShortcutKey cKey( pzRawString, nQualifiers );
 
-	if( !cKey.IsValid() ) return;
+	if( !cKey.IsValid() ) {
+		_HandleMenuBarKey( pzString, pzRawString, nQualifiers );
+		return;
+	}
 	
 	shortcut_map::iterator cItem = m->m_cShortcuts.begin();
 	while( cItem != m->m_cShortcuts.end() ) {
 		if( (*cItem).first == cKey ) break;
 		cItem++;
+	}
+	if( cItem == m->m_cShortcuts.end() ) {
+		// F10, or Alt and a menu's underlined letter: the menu bar
+		_HandleMenuBarKey( pzString, pzRawString, nQualifiers );
+		return;
 	}
 	if( cItem != m->m_cShortcuts.end() ) {
 		if( (*cItem).second.m_pcMessage ) {
@@ -1488,6 +1527,7 @@ void TopView::FrameMoved( const Point & cDelta )
 
 void TopView::FrameSized( const Point & cDelta )
 {
+	m_pcWindow->_LayoutBars();
 	m_pcWindow->FrameSized( cDelta );
 }
 
