@@ -20,7 +20,6 @@ class ColorView : public View
 	void SetColor( const Color32_s &cColor );
 	virtual Point GetPreferredSize( bool bLargest ) const;
 
-	virtual void Paint( const Rect& cUpdateRect );
 	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 /*	virtual void MouseDown( const Point& cPosition, uint32 nButtons );
 	virtual void MouseUp( const Point& cPosition, uint32 nButtons, Message * pcData );
@@ -47,6 +46,5 @@ class ColorView : public View
 }
 
 #endif	/* __F_GUI_COLORVIEW_H__*/
-
 
 

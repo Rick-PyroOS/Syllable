@@ -7,7 +7,6 @@
 #include <vector>
 
 #include <gui/button.h>
-#include <gui/imagebutton.h>
 #include <graphics/controllook.h>
 
 /* Every state the control look can give a button, drawn side by side with
@@ -18,7 +17,6 @@ public:
 	ButtonStatesView(const os::Rect& cFrame);
 
 	virtual os::Point GetPreferredSize(bool bLargest) const;
-	virtual void Paint(const os::Rect& cUpdateRect);
 	virtual void Paint(const os::Rect& cUpdateRect, graphics::Graphics& cGraphics);
 };
 
@@ -29,7 +27,6 @@ public:
 	GradientPanel(const os::Rect& cFrame);
 
 	virtual os::Point GetPreferredSize(bool bLargest) const;
-	virtual void Paint(const os::Rect& cUpdateRect);
 	virtual void Paint(const os::Rect& cUpdateRect, graphics::Graphics& cGraphics);
 };
 
@@ -50,7 +47,7 @@ private:
 	os::HLayoutNode* _AddRow(os::VLayoutNode* pcRoot, const char* pzName, const char* pzTitle);
 private:
 	os::Button* m_pcDefault;
-	os::ImageButton* button_2;
+	os::Button* button_2;
 	std::vector<os::Button*> m_cButtons;	/* follow the gallery's Normal/Disabled state */
 	std::vector<os::Button*> m_cRadios;		/* the radio-mode group: one on at a time */
 };

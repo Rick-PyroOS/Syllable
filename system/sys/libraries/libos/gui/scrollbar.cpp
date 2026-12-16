@@ -209,7 +209,6 @@ void ScrollBar::SetMinMax( float vMin, float vMax )
 //Should we not have GetMinMax here???
 
 
-
 /** Sets the target that the ScrollBar sends messages to.
  * \par Description:
  *	Sets the target that the ScrollBar sends messages to.
@@ -687,10 +686,6 @@ void ScrollBar::Activated( bool bIsActive )
 }
 
 //look at os::View
-void ScrollBar::Paint( const Rect & cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void ScrollBar::Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics )
 {

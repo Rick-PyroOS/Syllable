@@ -199,17 +199,14 @@ bool ColorWheel::GetForceCircular() const
 	return m->m_bCircular;
 }
 
-void ColorWheel::Paint( const Rect& cUpdateRect )
-{
-	// The wheel; the knob is drawn in Paint( const Rect&, graphics::Graphics& )
-	if( m->m_pcWheelBuffer != NULL )
-		DrawBitmap( m->m_pcWheelBuffer, cUpdateRect, cUpdateRect );
-}
 
 void ColorWheel::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {
 	if( m->m_pcWheelBuffer == NULL )
 		return;
+
+	// The wheel (rendered into the buffer, background included), then the knob
+	cGraphics.DrawBitmap( m->m_pcWheelBuffer, cUpdateRect, cUpdateRect );
 
 	// Disabled: the wheel washed out
 	if( !IsEnabled() )
@@ -658,6 +655,5 @@ void ColorWheel::_reserved2() {}
 void ColorWheel::_reserved3() {}
 void ColorWheel::_reserved4() {}
 void ColorWheel::_reserved5() {}
-
 
 

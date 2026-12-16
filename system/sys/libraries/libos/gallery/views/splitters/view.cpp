@@ -19,9 +19,6 @@ public:
 	os::Point GetPreferredSize(bool bLargest) const {
 		return bLargest ? os::Point(os::COORD_MAX, os::COORD_MAX) : os::Point(40.0f, 30.0f);
 	}
-	void Paint(const os::Rect& cUpdateRect) {
-		// Drawn in Paint( const Rect&, graphics::Graphics& )
-	}
 	void Paint(const os::Rect& cUpdateRect, graphics::Graphics& cGraphics) {
 		Colour cNormal(Colour::COL_TEXT_BACKGROUND);
 		Colour cAccent(Colour::COL_SELECTION);

@@ -227,7 +227,6 @@ public:
 	virtual void EnableStatusChanged( bool bIsEnabled );
 	virtual void AttachedToWindow();
 	virtual void DetachedFromWindow();
-	virtual void Paint( const Rect& cUpdateRect );
 	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 	virtual void FrameSized( const Point& cDelta );
 	virtual Point GetPreferredSize( bool bLargest ) const;

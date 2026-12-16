@@ -285,10 +285,6 @@ void StringView::FrameSized( const Point& cDelta )
 	Flush();
 }
 
-void StringView::Paint( const Rect & cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& )
-}
 
 void StringView::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {

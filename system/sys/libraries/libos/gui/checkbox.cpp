@@ -203,10 +203,6 @@ uint32 CheckBox::GetLookState() const
 	return nState;
 }
 
-void CheckBox::Paint( const Rect & cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void CheckBox::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {

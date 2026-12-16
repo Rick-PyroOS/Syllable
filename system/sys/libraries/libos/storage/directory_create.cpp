@@ -22,7 +22,7 @@
 #include <atheos/kernel.h>
 #include <gui/requesters.h>
 #include <gui/layoutview.h>
-#include <gui/textview.h>
+#include <gui/textfield.h>
 #include <gui/button.h>
 #include <util/message.h>
 #include <util/messenger.h>
@@ -82,11 +82,9 @@ public:
 		os::HLayoutNode* pcHNode = new os::HLayoutNode( "h_node" );
 	
 		/* create input view */
-		m_pcInput = new os::TextView( os::Rect(), "input", "Name", 
+		m_pcInput = new os::TextField( os::Rect(), "input", "", NULL,
 								os::CF_FOLLOW_LEFT | os::CF_FOLLOW_RIGHT);
-		m_pcInput->SetReadOnly( false );
-		m_pcInput->SetMultiLine( false );
-		m_pcInput->Set( psParams->m_cDefaultName.c_str() );
+		m_pcInput->SetText( psParams->m_cDefaultName );
 		pcVRoot->AddChild( m_pcInput ); 
 		pcVRoot->AddChild( new os::VLayoutSpacer( "" ) );
 		
@@ -130,7 +128,7 @@ public:
 				bool bError = false;
 				try {
 					os::Directory cNewDir;
-					if( m_psParams->m_pcDir->CreateDirectory( m_pcInput->GetBuffer()[0], &cNewDir, S_IRWXU|S_IRWXG|S_IRWXO ) != 0 ) 
+					if( m_psParams->m_pcDir->CreateDirectory( m_pcInput->GetText(), &cNewDir, S_IRWXU|S_IRWXG|S_IRWXO ) != 0 ) 
 						bError = true;
 				}
 				catch( ... ) {
@@ -139,7 +137,7 @@ public:
 				
 				if( bError ) {
 					os::String zBuffer;
-					zBuffer.Format( GS( ID_MSG_NEWDIR_ERROR_TEXT, "The directory %s could not be created!" ).c_str(),  m_pcInput->GetBuffer()[0].c_str() );
+					zBuffer.Format( GS( ID_MSG_NEWDIR_ERROR_TEXT, "The directory %s could not be created!" ).c_str(),  m_pcInput->GetText().c_str() );
 					os::Alert* pcAlert = new os::Alert( GS( ID_MSG_NEWDIR_ERROR_TITLE, "New directory" ), zBuffer, os::Alert::ALERT_WARNING, 0, GS( ID_MSG_NEWDIR_ERROR_CLOSE, "Ok" ).c_str(), NULL );
 					pcAlert->Go( new os::Invoker( 0 ) );
 				}
@@ -163,7 +161,7 @@ private:
 	NewDirParams_s* m_psParams;
 	os::LayoutView*		m_pcView;
 	os::Button*			m_pcOk;
-	os::TextView*		m_pcInput;
+	os::TextField*		m_pcInput;
 	os::Catalog*		m_pcCatalog;
 };
 

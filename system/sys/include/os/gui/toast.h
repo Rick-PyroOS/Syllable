@@ -123,7 +123,6 @@ public:
 	Rect GetCloseRect() const;
 
 	virtual Point GetPreferredSize( bool bLargest ) const;
-	virtual void Paint( const Rect& cUpdateRect );
 	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 	virtual void FrameSized( const Point& cDelta );
 	virtual void MouseDown( const Point& cPosition, uint32 nButtons );

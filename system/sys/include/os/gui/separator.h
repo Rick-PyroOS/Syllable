@@ -43,7 +43,6 @@ class Separator : public View
 	             uint32 nResizeMask = CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32 nFlags=WID_WILL_DRAW|WID_CLEAR_BACKGROUND|WID_FULL_UPDATE_ON_RESIZE);
 	~Separator();
 
-	void Paint( const Rect &cUpdateRect );
 	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 	Point GetPreferredSize( bool bLargest ) const;
 

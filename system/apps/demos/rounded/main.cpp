@@ -8,6 +8,7 @@
 
 #include <gui/view.h>
 #include <gui/window.h>
+#include <graphics/graphics.h>
 #include <util/application.h>
 #include <util/message.h>
 
@@ -28,16 +29,24 @@ public:
 		MakeFocus( true );
 	}
 
-	void Paint( const Rect & cUpdateRect )
-	{
-		FillRect( GetBounds(), Color32_s( 46, 92, 150, 255 ) );
-		FillRect( Rect( 0, 0, WIDTH - 1, HEIGHT / 2 ), Color32_s( 66, 122, 186, 255 ) );
 
-		SetFgColor( 255, 255, 255, 255 );
-		SetBgColor( 66, 122, 186, 255 );
-		DrawString( Point( 28, 34 ), "Rounded window, SetCornerRadius( 18 )" );
-		SetBgColor( 46, 92, 150, 255 );
-		DrawString( Point( 28, 78 ), "Left drag moves. Right click or Esc quits." );
+	void Paint( const Rect & cUpdateRect, graphics::Graphics & cGraphics )
+	{
+		using namespace graphics;
+
+		FillStyleSolid cLower( Colour( 46 / 255.0, 92 / 255.0, 150 / 255.0 ) );
+		cGraphics.SetFillStyle( cLower );
+		cGraphics.FillRectangle( GetBounds() );
+		FillStyleSolid cUpper( Colour( 66 / 255.0, 122 / 255.0, 186 / 255.0 ) );
+		cGraphics.SetFillStyle( cUpper );
+		cGraphics.FillRectangle( Rect( 0, 0, WIDTH - 1, HEIGHT / 2 ) );
+
+		PenStyle cWhite( Colour( 1.0, 1.0, 1.0 ) );
+		cGraphics.SetPen( cWhite );
+		cGraphics.DrawText( Rect( 28, 20, WIDTH - 1, 44 ), "Rounded window, SetCornerRadius( 18 )",
+				    TEXTLAYOUT_ALIGN_LEFT, false, TEXTLAYOUT_ALIGN_MIDDLE );
+		cGraphics.DrawText( Rect( 28, 64, WIDTH - 1, 88 ), "Left drag moves. Right click or Esc quits.",
+				    TEXTLAYOUT_ALIGN_LEFT, false, TEXTLAYOUT_ALIGN_MIDDLE );
 	}
 
 	void MouseDown( const Point & cPosition, uint32 nButtons )

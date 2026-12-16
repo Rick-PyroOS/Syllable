@@ -1,6 +1,6 @@
 #include <algorithm>
 #include <gui/toolbar.h>
-#include <gui/imagebutton.h>
+#include <gui/button.h>
 #include <gui/popupmenu.h>
 #include <gui/separator.h>
 #include <graphics/controllook.h>
@@ -64,7 +64,9 @@ ToolBar::~ToolBar()
  *****************************************************************************/
 LayoutNode* ToolBar::AddButton( const String& cName, const String& cText, Image* pcIcon, Message* pcMsg )
 {
-	ImageButton* pcButton = new ImageButton( Rect(), cName, cText, pcMsg, pcIcon, ImageButton::IB_TEXT_BOTTOM, true, true, true );
+	Button* pcButton = new Button( Rect(), cName, cText, pcMsg );
+	pcButton->SetIcon( pcIcon );
+	pcButton->SetIconPosition( Button::ICON_TOP );
 	pcButton->SetStyle( Button::STYLE_FLAT );
 	return AddChild( pcButton, TB_FIXED_WIDTH );
 }
@@ -80,7 +82,9 @@ LayoutNode* ToolBar::AddButton( const String& cName, const String& cText, Image*
  *****************************************************************************/
 LayoutNode* ToolBar::AddButton( const String& cName, const String& cText, Image* pcIcon, std::function<void()> fnClick )
 {
-	ImageButton* pcButton = new ImageButton( Rect(), cName, cText, NULL, pcIcon, ImageButton::IB_TEXT_BOTTOM, true, true, true );
+	Button* pcButton = new Button( Rect(), cName, cText, NULL );
+	pcButton->SetIcon( pcIcon );
+	pcButton->SetIconPosition( Button::ICON_TOP );
 	pcButton->SetStyle( Button::STYLE_FLAT );
 	pcButton->on_click( fnClick );
 	return AddChild( pcButton, TB_FIXED_WIDTH );
@@ -169,10 +173,6 @@ LayoutNode* ToolBar::AddChild( View* pcView, ToolBarObjectMode eMode, float vWei
 	return pcLayoutNode;
 }
 
-void ToolBar::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void ToolBar::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {

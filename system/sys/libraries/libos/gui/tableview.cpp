@@ -239,8 +239,6 @@ void TableCell::Layout( void )
 }
 
 
-
-
 //----------------------------------------------------------------------------
 // NAME:
 // DESC:
@@ -652,10 +650,6 @@ Point TableView::GetPreferredSize( bool bLargest ) const
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void TableView::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void TableView::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {

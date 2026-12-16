@@ -49,10 +49,6 @@ ToolTipView::ToolTipView(const os::Rect& cRect,const os::String& cName, const os
 	m_bCustomFg = false;
 }
 
-void ToolTipView::Paint(const os::Rect& cRect)
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& )
-}
 
 void ToolTipView::Paint(const os::Rect& cRect, graphics::Graphics& cGraphics)
 {
@@ -244,10 +240,6 @@ public:
 		m_eSide = eSide;
 		m_vArrowPos = vArrowPos;
 		Invalidate();
-	}
-	void Paint( const Rect& cUpdateRect )
-	{
-		// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
 	}
 	void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 	{

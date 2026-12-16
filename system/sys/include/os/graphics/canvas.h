@@ -41,7 +41,7 @@ public:
 	virtual void Paint( Graphics* pcGraphics, const os::Rect& cUpdateRect );
 
 private:
-	void Paint( const os::Rect& cUpdateRect );
+	virtual void Paint( const os::Rect& cUpdateRect, Graphics& cGraphics );
 
 	class _Private;
 	_Private* _m;

@@ -111,7 +111,6 @@ View::View( const Rect & cFrame, const String & cTitle, uint32 nResizeMask, uint
 	m->m_sFgColor.green = 255;
 	m->m_sFgColor.blue = 255;
 
-	m->m_eDrawingMode = DM_COPY;
 	m->m_nMouseMode = MOUSE_OUTSIDE;
 	m->m_nMouseMoveRun = 0;
 	m->m_nHideCount = 0;

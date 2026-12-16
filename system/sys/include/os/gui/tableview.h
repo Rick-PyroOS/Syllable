@@ -80,7 +80,6 @@ public:
   void		AttachedToWindow( void );
   void		AllAttached( void );
   void		FrameSized( const Point& cDelta );
-  void		Paint( const Rect& cUpdateRect );
   void		Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
   Point		GetPreferredSize( bool bLargest ) const;
 

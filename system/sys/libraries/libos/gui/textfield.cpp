@@ -1054,10 +1054,6 @@ Point TextField::GetPreferredSize( bool bLargest ) const
 
 // --- Drawing -----------------------------------------------------------------
 
-void TextField::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& )
-}
 
 void TextField::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {

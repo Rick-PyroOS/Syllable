@@ -130,7 +130,6 @@ public:
 	static String HourLabel( int nHour, bool b24Hour );
 
 	// View
-	virtual void Paint( const Rect& cUpdateRect );
 	virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 	virtual void FrameSized( const Point& cDelta );
 	virtual void AttachedToWindow();

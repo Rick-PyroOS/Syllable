@@ -65,7 +65,6 @@ public:
     virtual Point GetPreferredSize( bool bLargest ) const;
     virtual void AttachedToWindow();
     virtual void DetachedFromWindow();
-    virtual void Paint( const Rect& cUpdateRect );
     virtual void Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
     virtual void FrameSized( const Point& cDelta );
 	virtual void TimerTick( int nID );

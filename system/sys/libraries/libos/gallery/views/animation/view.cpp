@@ -18,8 +18,6 @@ public:
 	os::Point GetPreferredSize(bool bLargest) const {
 		return bLargest ? os::Point(os::COORD_MAX, 240.0f) : os::Point(560.0f, 240.0f);
 	}
-	void Paint(const os::Rect&) {
-	}
 	void Paint(const os::Rect&, graphics::Graphics& cGraphics) {
 		Colour cBack(Colour::COL_TEXT_BACKGROUND);
 		FillStyleSolid cFill(cBack);
@@ -57,8 +55,6 @@ public:
 	}
 	os::Point GetPreferredSize(bool) const {
 		return os::Point(160.0f, 90.0f);
-	}
-	void Paint(const os::Rect&) {
 	}
 	void Paint(const os::Rect&, graphics::Graphics& cGraphics) {
 		const os::Rect r = GetBounds();

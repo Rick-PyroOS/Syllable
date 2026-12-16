@@ -87,7 +87,7 @@ namespace os
  *		m_pcMonitorEvent->SetMonitorEnabled( true, this ( your handler), MSG_CLIP_CHANGED (the code you will receive a message under) );
  * \endcode
  *
- * \sa	os::TextView, os::Message, os::Event
+ * \sa	os::TextField, os::Message, os::Event
  * \author	Kurt Skauen (kurt@atheos.cx)
  * \author	Rick Caudill (rick@syllable.org)
  *****************************************************************************/

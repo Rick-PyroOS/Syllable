@@ -122,10 +122,6 @@ void StatusBar::SetText( const String& cName, const String& cText )
 	} while( pcView );
 }
 
-void StatusBar::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void StatusBar::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {

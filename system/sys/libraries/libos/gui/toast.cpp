@@ -345,10 +345,6 @@ void ToastView::FrameSized( const Point& cDelta )
 	Invalidate( true );
 }
 
-void ToastView::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& )
-}
 
 void ToastView::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {
@@ -373,7 +369,7 @@ void ToastView::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 	else if( m->sInfo.pcImage )
 	{
 		const Point cSize = m->sInfo.pcImage->GetSize();
-		m->sInfo.pcImage->Draw( Rect( 0.0f, 0.0f, cSize.x - 1.0f, cSize.y - 1.0f ), s.cIcon, this );
+		m->sInfo.pcImage->Draw( Rect( 0.0f, 0.0f, cSize.x - 1.0f, cSize.y - 1.0f ), s.cIcon, cGraphics );
 	}
 	else
 		pcLook->DrawToastIcon( cGraphics, this, s.cIcon, eKind, 0 );

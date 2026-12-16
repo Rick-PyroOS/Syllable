@@ -372,10 +372,6 @@ Point TimelineView::GetPreferredSize( bool bLargest ) const
 
 // --- Drawing ------------------------------------------------------------------
 
-void TimelineView::Paint( const Rect& cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& )
-}
 
 void TimelineView::Paint( const Rect& cUpdateRect, graphics::Graphics& g )
 {

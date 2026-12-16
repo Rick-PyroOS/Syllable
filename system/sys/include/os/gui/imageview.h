@@ -65,7 +65,7 @@ class ImageView : public View
 	             uint32 nResizeMask = CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32 nFlags=WID_WILL_DRAW|WID_CLEAR_BACKGROUND|WID_FULL_UPDATE_ON_RESIZE);
 	~ImageView();
 
-	void Paint( const Rect &cUpdateRect );
+	void Paint( const Rect &cUpdateRect, graphics::Graphics& cGraphics );
 	Point GetPreferredSize( bool bLargest ) const;
 
 	void SetImage( Image *pcImage );

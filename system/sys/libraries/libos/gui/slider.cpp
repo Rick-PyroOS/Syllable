@@ -518,10 +518,6 @@ uint32 Slider::GetLookState() const
 	return nState;
 }
 
-void Slider::Paint( const Rect & cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void Slider::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {

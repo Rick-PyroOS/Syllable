@@ -75,9 +75,6 @@ os::Point FieldStatesView::GetPreferredSize(bool bLargest) const {
 					  nRows * g_vCellHeight + ( nRows - 1 ) * g_vGapY );
 }
 
-void FieldStatesView::Paint(const os::Rect& cUpdateRect) {
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 /* The text colour of a field: faded when disabled or a placeholder */
 static void text_colour( Colour& cResult, uint32 nState, bool bPlaceholder )

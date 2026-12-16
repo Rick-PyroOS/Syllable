@@ -9,6 +9,7 @@
 
 #include <gui/view.h>
 #include <gui/window.h>
+#include <graphics/graphics.h>
 #include <util/message.h>
 #include <atheos/time.h>
 #include <atheos/threads.h>
@@ -68,10 +69,10 @@ namespace
 	{
 	public:
 		PaintCounter() : View( Rect( 10, 10, 59, 59 ), "counter" ), nPaints( 0 ) {}
-		virtual void Paint( const Rect& cUpdate )
+		virtual void Paint( const Rect& cUpdate, graphics::Graphics& cGraphics )
 		{
 			++nPaints;
-			FillRect( GetBounds() );
+			cGraphics.FillRectangle( GetBounds() );
 		}
 		volatile int nPaints;
 	};

@@ -342,10 +342,6 @@ void Button::Activated( bool bIsActive )
 	Flush();
 }
 
-void Button::Paint( const Rect & cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 uint32 Button::GetLookState() const
 {
@@ -412,7 +408,7 @@ static void draw_icon( graphics::Graphics& cGraphics, View* pcView, Image* pcIco
 	}
 	// Another kind of image draws itself into the view
 	const Point cSize = pcIcon->GetSize();
-	pcIcon->Draw( Rect( 0.0f, 0.0f, cSize.x - 1.0f, cSize.y - 1.0f ), cDst, pcView );
+	pcIcon->Draw( Rect( 0.0f, 0.0f, cSize.x - 1.0f, cSize.y - 1.0f ), cDst, cGraphics );
 }
 
 /** Draw the button with the current graphics::ControlLook.

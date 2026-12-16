@@ -207,20 +207,6 @@ void LayoutView::AttachedToWindow()
 		SetFlags( ( GetFlags() | WID_TRANSPARENT ) & ~WID_CLEAR_BACKGROUND );
 }
 
-void LayoutView::Paint( const Rect & cUpdateRect )
-{
-	// The window's background, unless the view is drawn over its parent.
-	// (Here rather than in Paint( const Rect&, graphics::Graphics& ), which
-	// runs second, so subclasses that draw in this one keep their drawing)
-	if( !( GetFlags() & WID_TRANSPARENT ) )
-		View::Paint( cUpdateRect );
-}
-
-void LayoutView::Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics )
-{
-	// Nothing: see Paint( const Rect& )
-}
-
 void LayoutView::AllAttached()
 {
 	if( m->m_pcRoot != NULL )

@@ -12,6 +12,7 @@
  *  Library General Public License for more details.
  */
 
+#include <graphics/graphics.h>
 #include <gui/folderview.h>
 #include <gui/bitmap.h>
 #include <gui/image.h>
@@ -113,8 +114,12 @@ namespace
 		memset( pcBitmap->LockRaster(), 0, pcBitmap->GetBytesPerRow() * nSize );
 		View* pcView = new View( Rect( 0, 0, nSize - 1, nSize - 1 ), "icon" );
 		pcBitmap->AddChild( pcView );
-		pcView->SetDrawingMode( DM_BLEND );
-		pcImage->Draw( Rect( Point( 0, 0 ), pcImage->GetSize() - Point( 1, 1 ) ), Rect( 0, 0, nSize - 1, nSize - 1 ), pcView );
+		{
+			graphics::GraphicsView cGraphics( pcView );
+			cGraphics.BeginUpdate();
+			pcImage->Draw( Rect( Point( 0, 0 ), pcImage->GetSize() - Point( 1, 1 ) ), Rect( 0, 0, nSize - 1, nSize - 1 ), cGraphics );
+			cGraphics.EndUpdate();
+		}
 		pcBitmap->Sync();
 		pcBitmap->RemoveChild( pcView );
 		delete pcView;

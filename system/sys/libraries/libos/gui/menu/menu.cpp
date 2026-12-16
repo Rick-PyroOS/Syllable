@@ -612,7 +612,7 @@ static void draw_menu_image( graphics::Graphics& cGraphics, View* pcView, Image*
 	BitmapImage* pcBitmapImage = dynamic_cast<BitmapImage*>( pcImage );
 	if( pcBitmapImage == NULL )
 	{
-		pcImage->Draw( cDst.LeftTop(), pcView );
+		pcImage->Draw( cDst.LeftTop(), cGraphics );
 		return;
 	}
 	Bitmap* pcBitmap = pcBitmapImage->LockBitmap();
@@ -2107,16 +2107,6 @@ void Menu::KeyDown( const char *pzString, const char *pzRawString, uint32 nQuali
 	}
 }
 
-/***************************************************************************
- * NAME: Paint()
- * DESC: Inherited from os::View 
- * NOTE: Look at os::View documentation for this function
- * SEE ALSO:
- **************************************************************************/
-void Menu::Paint( const Rect & cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 /** Draw the menu with the graphics::ControlLook: a menu bar or a popup's
  *  background, then each item (MenuItem::DrawItem()) that needs it. */

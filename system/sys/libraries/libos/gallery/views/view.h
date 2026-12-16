@@ -34,7 +34,6 @@
 #include "animation/view.h"
 #include "charts/view.h"
 #include "richtext/view.h"
-#include "textview/view.h"
 #include "tooltips/view.h"
 #include "tree/view.h"
 #include "views/view.h"
@@ -71,7 +70,6 @@ private:
 	ListsAndTreesLayoutView* listsAndTreesViewLayoutView;
 	MenusLayoutView* menuView;
 	ViewsLayoutView* viewsView;
-	TextViewsLayoutView* textviewView;
 	FieldsLayoutView* fieldsView;
 	ItemListLayoutView* itemListView;
 	TableLayoutView* tableView;

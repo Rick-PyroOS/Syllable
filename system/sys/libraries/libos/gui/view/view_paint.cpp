@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <graphics/controllook.h>
 #include <algorithm>
 #include <cmath>
 #include <string.h>
@@ -159,27 +160,6 @@ void View::_EndUpdate( void )
  * \par Description:
  * \par Note:
  * \par Warning:
- * \param cUpdateRect
- *	A rectangle enclosing all damaged areas. This is just a rough
- *	"worst-case", further fine-grained clipping will be performed
- *	by the Application Server to avoid updating non-damaged pixels
- *	and make the update as fast and flicker-free as possible.
- *
- * \sa Invalidate(), Flush()
- * \author Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-
-
-void View::Paint( const Rect & cUpdateRect )
-{
-	SetEraseColor( get_default_color( COL_NORMAL ) );
-	EraseRect( cUpdateRect );
-}
-
-/** Called by the system update "damaged" areas of the view.
- * \par Description:
- * \par Note:
- * \par Warning:
  * \param cGraphics
  * This is the object than contains the drawing methods
  * to be used within the function
@@ -192,11 +172,18 @@ void View::Paint( const Rect & cUpdateRect )
  * \sa Invalidate(), Flush()
  * \author Jonas Jarvoll (jonas@pyro-os.org)
  *****************************************************************************/
-void View::Paint(const Rect& cUpdateRect, graphics::Graphics& cGraphics)
+void View::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 {
-	// Nothing by default: views that draw with graphics::Graphics (and
-	// graphics::ControlLook) override this.  Paint( const Rect& ) still
-	// erases the background for views that haven't moved over yet.
+	// The one place the background is cleared: the theme's window colour,
+	// unless the view shows its parent through.  Views that draw override
+	// this (and fill what they need themselves).
+	if( !( GetFlags() & WID_TRANSPARENT ) )
+		graphics::ControlLook::Get()->DrawBackground( cGraphics, this, cUpdateRect, 0 );
+}
+
+// The pre-cairo hook, kept only as a final slot (see view.h); never called
+void View::Paint( const Rect& cUpdateRect )
+{
 }
 
 /** Flush the render queue.

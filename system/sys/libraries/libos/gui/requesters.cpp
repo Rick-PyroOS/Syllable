@@ -604,10 +604,6 @@ void AlertView::FrameSized( const Point& cDelta )
 	Flush();
 }
 
-void AlertView::Paint( const Rect & cUpdateRect )
-{
-	// Drawn in Paint( const Rect&, graphics::Graphics& )
-}
 
 void AlertView::Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics )
 {
@@ -756,12 +752,6 @@ ProgressView::ProgressView( const Rect & cFrame, bool bCanSkip ):View( cFrame, "
 		AddChild( m->m_pcSkip );
 	}
 
-	m->m_pcPathName->SetBgColor( 220, 220, 220 );
-	m->m_pcPathName->SetFgColor( get_default_color( COL_TEXT ) );
-
-	m->m_pcFileName->SetBgColor( 220, 220, 220 );
-	m->m_pcFileName->SetFgColor( get_default_color( COL_TEXT ) );
-
 	Layout( GetBounds() );
 }
 
@@ -777,10 +767,11 @@ ProgressView::~ProgressView()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void ProgressView::Paint( const Rect & cUpdateRect )
+
+void ProgressView::Paint( const Rect & cUpdateRect, graphics::Graphics& cGraphics )
 {
-	SetFgColor( 220, 220, 220 );
-	FillRect( cUpdateRect );
+	// The theme's background (it was a fixed light grey, wrong on a dark theme)
+	graphics::ControlLook::Get()->DrawBackground( cGraphics, this, cUpdateRect, 0 );
 }
 
 //----------------------------------------------------------------------------
@@ -859,6 +850,5 @@ void ProgressView::Layout( const Rect & cBounds )
 	}
 	Flush();
 }
-
 
 

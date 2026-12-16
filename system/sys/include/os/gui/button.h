@@ -48,8 +48,7 @@ class Image;
  * \par
  *	An icon (SetIcon()) goes to the left of the label by default, or
  *	right, above or below it (SetIconPosition()); a button with an icon
- *	and no label is an icon button.  The old ImageButton is a Button
- *	with an icon.
+ *	and no label is an icon button.
  * \par
  *	Clicks arrive as the button's message (as always) and as on_click()
  *	lambdas; a toggle or radio button also calls on_toggled( bool ).
@@ -105,7 +104,6 @@ public:
     virtual void  KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
     virtual void  KeyUp( const char* pzString, const char* pzRawString, uint32 nQualifiers );
     virtual void  Activated( bool bIsActive );
-    virtual void  Paint( const Rect& cUpdateRect );
     virtual void  Paint(const Rect& cUpdateRect, graphics::Graphics& cGraphics);
 
     virtual void PostValueChange( const Variant& cNewValue );

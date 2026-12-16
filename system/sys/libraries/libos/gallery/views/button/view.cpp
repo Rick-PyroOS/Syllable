@@ -57,9 +57,6 @@ os::Point ButtonStatesView::GetPreferredSize(bool bLargest) const {
 					  nRows * g_vCellHeight + ( nRows - 1 ) * g_vGap );
 }
 
-void ButtonStatesView::Paint(const os::Rect& cUpdateRect) {
-	// Drawn in Paint( const Rect&, graphics::Graphics& ), by the control look
-}
 
 void ButtonStatesView::Paint(const os::Rect& cUpdateRect, graphics::Graphics& cGraphics) {
 	ControlLook* pcLook = ControlLook::Get();
@@ -108,9 +105,6 @@ os::Point GradientPanel::GetPreferredSize(bool bLargest) const {
 	return os::Point(310, 38);
 }
 
-void GradientPanel::Paint(const os::Rect& cUpdateRect) {
-	// Drawn in Paint( const Rect&, graphics::Graphics& )
-}
 
 void GradientPanel::Paint(const os::Rect& cUpdateRect, graphics::Graphics& cGraphics) {
 	const os::Rect cBounds = GetBounds();
@@ -224,9 +218,11 @@ void ButtonLayoutView::layout() {
 	}
 	pcFrameAccent->AddChild(new os::HLayoutSpacer(""));
 
-	// The old ImageButton: an image and a label
+	// A button with an image and a label (the alignment control moves the image)
 	os::HLayoutNode* pcImage = _AddRow(root, "image", "Image button");
-	button_2 = new os::ImageButton(os::Rect(),"image_button_1","Image Button",new os::Message(),GetImageFromResource("icon.svg"),os::ImageButton::IB_TEXT_LEFT,true,true);
+	button_2 = new os::Button(os::Rect(),"image_button_1","Image Button",new os::Message());
+	button_2->SetIcon(GetImageFromResource("icon.svg"));
+	button_2->SetIconPosition(os::Button::ICON_RIGHT);
 	os::Point cImageSize = button_2->GetPreferredSize(false);
 	os::LayoutNode* pcImageNode = pcImage->AddChild(button_2, 0.0f);
 	pcImageNode->ExtendMinSize(cImageSize);
@@ -289,27 +285,22 @@ void ButtonLayoutView::HandleMessage(os::Message* pcMessage) {
 
 void ButtonLayoutView::alignmentChanged(os::alignment alignment) {
 
-	//FIXME: Fix alignment in os::Button, images will be part of the button too so no need for two classes
-	//button_1->SetTextAlignment();
-
-	printf("alignmentChanged: %d x %d\n", alignment,os::ImageButton::IB_TEXT_TOP);
-
-	//FIXME: This is sad, they should be identical without the need to use a specific enum
+	// The text's side is the alignment, so the icon goes on the other side
 	switch(alignment){
 		case os::ALIGN_LEFT: {
-			button_2->SetTextPosition(os::ImageButton::IB_TEXT_LEFT);
+			button_2->SetIconPosition(os::Button::ICON_RIGHT);
 			break;
 		}
 		case os::ALIGN_RIGHT: {
-			button_2->SetTextPosition(os::ImageButton::IB_TEXT_RIGHT);
+			button_2->SetIconPosition(os::Button::ICON_LEFT);
 			break;
 		}
 		case os::ALIGN_TOP: {
-			button_2->SetTextPosition(os::ImageButton::IB_TEXT_TOP);
+			button_2->SetIconPosition(os::Button::ICON_BOTTOM);
 			break;
 		}
 		case os::ALIGN_BOTTOM: {
-			button_2->SetTextPosition(os::ImageButton::IB_TEXT_BOTTOM);
+			button_2->SetIconPosition(os::Button::ICON_TOP);
 			break;
 		}
 
@@ -318,7 +309,7 @@ void ButtonLayoutView::alignmentChanged(os::alignment alignment) {
 			if (alignment & os::ALIGN_CENTER){
 				printf("Button: alignmentChanged -> Center not implemented\n");
 			}
-			button_2->SetTextPosition(os::ImageButton::IB_TEXT_LEFT);
+			button_2->SetIconPosition(os::Button::ICON_RIGHT);
 	}
 }
 

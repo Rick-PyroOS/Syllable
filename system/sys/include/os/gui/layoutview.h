@@ -314,8 +314,6 @@ public:
     virtual void	AllAttached();
     virtual void	AttachedToWindow();
     virtual void	FrameSized( const Point& cDelta );
-    virtual void	Paint( const Rect& cUpdateRect );
-    virtual void	Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics );
 
 private:
     virtual void	__LYV_reserved1__();
@@ -332,7 +330,6 @@ private:
 	Private *m;
 
 };
-
 
 
 } // end of namespace

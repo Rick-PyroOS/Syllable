@@ -43,23 +43,10 @@ Separator::~Separator()
 	delete m;
 }
 
-/** View callback, Renders the Separator
- * \par 	Description:
- *		This method is called by the OS when the Separator needs to
- *		redraw itself.
- * \param	cUpdateRect The part of the Separator that needs refreshing.
- * \sa os::Image, os::View
- * \author Henrik Isaksson (henrik@isaksson.tk)
- *****************************************************************************/
-void Separator::Paint( const Rect & cUpdateRect )
-{
-	// The separator is transparent: the line is drawn over the parent in
-	// Paint( const Rect&, graphics::Graphics& ) by the control look
-}
 
 /** Draws the separator line with the current graphics::ControlLook.
  * \par 	Description:
- *		Called after Paint( const Rect& ) has erased the background.
+ *		The separator is transparent: the line is drawn over the parent.
  * \param	cUpdateRect The part of the Separator that needs refreshing.
  * \param	cGraphics The graphics context to draw with.
  * \sa graphics::ControlLook::DrawSeparator()

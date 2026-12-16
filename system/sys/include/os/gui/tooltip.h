@@ -16,7 +16,6 @@ class ToolTipView : public os::View
 	public:
 		ToolTipView(const os::Rect& cRect,const os::String& cName, const os::String& cText);
 
-		void Paint(const os::Rect& cRect);
 		void Paint(const os::Rect& cRect, graphics::Graphics& cGraphics);
 
 		void SetToolTipBgColor(const Color32_s& sBgColor);

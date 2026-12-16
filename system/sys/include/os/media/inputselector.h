@@ -25,7 +25,7 @@
 #include <gui/point.h>
 #include <gui/dropdownmenu.h>
 #include <gui/stringview.h>
-#include <gui/textview.h>
+#include <gui/textfield.h>
 #include <gui/button.h>
 #include <gui/filerequester.h>
 #include <atheos/types.h>

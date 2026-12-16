@@ -5,7 +5,8 @@
 #include <gui/layoutview.h>
 #include <util/datetime.h>
 #include <util/callbacklist.h>
-#include <gui/imagebutton.h>
+#include <gui/button.h>
+#include <util/message.h>
 #include <gui/stringview.h>
 
 #include <functional>
