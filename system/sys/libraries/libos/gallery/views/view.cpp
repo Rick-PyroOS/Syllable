@@ -91,23 +91,23 @@ void WidgetGalleryView::_SetupMenus(){
 	m_pcMenu->ResizeTo(GetBounds().Width(),25);
 
 	os::Menu* appMenu = new os::Menu(os::Rect(), "Application", os::ITEMS_IN_COLUMN, os::CF_FOLLOW_LEFT | os::CF_FOLLOW_RIGHT | os::CF_FOLLOW_TOP );
-	appMenu->AddItem("Splash Screen",new os::Message(M_SPLASH_SCREEN));
+	appMenu->AddAction("Splash Screen",new os::Message(M_SPLASH_SCREEN));
 
 
 	os::Menu* normalMenu = new os::Menu(os::Rect(), "Normal", os::ITEMS_IN_COLUMN, os::CF_FOLLOW_LEFT | os::CF_FOLLOW_RIGHT | os::CF_FOLLOW_TOP );
 	// Each kind of item: shortcuts, check items, a group of radio items in
 	// a sub-menu, a sub-menu of sub-menus, separators
-	normalMenu->AddItem("New", new os::Message(), "CTRL+N");
-	normalMenu->AddItem("Open...", new os::Message(), "CTRL+O");
+	normalMenu->AddAction("New", new os::Message(), "CTRL+N");
+	normalMenu->AddAction("Open...", new os::Message(), "CTRL+O");
 	os::Menu* recentMenu = new os::Menu(os::Rect(), "Open Recent", os::ITEMS_IN_COLUMN);
-	recentMenu->AddItem("notes.txt", new os::Message());
-	recentMenu->AddItem("schedule.ics", new os::Message());
+	recentMenu->AddAction("notes.txt", new os::Message());
+	recentMenu->AddAction("schedule.ics", new os::Message());
 	os::Menu* olderMenu = new os::Menu(os::Rect(), "Older", os::ITEMS_IN_COLUMN);
-	olderMenu->AddItem("2025 report.pdf", new os::Message());
+	olderMenu->AddAction("2025 report.pdf", new os::Message());
 	recentMenu->AddItem(new os::MenuSeparator());
 	recentMenu->AddItem(olderMenu);
 	normalMenu->AddItem(recentMenu);
-	normalMenu->AddItem("Save", new os::Message(), "CTRL+S");
+	normalMenu->AddAction("Save", new os::Message(), "CTRL+S");
 	normalMenu->AddItem(new os::MenuSeparator());
 	normalMenu->AddItem(new os::CheckMenu("Show Tool Bar", new os::Message(), true));
 	normalMenu->AddItem(new os::CheckMenu("Word Wrap", new os::Message(), false));
@@ -122,7 +122,7 @@ void WidgetGalleryView::_SetupMenus(){
 	sizeMenu->AddItem(new os::RadioMenuItem("Large", new os::Message()));
 	normalMenu->AddItem(sizeMenu);
 	normalMenu->AddItem(new os::MenuSeparator());
-	normalMenu->AddItem("Close", new os::Message(), "CTRL+W");
+	normalMenu->AddAction("Close", new os::Message(), "CTRL+W");
 
 	os::Menu* disabledMenu = new os::Menu(os::Rect(), "Disabled", os::ITEMS_IN_COLUMN, os::CF_FOLLOW_LEFT | os::CF_FOLLOW_RIGHT | os::CF_FOLLOW_TOP );
 	disabledMenu->AddItem(new os::MenuItem("Disabled MenuItem",new os::Message() ));
@@ -133,7 +133,7 @@ void WidgetGalleryView::_SetupMenus(){
 	disabledMenu->AddItem(disabledSubMenu);
 	disabledMenu->GetItemAt(0)->SetEnable(false);
 	// A disabled item with an icon, to show the greyed icon
-	disabledMenu->AddItem("Disabled with icon", new os::Message(), "", GetImageFromResource("align_left.svg", os::Point(16,16)));
+	disabledMenu->AddAction("Disabled with icon", new os::Message(), "", GetImageFromResource("align_left.svg", os::Point(16,16)));
 	disabledMenu->GetItemAt(disabledMenu->GetItemCount() - 1)->SetEnable(false);
 
 	os::Menu* iconMenu = new os::Menu(os::Rect(), "Icon", os::ITEMS_IN_COLUMN, os::CF_FOLLOW_LEFT | os::CF_FOLLOW_RIGHT | os::CF_FOLLOW_TOP );
@@ -143,7 +143,7 @@ void WidgetGalleryView::_SetupMenus(){
 		os::String alignment = it->first;
 		os::String lower = os::String(alignment).Lower();
 		os::Message* alignmentMessage = new os::Message();
-		iconMenu->AddItem(alignment.c_str(), alignmentMessage, "",GetImageFromResource(os::String().Format("align_%s.svg", lower.c_str()),os::Point(16,16)));
+		iconMenu->AddAction(alignment.c_str(), alignmentMessage, "",GetImageFromResource(os::String().Format("align_%s.svg", lower.c_str()),os::Point(16,16)));
 	}
 
 	m_pcMenu->AddItem(appMenu);
@@ -165,7 +165,7 @@ void WidgetGalleryView::_SetupToolBars() {
 		os::String lower = os::String(alignment).Lower();
 		os::Message* alignmentMessage = new os::Message(M_ALIGNMENT_CHANGED);
 		alignmentMessage->AddInt32("selection",it->second);
-		alignmentMenu->AddItem(alignment.c_str(), alignmentMessage, "",GetImageFromResource(os::String().Format("align_%s.svg", lower.c_str()),os::Point(16,16)));
+		alignmentMenu->AddAction(alignment.c_str(), alignmentMessage, "",GetImageFromResource(os::String().Format("align_%s.svg", lower.c_str()),os::Point(16,16)));
 	}
 
 	statesMenu = new os::RadioMenu(os::Rect(), "State", os::ITEMS_IN_COLUMN, os::CF_FOLLOW_LEFT | os::CF_FOLLOW_RIGHT | os::CF_FOLLOW_TOP );

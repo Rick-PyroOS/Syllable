@@ -33,6 +33,7 @@ namespace os
 #endif
 
 class Menu;
+class Action;
 
 /** ToolBar
  * \ingroup gui
@@ -66,8 +67,16 @@ public:
                     uint32 nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
     virtual ~ToolBar();
 
-	LayoutNode* AddButton( const String& cName, const String& cText, Image* pcIcon, Message* pcMsg );
-	LayoutNode* AddButton( const String& cName, const String& cText, Image* pcIcon, std::function<void()> fnClick );
+	// Actions (as Qt's QToolBar::addAction()): the buttons follow them
+	/** A button for pcAction, which the toolbar doesn't own */
+	LayoutNode* AddAction( Action* pcAction );
+	/** A new action the toolbar owns: an icon (theme name or SVG path)
+	 *  over the label, sending pcMsg (owned; may be NULL) to the window */
+	Action* AddAction( const String& cLabel, const String& cIcon, Message* pcMsg );
+	/** A new action the toolbar owns that calls fnHandler */
+	Action* AddAction( const String& cLabel, const String& cIcon, std::function<void( Action& )> fnHandler );
+	/** The actions of its buttons, in order */
+	std::vector<Action*> GetActions() const;
 	LayoutNode* AddPopupMenu( const String& cName, const String& cText, Image* pcIcon, Menu* pcMenu );
 	LayoutNode* AddSeparator( const String& cName );
 	LayoutNode* AddChild( View* pcPanel, ToolBarObjectMode eMode, float vWeight = 100.0f );

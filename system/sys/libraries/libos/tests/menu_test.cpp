@@ -16,14 +16,14 @@ TEST( Menu, DisabledSubMenuDisablesItsItem )
 	Menu* pcMenu = new Menu( Rect(), "menu", ITEMS_IN_COLUMN );
 	// Disabled before it is added
 	Menu* pcEarly = new Menu( Rect(), "Early", ITEMS_IN_COLUMN );
-	pcEarly->AddItem( "Inside", new Message() );
+	pcEarly->AddAction("Inside", new Message() );
 	pcEarly->SetEnable( false );
 	pcMenu->AddItem( pcEarly );
 	EXPECT_FALSE( pcMenu->GetItemAt( 0 )->IsEnabled() );
 
 	// Disabled after
 	Menu* pcLate = new Menu( Rect(), "Late", ITEMS_IN_COLUMN );
-	pcLate->AddItem( "Inside", new Message() );
+	pcLate->AddAction("Inside", new Message() );
 	pcMenu->AddItem( pcLate );
 	EXPECT_TRUE( pcMenu->GetItemAt( 1 )->IsEnabled() );
 	pcLate->SetEnable( false );
@@ -40,9 +40,9 @@ TEST( Menu, DisabledSubMenuDisablesItsItem )
 TEST( Menu, ShortcutsShareAColumn )
 {
 	Menu* pcMenu = new Menu( Rect(), "menu", ITEMS_IN_COLUMN );
-	pcMenu->AddItem( "New", new Message(), "CTRL+N" );
-	pcMenu->AddItem( "A much longer label", new Message(), "CTRL+SHIFT+O" );
-	pcMenu->AddItem( "Plain", new Message() );
+	pcMenu->AddAction("New", new Message(), "CTRL+N" );
+	pcMenu->AddAction("A much longer label", new Message(), "CTRL+SHIFT+O" );
+	pcMenu->AddAction("Plain", new Message() );
 	pcMenu->InvalidateLayout();
 
 	// Every row is as wide as the widest, and the widest has room for the

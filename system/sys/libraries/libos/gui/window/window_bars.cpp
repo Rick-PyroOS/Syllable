@@ -22,6 +22,9 @@
 #include <gui/toolbar.h>
 #include <gui/statusbar.h>
 #include <gui/requesters.h>
+#include <gui/action.h>
+#include <gui/actionlist.h>
+#include <util/shortcutkey.h>
 
 #include "window_private.h"
 
@@ -31,30 +34,9 @@ namespace {
 
 // Posted by a menu bar as it closes (from a menu's own thread): the
 // focus goes back to where it was
-enum { WM_MENUBAR_CLOSED = 0x7e570100 };
+enum { WM_MENUBAR_CLOSED = 0x7e570100, WM_ACTIONS_CHANGED };
 
 const float MIN_STATUSBAR_HEIGHT = 22.0f;
-
-CheckMenu* find_check_item( Menu* pcMenu, int nCode )
-{
-	if( pcMenu == NULL )
-		return( NULL );
-	for( int i = 0; i < pcMenu->GetItemCount(); ++i )
-	{
-		MenuItem* pcItem = pcMenu->GetItemAt( i );
-		if( pcItem == NULL )
-			continue;
-		if( pcItem->GetSubMenu() != NULL )
-		{
-			CheckMenu* pcFound = find_check_item( pcItem->GetSubMenu(), nCode );
-			if( pcFound != NULL )
-				return( pcFound );
-		}
-		else if( pcItem->GetMessage() != NULL && pcItem->GetMessage()->GetCode() == nCode )
-			return( dynamic_cast<CheckMenu*>( pcItem ) );
-	}
-	return( NULL );
-}
 
 // The letter that opens a menu bar item with Alt: the one after an
 // underscore, or the first
@@ -223,11 +205,11 @@ void Window::SetBarsVisible( uint32 nBars, bool bVisible )
 		m->m_nBarsHidden |= nBars;
 	_LayoutBars();
 
-	CheckMenu* pcItem;
-	if( ( nBars & WND_TOOLBAR ) && ( pcItem = find_check_item( m->m_pcMenuBar, WM_TOGGLE_TOOLBAR ) ) != NULL )
-		pcItem->SetChecked( bVisible );
-	if( ( nBars & WND_STATUSBAR ) && ( pcItem = find_check_item( m->m_pcMenuBar, WM_TOGGLE_STATUSBAR ) ) != NULL )
-		pcItem->SetChecked( bVisible );
+	Action* pcAction;
+	if( ( nBars & WND_TOOLBAR ) && ( pcAction = FindAction( "show_toolbar" ) ) != NULL )
+		pcAction->SetChecked( bVisible );
+	if( ( nBars & WND_STATUSBAR ) && ( pcAction = FindAction( "show_statusbar" ) ) != NULL )
+		pcAction->SetChecked( bVisible );
 }
 
 bool Window::IsBarVisible( uint32 nBar ) const
@@ -244,58 +226,184 @@ bool Window::IsBarVisible( uint32 nBar ) const
 	return( false );
 }
 
-void Window::AddStandardMenus( uint32 nMenus )
+void Window::AddStandardActions( uint32 nMenus )
 {
-	Menu* pcBar = GetMenuBar();
+	ActionList& cList = m->m_cActions;
 
 	if( nMenus & STD_FILE_MENU )
 	{
-		Menu* pcFile = new Menu( Rect(), "File", ITEMS_IN_COLUMN );
-		pcFile->AddItem( "Close", new Message( WM_CLOSE ), "CTRL+W" );
-		pcFile->AddItem( new MenuSeparator() );
-		pcFile->AddItem( "Quit", new Message( WM_QUIT_APP ), "CTRL+Q" );
-		pcFile->SetTargetForItems( this );
-		pcBar->AddItem( pcFile );
+		AddAction( Action( "File", "close", "_Close", WM_CLOSE ).SetShortcut( "CTRL+W" ).SetIcon( "window-close" ) );
+		AddAction( Action( "File", "quit", "_Quit", WM_QUIT_APP ).SetShortcut( "CTRL+Q" ).SetIcon( "application-exit" ) );
+		cList.SetSeparatorBefore( "File", "quit", NULL );
 	}
 	if( nMenus & STD_EDIT_MENU )
 	{
-		static const struct { const char* pzLabel; edit_command eCommand; const char* pzShortcut; bool bSeparator; } asItems[] = {
-			{ "Undo", EDIT_UNDO, "CTRL+Z", false },
-			{ "Redo", EDIT_REDO, "CTRL+SHIFT+Z", true },
-			{ "Cut", EDIT_CUT, "CTRL+X", false },
-			{ "Copy", EDIT_COPY, "CTRL+C", false },
-			{ "Paste", EDIT_PASTE, "CTRL+V", false },
-			{ "Delete", EDIT_DELETE, "", true },
-			{ "Select All", EDIT_SELECT_ALL, "CTRL+A", false },
+		static const struct { const char* pzName; const char* pzLabel; edit_command eCommand; const char* pzShortcut; const char* pzIcon; } asItems[] = {
+			{ "undo", "_Undo", EDIT_UNDO, "CTRL+Z", "edit-undo" },
+			{ "redo", "_Redo", EDIT_REDO, "CTRL+SHIFT+Z", "edit-redo" },
+			{ "cut", "Cu_t", EDIT_CUT, "CTRL+X", "edit-cut" },
+			{ "copy", "_Copy", EDIT_COPY, "CTRL+C", "edit-copy" },
+			{ "paste", "_Paste", EDIT_PASTE, "CTRL+V", "edit-paste" },
+			{ "delete", "_Delete", EDIT_DELETE, "", "edit-delete" },
+			{ "select_all", "Select _All", EDIT_SELECT_ALL, "CTRL+A", "edit-select-all" },
 		};
-		Menu* pcEdit = new Menu( Rect(), "Edit", ITEMS_IN_COLUMN );
 		for( uint i = 0; i < sizeof( asItems ) / sizeof( asItems[0] ); ++i )
 		{
 			Message* pcMsg = new Message( WM_EDIT );
 			pcMsg->AddInt32( "command", asItems[i].eCommand );
-			pcEdit->AddItem( asItems[i].pzLabel, pcMsg, asItems[i].pzShortcut );
-			if( asItems[i].bSeparator )
-				pcEdit->AddItem( new MenuSeparator() );
+			AddAction( Action( "Edit", asItems[i].pzName, asItems[i].pzLabel, pcMsg )
+				.SetShortcut( asItems[i].pzShortcut ).SetIcon( asItems[i].pzIcon ) );
 		}
-		pcEdit->SetTargetForItems( this );
-		pcBar->AddItem( pcEdit );
+		cList.SetSeparatorBefore( "Edit", "cut", "select_all", NULL );
 	}
 	if( nMenus & STD_VIEW_MENU )
 	{
-		Menu* pcView = new Menu( Rect(), "View", ITEMS_IN_COLUMN );
-		pcView->AddItem( new CheckMenu( "Toolbar", new Message( WM_TOGGLE_TOOLBAR ), IsBarVisible( WND_TOOLBAR ) ) );
-		pcView->AddItem( new CheckMenu( "Status bar", new Message( WM_TOGGLE_STATUSBAR ), IsBarVisible( WND_STATUSBAR ) ) );
-		pcView->SetTargetForItems( this );
-		pcBar->AddItem( pcView );
+		AddAction( Action( "View", "show_toolbar", "_Toolbar", WM_TOGGLE_TOOLBAR ).SetCheckable( true ).SetChecked( IsBarVisible( WND_TOOLBAR ) ) );
+		AddAction( Action( "View", "show_statusbar", "_Status bar", WM_TOGGLE_STATUSBAR ).SetCheckable( true ).SetChecked( IsBarVisible( WND_STATUSBAR ) ) );
 	}
 	if( nMenus & STD_HELP_MENU )
+		AddAction( Action( "Help", "about", String( "_About " ) + program_name(), WM_ABOUT ).SetIcon( "help-about" ) );
+
+	if( cList.GetCategoryDisplayOrder().empty() )
 	{
-		Menu* pcHelp = new Menu( Rect(), "Help", ITEMS_IN_COLUMN );
-		pcHelp->AddItem( String( "About " ) + program_name(), new Message( WM_ABOUT ) );
-		pcHelp->SetTargetForItems( this );
-		pcBar->AddItem( pcHelp );
+		std::list<String> cOrder;
+		cOrder.push_back( "File" );
+		cOrder.push_back( "Edit" );
+		cOrder.push_back( "*" );
+		cOrder.push_back( "View" );
+		cOrder.push_back( "Help" );
+		cList.SetCategoryDisplayOrder( cOrder );
 	}
+}
+
+ActionList& Window::GetActionList()
+{
+	return( m->m_cActions );
+}
+
+Action& Window::AddAction( const Action& cAction )
+{
+	return( AddAction( new Action( cAction ) ) );
+}
+
+Action& Window::AddAction( Action* pcAction )
+{
+	Action& cAction = m->m_cActions.AddAction( pcAction );
+	_WatchActions();
+	_RebuildActionBars();
+	return( cAction );
+}
+
+bool Window::RemoveAction( const String& cName )
+{
+	Action* pcAction = m->m_cActions.FindAction( cName );
+	if( pcAction == NULL )
+		return( false );
+	std::map<Action*, int>::iterator i = m->m_cActionWatches.find( pcAction );
+	if( i != m->m_cActionWatches.end() )
+	{
+		pcAction->RemoveChangeHandler( i->second );
+		m->m_cActionWatches.erase( i );
+	}
+	if( !m->m_cActions.RemoveAction( cName ) )
+		return( false );
+	// The bars' items may point at it: remake them now
+	Message cRebuildNow( WM_ACTIONS_CHANGED );
+	m->m_bActionsChangePosted = true;
+	HandleMessage( &cRebuildNow );
+	return( true );
+}
+
+Action* Window::FindAction( const String& cName ) const
+{
+	return( m->m_cActions.FindAction( cName ) );
+}
+
+/** Follow the window's actions: a change that alters the bars' shape
+ *  remakes them (once, posted) */
+void Window::_WatchActions()
+{
+	for( int i = 0; i < m->m_cActions.GetCount(); ++i )
+	{
+		Action* pcAction = m->m_cActions.GetActionAt( i );
+		if( m->m_cActionWatches.find( pcAction ) != m->m_cActionWatches.end() )
+			continue;
+		m->m_cActionWatches[pcAction] = pcAction->AddChangeHandler( [this]( Action& a, uint32 nChanged ) {
+			if( nChanged & Action::CHANGED_DESTROYED )
+			{
+				m->m_cActionWatches.erase( &a );
+				return;
+			}
+			if( nChanged & ( Action::CHANGED_VISIBLE | Action::CHANGED_OTHER | Action::CHANGED_SHORTCUT ) )
+				_RebuildActionBars();
+		} );
+	}
+}
+
+/** Remake the bars that were made from actions, once, from the window's
+ *  thread (a change may come while a menu is open) */
+void Window::_RebuildActionBars()
+{
+	if( !m->m_bMenuBarFromActions && m->m_pcToolBarActions == NULL )
+	{
+		_RegisterActionShortcuts();
+		return;
+	}
+	if( m->m_bActionsChangePosted )
+		return;
+	m->m_bActionsChangePosted = true;
+	PostMessage( WM_ACTIONS_CHANGED, this );
+}
+
+/** Each action's shortcut sends its WM_ACTION, menu or not */
+void Window::_RegisterActionShortcuts()
+{
+	for( int i = 0; i < m->m_cActions.GetCount(); ++i )
+	{
+		Action* pcAction = m->m_cActions.GetActionAt( i );
+		if( pcAction->GetShortcut() == "" )
+			continue;
+		Message* pcMsg = new Message( WM_ACTION );
+		pcMsg->AddPointer( "action", pcAction );
+		pcMsg->AddString( "name", pcAction->GetName() );
+		AddShortcut( ShortcutKey( pcAction->GetShortcut() ), pcMsg );
+	}
+}
+
+void Window::BuildMenuBar()
+{
+	m->m_bMenuBarFromActions = true;
+	Menu* pcBar = new Menu( Rect( 0, 0, 1, 1 ), "window_menubar", ITEMS_IN_ROW, CF_FOLLOW_NONE );
+	m->m_cActions.AsMenu( pcBar );
+	pcBar->SetTargetForItems( this );
+	for( int i = 0; i < pcBar->GetItemCount(); ++i )
+		if( pcBar->GetSubMenuAt( i ) != NULL )
+			pcBar->GetSubMenuAt( i )->SetTargetForItems( this );
+	SetMenuBar( pcBar );
+	_WatchActions();
+	_RegisterActionShortcuts();
+}
+
+void Window::BuildToolBar( const ActionList& cActions )
+{
+	if( m->m_pcToolBarActions != &cActions )
+	{
+		ActionList* pcCopy = new ActionList( cActions );
+		delete m->m_pcToolBarActions;
+		m->m_pcToolBarActions = pcCopy;
+	}
+	_MakeBars();
+	ToolBar* pcOld = m->m_pcToolBar;
+	m->m_pcToolBar = m->m_pcToolBarActions->AsToolBar( new ToolBar( Rect( 0, 0, 1, 1 ), "window_toolbar", CF_FOLLOW_NONE ) );
+	if( pcOld != NULL )
+	{
+		m->m_pcTopView->RemoveChild( pcOld );
+		delete pcOld;
+	}
+	m->m_pcTopView->AddChild( m->m_pcToolBar );
 	_LayoutBars();
+	_WatchActions();
+	_RegisterActionShortcuts();
 }
 
 void Window::HandleMessage( Message* pcMessage )
@@ -308,6 +416,23 @@ void Window::HandleMessage( Message* pcMessage )
 		case WM_QUIT_APP:
 			Application::GetInstance()->PostMessage( M_QUIT );
 			break;
+		case WM_ACTIONS_CHANGED:
+		{
+			m->m_bActionsChangePosted = false;
+			if( m->m_bMenuBarFromActions )
+				BuildMenuBar();
+			if( m->m_pcToolBarActions != NULL )
+			{
+				// Drop actions the window no longer has
+				ActionList cKeep = *m->m_pcToolBarActions;
+				for( int i = cKeep.GetCount() - 1; i >= 0; --i )
+					if( !m->m_cActions.Contains( cKeep.GetActionAt( i ) ) )
+						cKeep.RemoveAction( cKeep.GetActionAt( i )->GetName() );
+				*m->m_pcToolBarActions = cKeep;
+				BuildToolBar( *m->m_pcToolBarActions );
+			}
+			break;
+		}
 		case WM_MENUBAR_CLOSED:
 		{
 			View* pcFocus = m->m_pcFocusBeforeMenu;
@@ -329,11 +454,16 @@ void Window::HandleMessage( Message* pcMessage )
 			break;
 		}
 		case WM_TOGGLE_TOOLBAR:
-			SetBarsVisible( WND_TOOLBAR, !IsBarVisible( WND_TOOLBAR ) );
-			break;
 		case WM_TOGGLE_STATUSBAR:
-			SetBarsVisible( WND_STATUSBAR, !IsBarVisible( WND_STATUSBAR ) );
+		{
+			// From the View action: "checked" is its new state
+			uint32 nBar = pcMessage->GetCode() == WM_TOGGLE_TOOLBAR ? WND_TOOLBAR : WND_STATUSBAR;
+			bool bShow;
+			if( pcMessage->FindBool( "checked", &bShow ) != 0 )
+				bShow = !IsBarVisible( nBar );
+			SetBarsVisible( nBar, bShow );
 			break;
+		}
 		case WM_ABOUT:
 		{
 			String cName = program_name();

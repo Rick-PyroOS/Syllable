@@ -12,6 +12,7 @@
 #include <gui/view.h>
 #include <util/locker.h>
 #include <util/shortcutkey.h>
+#include <gui/actionlist.h>
 
 using namespace os;
 
@@ -94,6 +95,9 @@ class Window::Private
 		m_nBarsHidden = 0;
 		m_bLayingOutBars = false;
 		m_pcFocusBeforeMenu = NULL;
+		m_bMenuBarFromActions = false;
+		m_pcToolBarActions = NULL;
+		m_bActionsChangePosted = false;
 		m_bIconSet = false;
 		memset( m_apcFocusStack, 0, FOCUS_STACK_SIZE * sizeof( View * ) );
 	}
@@ -108,6 +112,11 @@ class Window::Private
 	uint32 m_nBarsHidden;	// WND_MENUBAR etc. hidden with SetBarsVisible()
 	bool m_bLayingOutBars;
 	View* m_pcFocusBeforeMenu;	// The focus when a menu bar took it: it gets it back when the bar closes
+	ActionList m_cActions;
+	bool m_bMenuBarFromActions;	// BuildMenuBar() was called: remade as the actions change
+	ActionList* m_pcToolBarActions;	// BuildToolBar()'s, remade likewise
+	std::map<Action*, int> m_cActionWatches;	// Change handlers on the window's actions
+	bool m_bActionsChangePosted;
 	WR_Render_s *m_psRenderPkt;
 	uint32 m_nRndBufSize;
 

@@ -25,6 +25,7 @@
 #include <gui/desktop.h>
 #include <gui/window.h>
 #include <gui/menu.h>
+#include <gui/action.h>
 #include <gui/font.h>
 #include <gui/bitmap.h>
 #include <graphics/controllook.h>
@@ -101,7 +102,10 @@ public:
 	
 	~Private()
 	{
+		for( size_t i = 0; i < m_cOwnedActions.size(); ++i )
+			delete m_cOwnedActions[i];
 	}
+	std::vector<Action*> m_cOwnedActions;	// AddAction( label, ... )'s
 	
 	String 			m_cTitle;
 	Message 		m_cCloseMsg;
@@ -142,6 +146,7 @@ public:
 		m_pcImage[ 1 ] = NULL;
 		m_pcImage[ 2 ] = NULL;
 		m_bIsSelectable = true;
+		m_pcAction = NULL;
 	}
 	
 	~Private()
@@ -203,6 +208,7 @@ public:
 	ShortcutKey m_cKey;
 	Window* m_pcMenuWindow;
 	Message* m_pcMessage;
+	Action* m_pcAction;
 };
 /************************end of private classes*********************************/
 
@@ -1022,21 +1028,68 @@ void Menu::Open( Point cScrPos )
 }
 
 
-/** Adds a MenuItem.
- * \par Description:
- *  Adds a MenuItem to the Menu.
- * \param cLabel - the label of the MenuItem.
- * \param pcMessage - the Message of that is passed when the MenuItem is clicked.
- * \param cShortcut - Keyboard shortcut.
- * \param pcImage - pointer to Image to use as icon. The image is deleted automatically
- *					by the Menu destructor!
- * \return It returns true if MenuItem was added and false if it could not add the MenuItem.
- * \sa 
- * \author	Kurt Skauen with modifications by the Syllable team.
- *****************************************************************************/
-bool Menu::AddItem( const String& cLabel, Message* pcMessage, const String& cShortcut, Image* pcImage )
+Action* Menu::AddAction( Action* pcAction )
 {
-	return ( AddItem( new MenuItem( cLabel, pcMessage, cShortcut, pcImage ) ) );
+	AddItem( pcAction->AsMenuItem() );
+	return( pcAction );
+}
+
+Action* Menu::AddAction( Action* pcAction, int nIndex )
+{
+	AddItem( pcAction->AsMenuItem(), nIndex );
+	return( pcAction );
+}
+
+/** A new action, owned by the menu, for an item that sends pcMessage to the
+ *  menu's target (as AddItem( label, message ) did). */
+Action* Menu::AddAction( const String& cLabel, Message* pcMessage, const String& cShortcut, Image* pcImage )
+{
+	Action* pcAction = new Action( GetLabel(), cLabel, cLabel, pcMessage );
+	pcAction->SetShortcut( cShortcut ).SetImage( pcImage );
+	m->m_cOwnedActions.push_back( pcAction );
+	return( AddAction( pcAction ) );
+}
+
+Action* Menu::AddAction( const String& cLabel, std::function<void( Action& )> fnHandler, const String& cShortcut )
+{
+	Action* pcAction = new Action( GetLabel(), cLabel, cLabel, ( Message* )NULL );
+	pcAction->SetShortcut( cShortcut ).SetHandler( fnHandler );
+	m->m_cOwnedActions.push_back( pcAction );
+	return( AddAction( pcAction ) );
+}
+
+Action* Menu::AddAction( const String& cLabel )
+{
+	return( AddAction( cLabel, ( Message* )NULL ) );
+}
+
+void Menu::AddSeparator()
+{
+	AddItem( new MenuSeparator() );
+}
+
+void Menu::AddMenu( Menu* pcMenu )
+{
+	AddItem( pcMenu );
+}
+
+std::vector<Action*> Menu::GetActions() const
+{
+	std::vector<Action*> cActions;
+	for( MenuItem* pcItem = m->m_pcFirstItem; pcItem != NULL; pcItem = pcItem->_GetNext() )
+		if( pcItem->GetAction() != NULL )
+			cActions.push_back( pcItem->GetAction() );
+	return( cActions );
+}
+
+Action* MenuItem::GetAction() const
+{
+	return( m->m_pcAction );
+}
+
+void MenuItem::SetAction( Action* pcAction )
+{
+	m->m_pcAction = pcAction;
 }
 
 /** Adds a MenuItem.

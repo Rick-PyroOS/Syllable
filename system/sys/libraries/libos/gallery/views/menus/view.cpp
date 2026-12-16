@@ -99,7 +99,7 @@ void MenusLayoutView::showChoice(const os::String& cText){
 static os::Menu* fruit_menu(){
 	os::Menu* pcMenu = new os::Menu(os::Rect(), "", os::ITEMS_IN_COLUMN);
 	for (int i = 0; g_apzFruit[i] != NULL; i++)
-		pcMenu->AddItem(g_apzFruit[i], new os::Message(), "", NULL);
+		pcMenu->AddAction(g_apzFruit[i], new os::Message(), "", NULL);
 	return pcMenu;
 }
 

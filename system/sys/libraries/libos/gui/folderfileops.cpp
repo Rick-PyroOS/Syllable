@@ -263,7 +263,7 @@ void FolderFileOps::OpenContextMenu( FolderView* pcView, const Point& cPosition,
 			if( !m_pcRootMenu )
 			{
 				m_pcRootMenu = new Menu( Rect(), "rootmenu", ITEMS_IN_COLUMN );
-				m_pcRootMenu->AddItem( m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_MOUNT, "Mount..." ), new Message( M_MOUNT ) );
+				m_pcRootMenu->AddAction(m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_MOUNT, "Mount..." ), new Message( M_MOUNT ) );
 				m_pcRootMenu->SetTargetForItems( pcView );
 			}
 			m_pcRootMenu->Open( pcView->ConvertToScreen( cPosition ) );
@@ -272,11 +272,11 @@ void FolderFileOps::OpenContextMenu( FolderView* pcView, const Point& cPosition,
 		if( !m_pcDirMenu )
 		{
 			m_pcDirMenu = new Menu( Rect(), "dirmenu", ITEMS_IN_COLUMN );
-			m_pcDirMenu->AddItem( m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_NEW_DIRECTORY, "New directory..." ), new Message( M_NEW_DIR ) );
+			m_pcDirMenu->AddAction(m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_NEW_DIRECTORY, "New directory..." ), new Message( M_NEW_DIR ) );
 			Menu* pcPasteMenu = new Menu( Rect(), m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_PASTE, "Paste" ), ITEMS_IN_COLUMN );
-			pcPasteMenu->AddItem( m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_PASTE_COPY, "Copy items here" ), new Message( M_PASTE_COPY ) );
-			pcPasteMenu->AddItem( m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_PASTE_MOVE, "Move items here" ), new Message( M_PASTE_MOVE ) );
-			pcPasteMenu->AddItem( m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_PASTE_LINK, "Create links to items here" ), new Message( M_PASTE_LINK ) );
+			pcPasteMenu->AddAction(m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_PASTE_COPY, "Copy items here" ), new Message( M_PASTE_COPY ) );
+			pcPasteMenu->AddAction(m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_PASTE_MOVE, "Move items here" ), new Message( M_PASTE_MOVE ) );
+			pcPasteMenu->AddAction(m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_PASTE_LINK, "Create links to items here" ), new Message( M_PASTE_LINK ) );
 			m_pcDirMenu->AddItem( pcPasteMenu );
 			m_pcDirMenu->SetTargetForItems( pcView );
 			pcPasteMenu->SetTargetForItems( pcView );
@@ -292,7 +292,7 @@ void FolderFileOps::OpenContextMenu( FolderView* pcView, const Point& cPosition,
 		if( !m_pcDiskMenu )
 		{
 			m_pcDiskMenu = new Menu( Rect(), "diskmenu", ITEMS_IN_COLUMN );
-			m_pcDiskMenu->AddItem( m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_UNMOUNT, "Unmount" ), new Message( M_UNMOUNT ) );
+			m_pcDiskMenu->AddAction(m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_UNMOUNT, "Unmount" ), new Message( M_UNMOUNT ) );
 			m_pcDiskMenu->SetTargetForItems( pcView );
 		}
 		m_pcDiskMenu->Open( pcView->ConvertToScreen( cPosition ) );
@@ -314,7 +314,7 @@ void FolderFileOps::OpenContextMenu( FolderView* pcView, const Point& cPosition,
 			if( !m_pcTrashMenu )
 			{
 				m_pcTrashMenu = new Menu( Rect(), "trashmenu", ITEMS_IN_COLUMN );
-				m_pcTrashMenu->AddItem( m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_EMPTY_TRASH, "Empty" ), new Message( M_EMPTY_TRASH ) );
+				m_pcTrashMenu->AddAction(m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_EMPTY_TRASH, "Empty" ), new Message( M_EMPTY_TRASH ) );
 				m_pcTrashMenu->SetTargetForItems( pcView );
 			}
 			m_pcTrashMenu->Open( pcView->ConvertToScreen( cPosition ) );
@@ -324,12 +324,12 @@ void FolderFileOps::OpenContextMenu( FolderView* pcView, const Point& cPosition,
 	if( !m_pcFileMenu )
 	{
 		m_pcFileMenu = new Menu( Rect(), "filemenu", ITEMS_IN_COLUMN );
-		m_pcFileMenu->AddItem( m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_OPEN_WITH, "Open with..." ), new Message( M_OPEN_WITH ) );
-		m_pcFileMenu->AddItem( m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_INFO, "Info..." ), new Message( M_INFO ) );
-		m_pcFileMenu->AddItem( m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_RENAME, "Rename..." ), new Message( M_RENAME ) );
-		m_pcFileMenu->AddItem( m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_MOVE_TO_TRASH, "Move to Trash" ), new Message( M_MOVE_TO_TRASH ) );
-		m_pcFileMenu->AddItem( m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_DELETE, "Delete..." ), new Message( M_DELETE ) );
-		m_pcFileMenu->AddItem( m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_COPY, "Copy to clipboard" ), new Message( M_COPY ) );
+		m_pcFileMenu->AddAction(m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_OPEN_WITH, "Open with..." ), new Message( M_OPEN_WITH ) );
+		m_pcFileMenu->AddAction(m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_INFO, "Info..." ), new Message( M_INFO ) );
+		m_pcFileMenu->AddAction(m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_RENAME, "Rename..." ), new Message( M_RENAME ) );
+		m_pcFileMenu->AddAction(m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_MOVE_TO_TRASH, "Move to Trash" ), new Message( M_MOVE_TO_TRASH ) );
+		m_pcFileMenu->AddAction(m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_DELETE, "Delete..." ), new Message( M_DELETE ) );
+		m_pcFileMenu->AddAction(m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_COPY, "Copy to clipboard" ), new Message( M_COPY ) );
 		m_pcFileMenu->SetTargetForItems( pcView );
 	}
 	const bool bOne = cSelected.size() == 1;

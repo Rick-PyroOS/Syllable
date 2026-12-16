@@ -216,8 +216,8 @@ void FieldsLayoutView::layout() {
 	pcScope->SetPlaceholder("Scope menu on the left");
 	pcScope->SetIcon(os::TextField::SIDE_LEADING, os::TextField::ICON_SEARCH);
 	os::Menu* pcScopeMenu = new os::Menu(os::Rect(), "scopes", os::ITEMS_IN_COLUMN);
-	pcScopeMenu->AddItem("Everywhere", NULL);
-	pcScopeMenu->AddItem("This folder", NULL);
+	pcScopeMenu->AddAction("Everywhere");
+	pcScopeMenu->AddAction("This folder");
 	pcScope->SetIconMenu(os::TextField::SIDE_LEADING, pcScopeMenu);
 	pcScope->SetClearButton(true);
 	os::TextField* pcFrameless = new os::TextField(os::Rect(), "frameless", "");

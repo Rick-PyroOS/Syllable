@@ -7,7 +7,7 @@ set(SOURCES
   gui/rect.cpp gui/region.cpp gui/desktop.cpp gui/bitmap.cpp gui/tabview.cpp
   gui/colors.cpp gui/view/view.cpp gui/view/view_geometry.cpp gui/view/view_paint.cpp
   gui/view/view_colors.cpp gui/view/view_style.cpp gui/vectorimage.cpp gui/view/view_text.cpp gui/view/view_tooltip.cpp gui/view/view_events.cpp
-  gui/window/window.cpp gui/window/window_bars.cpp gui/window/window_geometry.cpp gui/window/window_shape.cpp gui/window/window_render.cpp
+  gui/window/window.cpp gui/window/window_bars.cpp gui/action.cpp gui/actionlist.cpp gui/window/window_geometry.cpp gui/window/window_shape.cpp gui/window/window_render.cpp
   gui/slider.cpp gui/scrollbar.cpp gui/spinner.cpp gui/frameview.cpp
   gui/checkbox.cpp gui/button.cpp gui/font.cpp
   gui/control.cpp gui/stringview.cpp gui/tableview.cpp gui/tableview_v2.cpp

@@ -5,6 +5,8 @@
 #include <gui/stringview.h>
 #include <gui/window.h>
 #include <gui/menu.h>
+#include <gui/action.h>
+#include <gui/actionlist.h>
 #include <gui/textfield.h>
 
 BarsLayoutView::BarsLayoutView(const os::Rect& cFrame) : BaseView(cFrame){
@@ -17,18 +19,25 @@ BarsLayoutView::BarsLayoutView(const os::Rect& cFrame) : BaseView(cFrame){
 // its own between Edit and View, a toolbar and a status bar around a
 // text field
 static void open_bars_window(){
-	os::Window* pcWindow = new os::Window(os::Rect(120, 120, 579, 419), "bars_demo", "Window bars", os::WND_BARS);
+	os::Window* pcWindow = new os::Window(os::Rect(120, 120, 759, 419), "bars_demo", "Window bars", os::WND_BARS);
 	pcWindow->Lock();
-	pcWindow->AddStandardMenus();
-	os::Menu* pcFormat = new os::Menu(os::Rect(), "Format", os::ITEMS_IN_COLUMN);
-	pcFormat->AddItem("Bigger", new os::Message(1));
-	pcFormat->AddItem("Smaller", new os::Message(2));
-	pcWindow->GetMenuBar()->AddItem(pcFormat, 2);
+	// Its menus and toolbar are made from actions: the standard ones and
+	// its own Format menu, which the menu bar puts between Edit and View
+	pcWindow->AddStandardActions();
 	os::StatusBar* pcStatus = pcWindow->GetStatusBar();
 	pcStatus->AddPanel("status", "Ready");
 	pcStatus->AddPanel("mode", "UTF-8", 6, os::StatusPanel::F_FIXED);
-	pcWindow->GetToolBar()->AddButton("new", "New", NULL, [pcStatus](){ pcStatus->SetText("status", "New clicked"); });
-	pcWindow->GetToolBar()->AddButton("open", "Open", NULL, [pcStatus](){ pcStatus->SetText("status", "Open clicked"); });
+	pcWindow->AddAction(os::Action("Format", "bold", "_Bold", 0).SetShortcut("CTRL+B").SetIcon("format-text-bold")
+		.SetCheckable(true).SetHandler([pcStatus](os::Action& a){ pcStatus->SetText("status", a.IsChecked() ? "Bold on" : "Bold off"); }));
+	pcWindow->AddAction(os::Action("Format", "left", "Align _left", 0).SetIcon("format-justify-left")
+		.SetCheckable(true).SetChecked(true).SetRadioGroup("align").SetHandler([pcStatus](os::Action&){ pcStatus->SetText("status", "Aligned left"); }));
+	pcWindow->AddAction(os::Action("Format", "center", "_Centre", 0).SetIcon("format-justify-center")
+		.SetCheckable(true).SetRadioGroup("align").SetHandler([pcStatus](os::Action&){ pcStatus->SetText("status", "Centred"); }));
+	pcWindow->GetActionList().SetSeparatorBefore("Format", "left", NULL);
+	pcWindow->BuildMenuBar();
+	pcWindow->BuildToolBar(pcWindow->GetActionList().FilterTo("Edit", "Format", NULL));
+	// Hidden from the toolbar and the menu alike
+	pcWindow->FindAction("delete")->SetVisible(false);
 	os::Rect cContent = pcWindow->GetContentView()->GetBounds();
 	os::TextField* pcText = new os::TextField(cContent.Resize(8, 8, -8, -8), "text",
 		"Try the Edit menu on this text, F10 or Alt+E for the menu bar, and View to hide the bars.", NULL, os::CF_FOLLOW_ALL);
@@ -55,10 +64,10 @@ void BarsLayoutView::layout(){
 	os::FrameView* pcBarsFrame = new os::FrameView(os::Rect(), "bars_frame", "Toolbar and status bar");
 	os::VLayoutNode* pcBarsNode = new os::VLayoutNode("bars_node");
 	os::ToolBar* pcToolBar = new os::ToolBar(os::Rect(), "toolbar");
-	pcToolBar->AddButton("new", "New", NULL, [this](){ if (m_pcStatusBar) m_pcStatusBar->SetText("status", "New clicked"); });
-	pcToolBar->AddButton("open", "Open", NULL, [this](){ if (m_pcStatusBar) m_pcStatusBar->SetText("status", "Open clicked"); });
+	pcToolBar->AddAction("New", "document-new", [this](os::Action&){ if (m_pcStatusBar) m_pcStatusBar->SetText("status", "New clicked"); });
+	pcToolBar->AddAction("Open", "document-open", [this](os::Action&){ if (m_pcStatusBar) m_pcStatusBar->SetText("status", "Open clicked"); });
 	pcToolBar->AddSeparator("sep");
-	pcToolBar->AddButton("save", "Save", NULL, [this](){ if (m_pcStatusBar) m_pcStatusBar->SetText("status", "Save clicked"); });
+	pcToolBar->AddAction("Save", "document-save", [this](os::Action&){ if (m_pcStatusBar) m_pcStatusBar->SetText("status", "Save clicked"); });
 	// Weighted, so the node shares out space, but no taller than they want
 	os::LayoutNode* pcToolNode = pcBarsNode->AddChild(pcToolBar, 1.0f);
 	pcToolNode->LimitMaxSize(os::Point(os::COORD_MAX, pcToolBar->GetPreferredSize(false).y));

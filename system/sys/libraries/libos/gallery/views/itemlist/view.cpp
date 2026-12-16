@@ -126,9 +126,9 @@ void ItemListLayoutView::layout() {
 		m_pcEvents->SetString(os::String("invoked: ") + m_pcCommands->At(n).cTitle);
 	});
 	m_pcCommandList->on_context_menu([this](os::ItemIndex n, os::Menu& cMenu) {
-		cMenu.AddItem("Run", NULL);
-		cMenu.AddItem("Copy Name", NULL);
-		cMenu.AddItem("Add to Favourites", NULL);
+		cMenu.AddAction("Run");
+		cMenu.AddAction("Copy Name");
+		cMenu.AddAction("Add to Favourites");
 		m_pcEvents->SetString(os::String("menu for: ") + m_pcCommands->At(n).cTitle);
 	});
 

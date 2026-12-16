@@ -32,6 +32,8 @@ namespace os
 {
 class Menu;
 class ToolBar;
+class Action;
+class ActionList;
 class StatusBar;
 class Image;
 class Bitmap;
@@ -65,7 +67,7 @@ enum
     WND_BARS		= 0x00700000
 };
 
-/** The standard menus Window::AddStandardMenus() fills in. */
+/** The standard actions Window::AddStandardActions() adds, by menu. */
 enum standard_menu
 {
     STD_FILE_MENU	= 0x01,	///< Close, Quit
@@ -75,10 +77,10 @@ enum standard_menu
     STD_ALL_MENUS	= 0x0f
 };
 
-/** The messages the standard menu items send to their window.  The
- *  window does them itself (Window::HandleMessage()); a window that wants
- *  its own (a save prompt before Close, its own About box) handles the
- *  code first. */
+/** The messages the standard actions send to their window.  The window
+ *  does them itself (Window::HandleMessage()); a window that wants its
+ *  own (a save prompt before Close, its own About box) handles the code
+ *  first. */
 enum standard_command
 {
     WM_CLOSE = 0x7e570001,	///< Close the window (as its close button: OkToQuit())
@@ -86,7 +88,8 @@ enum standard_command
     WM_EDIT,				///< "command": an os::edit_command, for the focused view
     WM_TOGGLE_TOOLBAR,
     WM_TOGGLE_STATUSBAR,
-    WM_ABOUT				///< A simple About box: the application's name and icon
+    WM_ABOUT,				///< A simple About box: the application's name and icon
+    WM_ACTION				///< From an os::Action's menu item, button or shortcut: "action" (pointer); the window triggers it
 };
 
 enum
@@ -173,12 +176,30 @@ public:
     /** Show or hide bars: WND_MENUBAR, WND_TOOLBAR, WND_STATUSBAR. */
     void		SetBarsVisible( uint32 nBars, bool bVisible );
     bool		IsBarVisible( uint32 nBar ) const;
-    /** Fill the menu bar with the usual menus (standard_menu bits), in the
-     *  order File, Edit, View, Help; the application's own go between
-     *  with Menu::AddItem( pcMenu, nIndex ).  Shortcuts: Ctrl+W, Ctrl+Q,
-     *  Ctrl+Z, Ctrl+Shift+Z, Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+A.  F10, or Alt
-     *  and an item's underlined letter, opens the menu bar. */
-    void		AddStandardMenus( uint32 nMenus = STD_ALL_MENUS );
+    // The window's actions (os::Action): what it can do, made into its
+    // menu bar and toolbar, and what it tells others it can do
+    // (accessibility, the Assistant).
+    ActionList&	GetActionList();
+    /** A copy of cAction, or pcAction (owned).  \return the window's */
+    Action&		AddAction( const Action& cAction );
+    Action&		AddAction( Action* pcAction );
+    bool		RemoveAction( const String& cName );
+    /** \return NULL if there is none */
+    Action*		FindAction( const String& cName ) const;
+    /** The usual actions (standard_menu bits), in categories File, Edit,
+     *  View and Help, with the category order File, Edit, the
+     *  application's, View, Help.  Names: "close", "quit", "undo", "redo",
+     *  "cut", "copy", "paste", "delete", "select_all", "show_toolbar",
+     *  "show_statusbar", "about".  Shortcuts: Ctrl+W, Ctrl+Q, Ctrl+Z,
+     *  Ctrl+Shift+Z, Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+A. */
+    void		AddStandardActions( uint32 nMenus = STD_ALL_MENUS );
+    /** Make the menu bar from the actions: a menu per category.  From then
+     *  on it is remade when actions are added, removed, shown or hidden.
+     *  F10, or Alt and a menu's letter, opens it. */
+    void		BuildMenuBar();
+    /** Make the toolbar from cActions (a part of GetActionList(), see
+     *  ActionList::FilterTo()); remade as the menu bar is. */
+    void		BuildToolBar( const ActionList& cActions );
     /** The standard commands (standard_command); the rest to Looper. */
     virtual void	HandleMessage( Message* pcMessage );
 
@@ -249,6 +270,9 @@ private:
     void	_LayoutBars();
     bool	_HandleMenuBarKey( const char* pzString, const char* pzRawString, uint32 nQualifiers );
     void	_MenuBarOpened( View* pcBar );
+    void	_WatchActions();
+    void	_RebuildActionBars();
+    void	_RegisterActionShortcuts();
     void	_MenuBarClosed();
     View*	_GetFocusBeforeMenu() const;
     void*	_AllocRenderCmd( uint32 nCmd, const View* pcView, uint32 nSize );
