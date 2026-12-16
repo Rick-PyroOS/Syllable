@@ -328,14 +328,23 @@ function(syllable_resources target)
   endforeach()
   set(added)
   foreach(spec ${A_ADD})
-    string(REGEX REPLACE "^([^=]*)=(.*)$" "\\1=${CMAKE_CURRENT_SOURCE_DIR}/\\2" spec "${spec}")
+    # name=file, the file relative to this directory unless absolute
+    if(NOT spec MATCHES "^[^=]*=/")
+      string(REGEX REPLACE "^([^=]*)=(.*)$" "\\1=${CMAKE_CURRENT_SOURCE_DIR}/\\2" spec "${spec}")
+    endif()
     list(APPEND added ${spec})
   endforeach()
-  # -a only adds to an existing resource section, so the first step is -r
-  set(mode -r)
+  # -a only adds to an existing resource section, so the first step is -r;
+  # a later call for the same target adds to what the first made
+  get_property(had TARGET ${target} PROPERTY SYLLABLE_HAS_RESOURCES)
+  if(had)
+    set(mode -a)
+  else()
+    set(mode -r)
+  endif()
   if(files)
     add_custom_command(TARGET ${target} POST_BUILD
-      COMMAND ${SYLLABLE_RESCOPY_CMD} -r $<TARGET_FILE:${target}> ${files}
+      COMMAND ${SYLLABLE_RESCOPY_CMD} ${mode} $<TARGET_FILE:${target}> ${files}
       COMMENT "Adding resources to ${target}" VERBATIM)
     set(mode -a)
   endif()
@@ -346,6 +355,38 @@ function(syllable_resources target)
   endif()
   set_property(TARGET ${target} PROPERTY SYLLABLE_HAS_RESOURCES TRUE)
   add_dependencies(${target} hosttools)
+endfunction()
+
+# An application's icon: syllable_app_icon(target icon.svg [SMALL icon16.svg])
+# adds the SVG as the resource icon.svg, which the registrar gives libos
+# programs (the Dock, the file browser, window icons) as a vector, sharp at
+# any size; SMALL is a simpler drawing for below 24 points (icon16.svg).
+# For libsyllable programs, which read icon24x24.png and icon48x48.png, the
+# PNGs are drawn from the SVG when the build host has rsvg-convert.
+function(syllable_app_icon target svg)
+  cmake_parse_arguments(A "" "SMALL" "" ${ARGN})
+  get_filename_component(svg ${svg} ABSOLUTE)
+  set(adds icon.svg=${svg})
+  if(A_SMALL)
+    get_filename_component(small ${A_SMALL} ABSOLUTE)
+    list(APPEND adds icon16.svg=${small})
+  endif()
+  find_program(SYLLABLE_RSVG_CONVERT rsvg-convert)
+  if(SYLLABLE_RSVG_CONVERT)
+    set(dir ${CMAKE_CURRENT_BINARY_DIR}/${target}-icon)
+    file(MAKE_DIRECTORY ${dir})
+    set(pngs)
+    foreach(size 24 48)
+      add_custom_command(OUTPUT ${dir}/icon${size}x${size}.png
+        COMMAND ${SYLLABLE_RSVG_CONVERT} -w ${size} -h ${size} -o ${dir}/icon${size}x${size}.png ${svg}
+        DEPENDS ${svg} VERBATIM)
+      list(APPEND pngs ${dir}/icon${size}x${size}.png)
+      list(APPEND adds icon${size}x${size}.png=${dir}/icon${size}x${size}.png)
+    endforeach()
+    add_custom_target(${target}_icon_pngs DEPENDS ${pngs})
+    add_dependencies(${target} ${target}_icon_pngs)
+  endif()
+  syllable_resources(${target} ADD ${adds})
 endfunction()
 
 function(syllable_catalogs target)

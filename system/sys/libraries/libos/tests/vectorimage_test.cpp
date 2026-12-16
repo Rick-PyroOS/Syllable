@@ -10,6 +10,8 @@
 #include <gui/button.h>
 #include <gui/dropdownmenu.h>
 #include <gui/busyindicator.h>
+#include <storage/registrar.h>
+#include <sys/stat.h>
 #include <graphics/svgimage.h>
 #include <graphics/controllook.h>
 #include <graphics/colour.h>
@@ -259,4 +261,38 @@ TEST( VectorImageTest, BusyIndicator )
 	EXPECT_FLOAT_EQ( 24.0f, cSpin.GetPreferredSize( false ).x );
 	cSpin.SetIndicatorSize( -2.0f );
 	EXPECT_GT( cSpin.GetPreferredSize( false ).x, 0.0f );
+}
+
+// The registrar gives an application's icon.svg resource as a vector, at
+// the size asked for (skipped where no registrar runs)
+TEST( VectorImageTest, RegistrarGivesSVGAppIcons )
+{
+	const char* pzApp = "/boot/applications/Demos/WidgetGallery";
+	struct stat sStat;
+	if( stat( pzApp, &sStat ) < 0 )
+		return;
+	RegistrarManager* pcManager = NULL;
+	try
+	{
+		pcManager = RegistrarManager::Get();
+	}
+	catch( ... )
+	{
+		return;
+	}
+	String cType;
+	Image* pcIcon = NULL;
+	ASSERT_EQ( 0, pcManager->GetTypeAndIcon( pzApp, Point( 64, 64 ), &cType, &pcIcon ) );
+	VectorImage* pcVector = dynamic_cast<VectorImage*>( pcIcon );
+	ASSERT_TRUE( pcVector != NULL );
+	EXPECT_TRUE( pcVector->IsValid() );
+	EXPECT_FLOAT_EQ( 64.0f, pcVector->GetSize().x );
+	delete pcIcon;
+	// A file with a bitmap icon still gets a BitmapImage, at the size
+	pcIcon = NULL;
+	ASSERT_EQ( 0, pcManager->GetTypeAndIcon( "/boot/system", Point( 32, 32 ), &cType, &pcIcon ) );
+	ASSERT_TRUE( pcIcon != NULL );
+	EXPECT_FLOAT_EQ( 32.0f, pcIcon->GetSize().x );
+	delete pcIcon;
+	pcManager->Put();
 }

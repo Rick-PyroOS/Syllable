@@ -13,5 +13,9 @@ syllable_program(libos_gallery OUTPUT_NAME WidgetGallery
   OPTIONS -Wall -O2 LIBS libos STRIP INSTALL applications/Demos)
 syllable_libos_headers(libos_gallery)
 file(GLOB _gallery_icons RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/*)
+list(REMOVE_ITEM _gallery_icons resources/icons/icon.svg)
 syllable_resources(libos_gallery FILES ${_gallery_icons})
+# The application's icon: the windows, the Dock and the file browser get it
+# from the registrar as a vector
+syllable_app_icon(libos_gallery resources/icons/icon.svg)
 syllable_attribute(applications/Demos/WidgetGallery os::Category Demos)

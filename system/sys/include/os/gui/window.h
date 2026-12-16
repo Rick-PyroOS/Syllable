@@ -29,6 +29,8 @@
 namespace os
 {
 class Menu;
+class Image;
+class Bitmap;
 class View;
 class ShortcutKey;
 struct WR_Render_s;
@@ -107,6 +109,12 @@ public:
     void		SetTitle( const String& cTitle );
     String		GetTitle( void ) const;
     void		SetIcon( Bitmap* pcIcon );
+    /** An Image for the icon (title bar, Dock): an os::VectorImage is
+     *  drawn sharp at the size the appserver keeps (48x48).  Not owned.
+     *  A window with a title bar that sets no icon gets its
+     *  application's (the registrar's, by the executable) when first
+     *  shown. */
+    void		SetIcon( Image* pcIcon );
     Bitmap*		GetIcon( void ) const;
 
 
@@ -169,6 +177,7 @@ private:
     Window( Bitmap* pcBitmap );
     void	_ViewDeleted( View* pcView );
     void	_Cleanup();
+    void	_SetApplicationIcon();
     void*	_AllocRenderCmd( uint32 nCmd, const View* pcView, uint32 nSize );
     void	_PutRenderCmd();
     void	_HandleActivate( bool bIsActive, const Point& cMousePos );
