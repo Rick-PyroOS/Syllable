@@ -35,6 +35,20 @@
 #define INIT_SERVICE_DIR	"/system/config/services"
 #define INIT_SERVICE_LOCAL_DIR	"/system/config/services/local"
 
+/** User servers (os::ServerCore::PER_USER): one per logged-in user, run as
+   that user (Section 2.15 of the init-server design).
+   - Their port is "l:<name>:<uid>" (port names are system-wide, so two
+     users' servers can't share one).  The server's looper is named
+     "<name>:<uid>" to get it; os::ServerLink finds it the same way.
+   - Their service files are in SESSION_SERVICE_DIR (shipped:
+     syllable_server( ... SESSION )) and $HOME/SESSION_USER_SERVICE_DIR (the
+     user's own).  Nothing reads them yet: loginserver will (M6a).
+   - Their default config file is $HOME/SERVER_USER_CONFIG_DIR/<name>. */
+#define SERVER_USER_PORT_FORMAT		"l:%s:%d"
+#define SESSION_SERVICE_DIR			"/system/config/session"
+#define SESSION_USER_SERVICE_DIR	"Settings/Session"
+#define SERVER_USER_CONFIG_DIR		"Settings"
+
 enum
 {
 	/** A service to init: "I'm up."  Fields: "name" (string), "port" (int32,

@@ -44,6 +44,9 @@ public:
 	/** \param cName the server's name; also its application name, and its
 	 *  port's ("l:<name>") */
 	GuiServer( const String &cName );
+	/** A user server that draws (notification_server): eScope = PER_USER
+	 *  gives the port "l:<cName>:<uid>" (os::Server's PER_USER constructor) */
+	GuiServer( const String &cName, Scope eScope );
 	virtual ~GuiServer();
 
 	virtual void HandleMessage( Message *pcMessage );

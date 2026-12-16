@@ -1,0 +1,11 @@
+# The user example server (system/sys/servers/user_example): the template
+# for user servers.  A session service file: it goes in
+# /system/config/session (syllable_server( ... SESSION )), where loginserver
+# will read it and start the server as each user who logs in (M6a).  Nothing
+# reads this directory yet; start the server by hand (README.md).
+description = User example server (the template for user servers)
+exec        = /system/servers/user_example_server
+ready       = message
+restart     = on-failure
+log         = inherit
+enabled     = false

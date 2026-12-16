@@ -1,6 +1,6 @@
 /*
  *  libserver: os::ServerCore (see <servers/libserver/servercore.h>).  No
- *  Looper and no system calls but getenv() here: the unit tests (init's
+ *  Looper and no system calls but getenv() and getpid() here: the unit tests (init's
  *  tests/unit) build it on the host with a stand-in os::Message.
  */
 #include <stdio.h>
@@ -8,6 +8,7 @@
 #include <stdarg.h>
 #include <string.h>
 #include <errno.h>
+#include <unistd.h>
 #include <util/message.h>
 #include <servers/libserver/servercore.h>
 #include <servers/libserver/protocol.h>
@@ -70,10 +71,33 @@ const ServerArgs &ServerCore::GetArgs()
 	return g_cArgs;
 }
 
-ServerCore::ServerCore( const std::string &cName )
-	: m_cName( cName ), m_bStandalone( g_cArgs.m_bStandalone ), m_bQuitting( false ), m_nExitStatus( 0 )
+std::string ServerCore::MakeLooperName( const std::string &cName, Scope eScope, int nUid )
 {
-	m_cConfigPath = g_cArgs.m_cConfigPath.empty() ? std::string( SERVER_CONFIG_DIR ) + "/" + cName : g_cArgs.m_cConfigPath;
+	if( eScope != PER_USER )
+		return cName;
+	char zUid[16];
+	snprintf( zUid, sizeof( zUid ), "%d", nUid );
+	return cName + ":" + zUid;
+}
+
+/* The default config file: /system/config/<name>, or for a user server
+   $HOME/Settings/<name> (no HOME: the system one) */
+static std::string default_config_path( const std::string &cName, ServerCore::Scope eScope )
+{
+	if( eScope == ServerCore::PER_USER )
+	{
+		const char *pzHome = getenv( "HOME" );
+		if( pzHome != NULL && pzHome[0] != '\0' )
+			return std::string( pzHome ) + "/" SERVER_USER_CONFIG_DIR "/" + cName;
+	}
+	return std::string( SERVER_CONFIG_DIR ) + "/" + cName;
+}
+
+ServerCore::ServerCore( const std::string &cName, Scope eScope, int nUid )
+	: m_cName( cName ), m_eScope( eScope ), m_nOwnerUid( eScope == PER_USER ? nUid : -1 ),
+	  m_bStandalone( g_cArgs.m_bStandalone ), m_bQuitting( false ), m_nExitStatus( 0 )
+{
+	m_cConfigPath = g_cArgs.m_cConfigPath.empty() ? default_config_path( cName, eScope ) : g_cArgs.m_cConfigPath;
 }
 
 ServerCore::~ServerCore()
@@ -120,7 +144,16 @@ bool ServerCore::IsUnderInit() const
 	if( m_bStandalone )
 		return false;
 	const char *pzName = getenv( INIT_SERVICE_ENV );
-	return pzName != NULL && pzName[0] != '\0';
+	if( pzName == NULL || pzName[0] == '\0' )
+		return false;
+	if( m_eScope == PER_USER )
+	{
+		/* Only if init started this very process: everything the session
+		   starts inherits dlogin's INIT_SERVICE */
+		const char *pzPid = getenv( INIT_SERVICE_PID_ENV );
+		return pzPid != NULL && atoi( pzPid ) == (int)getpid();
+	}
+	return true;
 }
 
 void ServerCore::Log( const char *pzFormat, ... )
