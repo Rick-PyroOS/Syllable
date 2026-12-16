@@ -87,6 +87,13 @@ class Window::Private
 		m_nClickTime = 0;
 		m_nClickCount = 0;
 		m_pcIconImage = NULL;
+		m_pcMenuBar = NULL;
+		m_pcToolBar = NULL;
+		m_pcStatusBar = NULL;
+		m_pcContentView = NULL;
+		m_nBarsHidden = 0;
+		m_bLayingOutBars = false;
+		m_pcFocusBeforeMenu = NULL;
 		m_bIconSet = false;
 		memset( m_apcFocusStack, 0, FOCUS_STACK_SIZE * sizeof( View * ) );
 	}
@@ -94,6 +101,13 @@ class Window::Private
 	String m_cTitle;
 	BitmapImage* m_pcIconImage;	// SetIcon( Image* )'s pixels, while the appserver uses them
 	bool m_bIconSet;		// SetIcon() was called: no application icon
+	Menu* m_pcMenuBar;		// The bars, when made; children of the top view
+	ToolBar* m_pcToolBar;
+	StatusBar* m_pcStatusBar;
+	View* m_pcContentView;	// Under the bars: AddChild() puts views here
+	uint32 m_nBarsHidden;	// WND_MENUBAR etc. hidden with SetBarsVisible()
+	bool m_bLayingOutBars;
+	View* m_pcFocusBeforeMenu;	// The focus when a menu bar took it: it gets it back when the bar closes
 	WR_Render_s *m_psRenderPkt;
 	uint32 m_nRndBufSize;
 

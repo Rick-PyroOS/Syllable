@@ -2315,3 +2315,41 @@ bool NumberField::ExtraTrailingClicked( const Point& cPosition, const Rect& cRec
 	_Step( cPosition.y <= ( cRect.top + cRect.bottom ) / 2.0f ? 1 : -1 );
 	return true;
 }
+
+bool TextField::DoEditCommand( edit_command eCommand )
+{
+	const bool bEditable = IsEnabled() && !IsReadOnly();
+	int nStart = 0, nEnd = 0;
+	GetSelection( &nStart, &nEnd );
+	switch( eCommand )
+	{
+		case EDIT_UNDO:
+			return( bEditable && Undo() );
+		case EDIT_REDO:
+			return( bEditable && Redo() );
+		case EDIT_CUT:
+			if( !bEditable )
+				return( false );
+			Cut();
+			return( true );
+		case EDIT_COPY:
+			Copy();
+			return( true );
+		case EDIT_PASTE:
+			if( !bEditable )
+				return( false );
+			Paste();
+			return( true );
+		case EDIT_DELETE:
+			if( !bEditable || nStart == nEnd )
+				return( false );
+			m->cEngine.DeleteBackward();
+			m->cEngine.BreakUndoCoalescing();
+			_Update();
+			return( true );
+		case EDIT_SELECT_ALL:
+			SelectAll();
+			return( true );
+	}
+	return( false );
+}

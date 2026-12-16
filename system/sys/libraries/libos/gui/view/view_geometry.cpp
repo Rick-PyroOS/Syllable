@@ -593,3 +593,8 @@ void View::CenterInParent()
 		return;
 	MoveTo( GetFrame().CenteredIn( pcParent->GetBounds() ).LeftTop() );
 }
+
+bool View::DoEditCommand( edit_command eCommand )
+{
+	return( false );
+}

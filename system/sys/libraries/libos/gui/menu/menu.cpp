@@ -1831,6 +1831,8 @@ void Menu::MouseDown( const Point & cPosition, uint32 nButtons )
 
 		if( pcItem != NULL )
 		{
+			if( m->m_eLayout == ITEMS_IN_ROW && m->m_pcWindow == NULL && GetWindow() != NULL )
+				GetWindow()->_MenuBarOpened( this );
 			MakeFocus( true );
 			m->m_bIsTracking = true;
 			_SelectItem( pcItem );
@@ -2383,6 +2385,9 @@ void Menu::_Close( bool bCloseChilds, bool bCloseParent )
 		}
 	}
 	Flush();
+	// A menu bar in a window: the focus goes back to the view that had it
+	if( m->m_eLayout == ITEMS_IN_ROW && m->m_pcWindow == NULL && m->m_bIsTracking && GetWindow() != NULL )
+		GetWindow()->_MenuBarClosed();
 	m->m_bIsTracking = false;
 }
 
@@ -2637,4 +2642,21 @@ void MenuItem::__MI_reserved_4__()
 
 void MenuItem::__MI_reserved_5__()
 {
+}
+
+void Menu::OpenItem( int nIndex )
+{
+	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
+	MenuItem* pcItem = GetItemAt( nIndex );
+
+	if( pcItem == NULL || !pcItem->IsEnabled() )
+		return;
+	if( m->m_eLayout == ITEMS_IN_ROW && m->m_pcWindow == NULL && GetWindow() != NULL )
+		GetWindow()->_MenuBarOpened( this );
+	MakeFocus( true );
+	m->m_bIsTracking = true;
+	_SelectItem( pcItem );
+	if( pcItem->GetSubMenu() != NULL )
+		_OpenSelection();
+	Flush();
 }
