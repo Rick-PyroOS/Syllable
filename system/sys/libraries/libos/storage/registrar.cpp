@@ -19,6 +19,9 @@
  */
 
 #include <limits.h>
+#include <string>
+#include <sys/stat.h>
+#include <string.h>
 #include <stdlib.h>
 #include <gui/stringview.h>
 #include <gui/itemlist.h>
@@ -26,6 +29,7 @@
 #include <gui/button.h>
 #include <gui/layoutview.h>
 #include <gui/imageview.h>
+#include <gui/vectorimage.h>
 #include <util/exceptions.h>
 #include <util/messenger.h>
 #include <util/resources.h>
@@ -743,6 +747,43 @@ status_t RegistrarManager::SetDefaultHandler( String zMimeType, Path zHandler )
  * \return 0 if successful.
  * \author	Arno Klenke (arno_klenke@yahoo.de)
  *****************************************************************************/
+// The theme's own icon for an application (VectorImage::ForApplication())
+static os::VectorImage* theme_app_icon( const os::String& zExecutable )
+{
+	const char* pzName = strrchr( zExecutable.c_str(), '/' );
+	return( os::VectorImage::ForApplication( ( pzName != NULL ) ? pzName + 1 : zExecutable.c_str() ) );
+}
+
+// An SVG resource of an executable
+static os::VectorImage* svg_resource( const os::String& zFile, const os::String& zName )
+{
+	try
+	{
+		os::File cFile( zFile );
+		os::Resources cCol( &cFile );
+		os::ResStream* pcStream = cCol.GetResourceStream( zName );
+		if( pcStream == NULL )
+			return( NULL );
+		std::string cData;
+		char zBuffer[4096];
+		ssize_t nLen;
+		while( ( nLen = pcStream->Read( zBuffer, sizeof( zBuffer ) ) ) > 0 )
+			cData.append( zBuffer, nLen );
+		delete( pcStream );
+		os::VectorImage* pcIcon = cData.empty() ? NULL : os::VectorImage::FromData( cData.data(), cData.size() );
+		if( pcIcon != NULL && !pcIcon->IsValid() )
+		{
+			delete( pcIcon );
+			pcIcon = NULL;
+		}
+		return( pcIcon );
+	}
+	catch( ... )
+	{
+		return( NULL );
+	}
+}
+
 status_t RegistrarManager::GetTypeAndIcon( String zFile, Point cIconSize, String* zTypeName, Image** pcIcon, Message* pcMessage )
 {
 	os::Message cReply;
@@ -751,6 +792,7 @@ status_t RegistrarManager::GetTypeAndIcon( String zFile, Point cIconSize, String
 	cMessage.AddString( "user", m->m_pzUser );
 	cMessage.AddString( "path", zFile );
 	cMessage.AddPoint( "icon_size", cIconSize );
+	cMessage.AddBool( "svg", true );
 	
 	m->m_cServerLink.SendMessage( &cMessage, &cReply );
 	if( cReply.GetCode() != REGISTRAR_OK ) 
@@ -772,6 +814,30 @@ status_t RegistrarManager::GetTypeAndIcon( String zFile, Point cIconSize, String
 	
 	if( pcIcon )
 	{
+		/* An SVG icon stays a vector: the theme's for an application, an
+		   SVG os::Icon attribute or type icon, or the icon.svg resource */
+		os::String zSource, zExecutable;
+		cReply.FindString( "icon_source", &zSource );
+		cReply.FindString( "executable", &zExecutable );
+		os::VectorImage* pcVector = NULL;
+		if( zSource != "attribute" && zExecutable != "" )
+			pcVector = theme_app_icon( zExecutable );
+		if( pcVector == NULL && zIcon.Length() > 4 && zIcon.substr( zIcon.Length() - 4, 4 ) == ".svg" )
+		{
+			if( zIcon.substr( 0, 11 ) == "resource://" )
+				pcVector = svg_resource( zFile, zIcon.substr( 11, zIcon.Length() - 11 ) );
+			else
+				pcVector = os::VectorImage::Load( zIcon );
+		}
+		if( pcVector != NULL )
+		{
+			pcVector->SetSize( cIconSize );
+			*pcIcon = pcVector;
+			if( pcMessage != NULL )
+				*pcMessage = cReply;
+			return( 0 );
+		}
+
 		os::BitmapImage* pcImage = new os::BitmapImage();
 		*pcIcon = pcImage;
 		/* Load icon */
@@ -813,7 +879,7 @@ status_t RegistrarManager::GetTypeAndIcon( String zFile, Point cIconSize, String
 				//std::cout<<"EXCEPTION!"<<std::endl;
 			}
 		}
-		if( pcImage->GetSize() != cIconSize );
+		if( pcImage->GetSize() != cIconSize )
 			pcImage->SetSize( cIconSize );
 	}
 	
@@ -903,6 +969,8 @@ public:
 					os::BitmapImage* pcBitmapImage = dynamic_cast<os::BitmapImage*>( pcImage );
 					if( pcBitmapImage != NULL )
 						sItem.pcIcon = pcBitmapImage->LockBitmap();
+					else
+						sItem.pcImage = pcImage;
 				}
 				m_cHandlers.Add( sItem );
 				

@@ -21,6 +21,8 @@
 #include <graphics/svgimage.h>
 #include <graphics/colour.h>
 #include <graphics/controllook.h>
+#include <graphics/defaultcontrollook.h>
+#include <sys/stat.h>
 #include <util/resources.h>
 #include <storage/file.h>
 #include <atheos/image.h>
@@ -110,6 +112,30 @@ static graphics::SVGImage* svg_from_resource( const String& cName )
 	if( cData.empty() )
 		return( NULL );
 	return( graphics::SVGImage::FromData( &cData[0], cData.size() ) );
+}
+
+VectorImage* VectorImage::ForApplication( const String& cName )
+{
+	if( cName.empty() || strchr( cName.c_str(), '/' ) != NULL )
+		return( NULL );
+	String cTheme;
+	graphics::DefaultControlLook* pcLook = dynamic_cast<graphics::DefaultControlLook*>( graphics::ControlLook::Get() );
+	if( pcLook != NULL )
+		cTheme = pcLook->GetThemeName();
+	const char* const apzThemes[] = { cTheme.c_str(), "Pyro" };
+	for( int i = 0; i < 2; i++ )
+	{
+		if( apzThemes[i][0] == '\0' || strchr( apzThemes[i], '/' ) != NULL || ( i == 1 && cTheme == "Pyro" ) )
+			continue;
+		const String cPath = String( "/system/config/themes/" ) + apzThemes[i] + "/apps/" + cName + ".svg";
+		struct stat sStat;
+		if( stat( cPath.c_str(), &sStat ) < 0 )
+			continue;
+		VectorImage* pcIcon = Load( cPath );
+		if( pcIcon != NULL )
+			return( pcIcon );
+	}
+	return( NULL );
 }
 
 VectorImage::VectorImage()

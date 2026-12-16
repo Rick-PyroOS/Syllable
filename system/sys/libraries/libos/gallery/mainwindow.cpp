@@ -8,14 +8,8 @@
 
 MainWindow::MainWindow() : os::Window( os::Rect( 0, 0, 880, 640 ), "main_wnd", "Widget Gallery" )
 {
-	/* Set Icon */
-	os::BitmapImage *pcIcon = dynamic_cast<os::BitmapImage*>( GetImageFromResource( "icon.svg", os::Point( 48, 48 ) ) );
-	if( pcIcon != NULL )
-	{
-		SetIcon( pcIcon->LockBitmap() );
-		delete( pcIcon );
-	}
-
+	/* No SetIcon(): the window takes the application's icon, the
+	   icon.svg resource, from the registrar when it is first shown */
 	m_pcView = new WidgetGalleryView(GetBounds());
 	AddChild(m_pcView);
 }

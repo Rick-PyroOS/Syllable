@@ -86,10 +86,14 @@ class Window::Private
 		m_nClickButton = 0;
 		m_nClickTime = 0;
 		m_nClickCount = 0;
+		m_pcIconImage = NULL;
+		m_bIconSet = false;
 		memset( m_apcFocusStack, 0, FOCUS_STACK_SIZE * sizeof( View * ) );
 	}
 
 	String m_cTitle;
+	BitmapImage* m_pcIconImage;	// SetIcon( Image* )'s pixels, while the appserver uses them
+	bool m_bIconSet;		// SetIcon() was called: no application icon
 	WR_Render_s *m_psRenderPkt;
 	uint32 m_nRndBufSize;
 

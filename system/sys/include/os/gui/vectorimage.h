@@ -87,6 +87,12 @@ public:
 	/** The application's resource cName (an SVG in its resources, such
 	 *  as "icon.svg"). \return NULL if there is none. */
 	static VectorImage* FromResource( const String& cName );
+	/** The theme's icon for the application cName (an executable's file
+	 *  name): themes/<theme>/apps/<cName>.svg, then Pyro's.  How a theme
+	 *  restyles applications; os::RegistrarManager::GetTypeAndIcon() and
+	 *  a window's default icon look here before the application's own.
+	 * \return NULL if neither theme has one. */
+	static VectorImage* ForApplication( const String& cName );
 
 	/** The theme name it was made with, "" if none. */
 	String GetThemeName() const;

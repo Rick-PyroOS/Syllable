@@ -899,7 +899,11 @@ void Registrar::GetTypeAndIcon( Message* pcMessage )
 	bool bExecutable = false;
 	bool bBrokenLink = false;
 	bool bUseMimeType = false;
+	bool bSVG = false;			/* the client takes SVG icons (libos) */
+	os::String zIconSource = "";	/* "attribute", "type" or "resource" */
+	os::String zTargetPath;		/* the file itself, through a link */
 	os::Message cReply( REGISTRAR_OK );
+	pcMessage->FindBool( "svg", &bSVG );
 	
 	if( pcMessage->FindString( "user", &zUser ) != 0 )
 	{
@@ -945,6 +949,7 @@ void Registrar::GetTypeAndIcon( Message* pcMessage )
 				if( cNode.SetTo( cTarget.GetPath(), O_RDONLY ) >= 0 )
 				{
 					zName = os::String( "Link to " ) + cTarget.GetPath();
+					zTargetPath = cTarget.GetPath();
 					
 					if( cTarget.GetPath() == "/" )
 					{
@@ -1126,14 +1131,19 @@ no_database:
 		
 		struct stat sStat;
 		if( lstat( zAttributeIcon.c_str(), &sStat ) >= 0 )
+		{
 			zIcon = zAttributeIcon;
+			zIconSource = "attribute";
+		}
 	} else if( bExecutable ) {
 		/* Try resources if we have an executable */
 		bool bError = false;
 		os::File cFile( zPath );
 		os::Resources* pcCol = NULL;
 		
-		/* Use best icon */
+		/* Use best icon: for a client that takes SVG, icon16.svg below 24
+		   points, then icon.svg; then the PNG nearest the size */
+		const char* const apzSVG[] = { "icon16.svg", "icon.svg" };
 		os::String zFirstResource = ( cIconSize.x < 32 && cIconSize.y < 32 ) ? "icon24x24.png" : "icon48x48.png";
 		os::String zSecondResource = ( cIconSize.x < 32 && cIconSize.y < 32 ) ? "icon48x48.png" : "icon24x24.png";
 		
@@ -1144,14 +1154,26 @@ no_database:
 			bError = true;
 		}
 			
-		if( !bError ) {
+		if( !bError && bSVG ) {
+			for( int i = ( cIconSize.x < 24 && cIconSize.y < 24 ) ? 0 : 1; i < 2 && zIcon.substr( 0, 11 ) != "resource://"; i++ ) {
+				os::ResStream *pcStream = pcCol->GetResourceStream( apzSVG[i] );
+				if( pcStream ) {
+					zIcon = os::String( "resource://" ) + apzSVG[i];
+					zIconSource = "resource";
+					delete( pcStream );
+				}
+			}
+		}
+		if( !bError && zIconSource != "resource" ) {
 			os::ResStream *pcStream = pcCol->GetResourceStream( zFirstResource );
 			if( pcStream ) {
+				zIconSource = "resource";
 				zIcon = os::String( "resource://" ) + zFirstResource;
 				delete( pcStream );
 			} else {
 				pcStream = pcCol->GetResourceStream( zSecondResource );
 				if( pcStream ) {
+					zIconSource = "resource";
 					zIcon = os::String( "resource://" ) + zSecondResource;
 					delete( pcStream );
 				}
@@ -1164,7 +1186,11 @@ end:
 	cReply.AddString( "mimetype", zMimeType );
 	cReply.AddString( "identifier", zName );
 	cReply.AddString( "icon", zIcon );
-	
+	/* For libos: where the icon came from, and the executable a theme can
+	   give an icon of its own (themes/<theme>/apps/<name>.svg) */
+	cReply.AddString( "icon_source", zIconSource );
+	if( bExecutable )
+		cReply.AddString( "executable", zTargetPath == "" ? zPath : zTargetPath );
 	
 	pcMessage->SendReply( &cReply );
 }

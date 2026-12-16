@@ -31,6 +31,11 @@
 #include <util/message.h>
 #include <gui/window.h>
 #include <gui/bitmap.h>
+#include <gui/image.h>
+#include <gui/vectorimage.h>
+#include <storage/file.h>
+#include <util/resources.h>
+#include <atheos/image.h>
 #include <gui/menu.h>
 #include <gui/textfield.h>
 #include <gui/exceptions.h>
@@ -159,6 +164,7 @@ void Window::_Cleanup()
 	}
 	Application::GetInstance()->RemoveWindow( this );
 
+	delete m->m_pcIconImage;
 	delete m;
 }
 
@@ -443,6 +449,7 @@ void Window::SetIcon( Bitmap* pcIcon )
 		return;
 	}
 
+	m->m_bIconSet = true;
 	if( m->m_hLayerPort >= 0 )
 	{
 		Message cReq( WR_SET_ICON );
@@ -453,6 +460,77 @@ void Window::SetIcon( Bitmap* pcIcon )
 		{
 			dbprintf( "Error: Window::SetIcon() failed to send request to server\n" );
 		}
+	}
+}
+
+void Window::SetIcon( Image* pcIcon )
+{
+	m->m_bIconSet = true;
+	if( pcIcon == NULL )
+		return;
+	BitmapImage* pcBitmap = NULL;
+	VectorImage* pcVector = dynamic_cast<VectorImage*>( pcIcon );
+	BitmapImage* pcSource = dynamic_cast<BitmapImage*>( pcIcon );
+	if( pcVector != NULL )
+		pcBitmap = pcVector->ToBitmapImage( IPoint( 48, 48 ) );
+	else if( pcSource != NULL )
+		pcBitmap = new BitmapImage( *pcSource );
+	if( pcBitmap == NULL || pcBitmap->LockBitmap() == NULL )
+	{
+		delete pcBitmap;
+		return;
+	}
+	SetIcon( pcBitmap->LockBitmap() );
+	// The appserver holds the bitmap: the old one can go now
+	delete m->m_pcIconImage;
+	m->m_pcIconImage = pcBitmap;
+}
+
+/* The application's own icon for a window that set none, kept for every
+   window: the theme's for it (VectorImage::ForApplication()), else its
+   icon.svg resource, else its icon48x48.png.  Not for borderless windows
+   (menus, tooltips, popups) */
+void Window::_SetApplicationIcon()
+{
+	if( m->m_bIconSet || ( m->m_nFlags & ( WND_NO_BORDER | WND_NO_TITLE ) ) )
+		return;
+	m->m_bIconSet = true;
+	static Image* s_pcAppIcon = NULL;
+	static bool s_bLooked = false;
+	if( !s_bLooked )
+	{
+		s_bLooked = true;
+		image_info sInfo;
+		if( get_image_info( get_image_id(), -1, &sInfo ) >= 0 )
+			s_pcAppIcon = VectorImage::ForApplication( sInfo.ii_name );
+		if( s_pcAppIcon == NULL )
+			s_pcAppIcon = VectorImage::FromResource( "icon.svg" );
+		if( s_pcAppIcon == NULL )
+		{
+			try
+			{
+				File cSelf( open_image_file( get_image_id() ) );
+				Resources cResources( &cSelf );
+				ResStream* pcStream = cResources.GetResourceStream( "icon48x48.png" );
+				if( pcStream != NULL )
+				{
+					BitmapImage* pcBitmap = new BitmapImage();
+					if( pcBitmap->Load( pcStream ) == 0 )
+						s_pcAppIcon = pcBitmap;
+					else
+						delete pcBitmap;
+					delete pcStream;
+				}
+			}
+			catch( ... )
+			{
+			}
+		}
+	}
+	if( s_pcAppIcon != NULL )
+	{
+		SetIcon( s_pcAppIcon );
+		m->m_bIconSet = false;	// still the application's: SetIcon() may replace it
 	}
 }
 
@@ -525,6 +603,8 @@ void Window::MakeFocus( bool bFocus )
 
 void Window::Show( bool bMakeVisible )
 {
+	if( bMakeVisible && !m->m_bIconSet )
+		_SetApplicationIcon();
 	m->m_pcTopView->Show( bMakeVisible );
 	if( m->m_bIsRunning == false )
 	{
