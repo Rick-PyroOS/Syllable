@@ -87,7 +87,58 @@ public:
     Rect   Bounds( void ) const  { return( Rect( 0, 0, right - left, bottom - top ) );		}
     Rect&  Floor( void )         { left = floor( left ); right = floor( right ); top = floor( top ); bottom = floor( bottom ); return( *this ); }
     Rect&  Ceil( void )          { left = ceil( left ); right = ceil( right ); top = ceil( top ); bottom = ceil( bottom ); return( *this ); }
-    
+
+      // Width() and Height() are the distance between the edges; as right
+      // and bottom are the last pixel inside, a rect 10 pixels wide has a
+      // Width() of 9.  These count the pixels.
+    float  PixelWidth() const	 { return( right - left + 1.0f ); }
+    float  PixelHeight() const	 { return( bottom - top + 1.0f ); }
+    Point  PixelSize() const	 { return( Point( right - left + 1.0f, bottom - top + 1.0f ) ); }
+
+    Point  Center() const	 { return( Point( ( left + right ) * 0.5f, ( top + bottom ) * 0.5f ) ); }
+
+      // This rect moved inside cOuter: vX and vY from 0 (left, top) through
+      // 0.5 (centred) to 1 (right, bottom).  Kept on whole pixels.
+    Rect   AlignedIn( const Rect& cOuter, float vX, float vY ) const
+    {
+	const float x = floor( cOuter.left + ( cOuter.Width() - Width() ) * vX );
+	const float y = floor( cOuter.top + ( cOuter.Height() - Height() ) * vY );
+	return( Rect( x, y, x + Width(), y + Height() ) );
+    }
+    Rect   CenteredIn( const Rect& cOuter ) const { return( AlignedIn( cOuter, 0.5f, 0.5f ) ); }
+
+      // Grown (Outset) or shrunk (Inset) by dx on the left and right and dy
+      // on the top and bottom.
+    Rect   Inset( float dx, float dy ) const	 { return( Rect( left + dx, top + dy, right - dx, bottom - dy ) ); }
+    Rect   Outset( float dx, float dy ) const	 { return( Rect( left - dx, top - dy, right + dx, bottom + dy ) ); }
+
+      // Moved, as little as it can be, to lie inside cOuter; shrunk only
+      // where it is bigger than cOuter.
+    Rect   ClampedTo( const Rect& cOuter ) const
+    {
+	Rect r( *this );
+	if( r.Width() > cOuter.Width() )   { r.left = cOuter.left; r.right = cOuter.right; }
+	else if( r.left < cOuter.left )    { r.right += cOuter.left - r.left; r.left = cOuter.left; }
+	else if( r.right > cOuter.right )  { r.left -= r.right - cOuter.right; r.right = cOuter.right; }
+	if( r.Height() > cOuter.Height() ) { r.top = cOuter.top; r.bottom = cOuter.bottom; }
+	else if( r.top < cOuter.top )      { r.bottom += cOuter.top - r.top; r.top = cOuter.top; }
+	else if( r.bottom > cOuter.bottom ) { r.top -= r.bottom - cOuter.bottom; r.bottom = cOuter.bottom; }
+	return( r );
+    }
+
+      // Scaled, keeping its shape, to the largest size that fits cOuter,
+      // and centred in it (an image in a frame, a wallpaper set to fit).
+    Rect   FitIn( const Rect& cOuter ) const
+    {
+	const float w = PixelWidth(), h = PixelHeight();
+	if( w <= 0.0f || h <= 0.0f )
+	    return( Rect( cOuter.left, cOuter.top, cOuter.left - 1.0f, cOuter.top - 1.0f ) );
+	const float sx = cOuter.PixelWidth() / w, sy = cOuter.PixelHeight() / h;
+	const float s = ( sx < sy ) ? sx : sy;
+	const float fw = floor( w * s + 0.5f ), fh = floor( h * s + 0.5f );
+	return( Rect( 0.0f, 0.0f, fw - 1.0f, fh - 1.0f ).CenteredIn( cOuter ) );
+    }
+
     Rect&	Resize( float nLeft, float nTop, float nRight, float nBottom ) {
 	left += nLeft; top += nTop; right += nRight; bottom += nBottom;
 	return( *this );

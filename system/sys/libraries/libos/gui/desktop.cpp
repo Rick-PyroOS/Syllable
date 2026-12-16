@@ -117,6 +117,32 @@ IPoint Desktop::GetResolution() const
 	return ( IPoint( m->m_psScreenMode->m_nWidth, m->m_psScreenMode->m_nHeight ) );
 }
 
+/** The part of the screen windows should use.
+ * \par Description:
+ *	The screen less what the desktop keeps for itself (the Dock and
+ *	its gap): what a maximised window fills, and what new windows are
+ *	placed inside.  The whole screen when nothing has claimed a part of it.
+ * \sa GetResolution(), os::Rect::ClampedTo(), os::Rect::CenteredIn()
+ *****************************************************************************/
+Rect Desktop::GetWorkArea() const
+{
+	const Rect cScreen( 0, 0, m->m_psScreenMode->m_nWidth - 1, m->m_psScreenMode->m_nHeight - 1 );
+	Application* pcApp = Application::GetInstance();
+
+	if( pcApp == NULL )
+		return cScreen;
+
+	Message cReq( DR_GET_DESKTOP_MAX_WINFRAME );
+	Message cReply;
+	Rect cFrame;
+
+	cReq.AddInt32( "desktop", m->m_nDesktop );
+	if( Messenger( pcApp->GetServerPort() ).SendMessage( &cReq, &cReply ) < 0 ||
+	    cReply.FindRect( "frame", &cFrame ) != 0 || !cFrame.IsValid() )
+		return cScreen;
+	return cFrame & cScreen;
+}
+
 color_space Desktop::GetColorSpace() const
 {
 	return ( m->m_psScreenMode->m_eColorSpace );

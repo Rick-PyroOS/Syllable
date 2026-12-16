@@ -1,4 +1,4 @@
-/*  libsyllable.so - the highlevel API library for Syllable
+/*  libos - the highlevel API library for Pyro
  *  Copyright (C) 1999 - 2001 Kurt Skauen
  *  Copyright (C) 2003 - 2004 The Syllable Team
  *
@@ -27,97 +27,33 @@
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-
 #include <atheos/types.h>
 #include <util/string.h>
 #include <util/handler.h>
 #include <util/shortcutkey.h>
 #include <gui/guidefines.h>
 #include <gui/gfxtypes.h>
+#include <gui/geometry.h>
 #include <gui/region.h>
-#include <graphics/graphics.h>
+#include <gui/colors.h>		// the palette, here before it had its own header
+#include <gui/viewflags.h>
 #include <gui/viewevents.h>
+#include <graphics/graphics.h>
 
 namespace os
 {
 
 class Bitmap;
+class Font;
+class Message;
 class ScrollBar;
-struct font_height;
 class View;
+class Window;
+struct font_height;
 
 /** Makes the content of a view's tooltip each time it is shown (it is
  *  deleted when the tip hides).  See View::SetToolTip(). */
 typedef std::function<View*()> ToolTipFactory;
-
-enum default_color_t
-{
-    COL_NORMAL,
-    COL_SHINE,
-    COL_SHADOW,
-    COL_SEL_WND_BORDER,
-    COL_NORMAL_WND_BORDER,
-    COL_MENU_TEXT,
-    COL_SEL_MENU_TEXT,
-    COL_MENU_BACKGROUND,
-    COL_SEL_MENU_BACKGROUND,
-    COL_SCROLLBAR_BG,
-    COL_SCROLLBAR_KNOB,
-    COL_LISTVIEW_TAB,
-    COL_LISTVIEW_TAB_TEXT,
-    COL_ICON_TEXT,
-    COL_ICON_SELECTED,
-	COL_ICON_BG,
-	COL_FOCUS,
-    COL_DISABLED,
-    COL_TEXT,			// text on COL_NORMAL and in lists and text fields
-    COL_TEXT_BACKGROUND,	// lists, text fields, dropdown lists
-    COL_SELECTION,		// the highlighted (focused) row or selection
-    COL_SELECTION_TEXT,		// text on COL_SELECTION
-    COL_COUNT
-};
-
-Color32_s get_default_color( default_color_t nColor );
-void __set_default_color( default_color_t nColor, const Color32_s& sColor );
-void set_default_color( default_color_t nColor, const Color32_s& sColor );
-
-/** The theme's gradient pzName: its colours from the top (or left) to the
- *  bottom (or right).  The Pyro theme has "title_active", "title", "accent",
- *  "button_hover", "button_pressed", "close_hover" and "close_pressed"; a
- *  theme may add others.  False, and *psFrom and *psTo left alone, when the
- *  theme has no such gradient (or the colours are the user's own, not a
- *  theme's): draw a blend of the system colours instead.  The appserver sends
- *  them with the colours, and again when the theme changes. */
-bool get_default_gradient( const char* pzName, Color32_s* psFrom, Color32_s* psTo );
-/** \internal Replaces the gradients with those in cMsg: "<prefix>gradient_names"
- *  (strings) and "<prefix>gradients" (two Color32_s per name).  True if they changed. */
-bool __set_default_gradients( const Message& cMsg, const char* pzPrefix );
-
-enum
-{
-    FRAME_RECESSED    = 0x000008,
-    FRAME_RAISED      = 0x000010,
-    FRAME_THIN	      = 0x000020,
-    FRAME_WHIDE	      = 0x000040,
-    FRAME_ETCHED      = 0x000080,
-    FRAME_FLAT	      = 0x000100,
-    FRAME_DISABLED    = 0x000200,
-    FRAME_KEEP_COLOR  = 0x000300,
-    FRAME_TRANSPARENT = 0x010000
-};
-
-class	Window;
-class	Message;
-class	Font;
-
-
-enum
-{
-    MOUSE_INSIDE,
-    MOUSE_OUTSIDE,
-    MOUSE_ENTERED,
-    MOUSE_EXITED
-};
 
 /** \brief Tab order allocation
  * \ingroup gui
@@ -129,58 +65,25 @@ enum tab_order
 	NEXT_TAB_ORDER = -2
 };
 
-
-/** \brief Flags controlling a View
- * \ingroup gui
- * \sa os::view_resize_flags, os::View
- * \author Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-
-enum view_flags
-{
-    WID_FULL_UPDATE_ON_H_RESIZE	= 0x0001,  ///< Cause the entire view to be invalidated if made higher
-    WID_FULL_UPDATE_ON_V_RESIZE	= 0x0002,  ///< Cause the entire view to be invalidated if made wider
-    WID_FULL_UPDATE_ON_RESIZE	= 0x0003,  ///< Cause the entire view to be invalidated if resized
-    WID_WILL_DRAW		= 0x0004,  ///< Tell the appserver that you want to render stuff to it
-    WID_TRANSPARENT		= 0x0008,  ///< Allow the parent view to render in areas covered by this view
-    WID_CLEAR_BACKGROUND	= 0x0010,  ///< Automatically clear new areas when windows are moved/resized
-    WID_DRAW_ON_CHILDREN	= 0x0020   ///< Setting this flag allows the view to render atop of all its childs
-};
-
-/** \brief Flags controlling how to resize/move a view when the parent is resized.
- * \ingroup gui
- * \sa os::view_flags, os::View
- * \author Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-
-enum view_resize_flags
-{
-    CF_FOLLOW_NONE	= 0x0000, ///< Neither the size nor the position is changed.
-    CF_FOLLOW_LEFT	= 0x0001, ///< Left edge follows the parents left edge.
-    CF_FOLLOW_RIGHT	= 0x0002, ///< Right edge follows the parents right edge.
-    CF_FOLLOW_TOP	= 0x0004, ///< Top edge follows the parents top edge.
-    CF_FOLLOW_BOTTOM	= 0x0008, ///< Bottom edge follows the parents bottom edge.
-    CF_FOLLOW_ALL	= 0x000F, ///< All edges follows the corresponding edge in the parent
-      /**
-       * If the CF_FOLLOW_LEFT is set the right edge follows the parents center.
-       * if the CF_FOLLOW_RIGHT is set the left edge follows the parents center.
-       */
-    CF_FOLLOW_H_MIDDLE	= 0x0010,
-    CF_FOLLOW_MASK	= 0x001f
-};
-
 /** Base class for all GUI components.
  * \ingroup gui
  *
- * The View class is the work horse in the GUI. Before you can render any graphics
- * into a window, you have to create one or more views and attatch them to it.
- * Views can be added to a window, or to another view to create a hierarchy. To render
- * someting into a window you normaly inherit this class and overload the Pain() function.
- * Each view has it's own graphical environment consisting of three colors (foreground
- * background and erase), a pen position and the drawing mode. Each view lives in a
- * coordinate system relative to its parent. Views are also responsible for receiving
- * user input. The active view in the active window receives keybord and mouse events.
- * 
+ * A View is a rectangle of a window that draws itself and takes input.
+ * Views are added to a window, or to another view, to make a tree; each
+ * lives in its parent's coordinate system, and is clipped to it.
+ *
+ * To draw, subclass View and override Paint( const Rect&, graphics::Graphics& ):
+ * it is called with the area to redraw and a Graphics to draw with (pens,
+ * fills, gradients, text layouts, bitmaps and SVG, drawn by cairo in the
+ * appserver).  Controls draw through graphics::ControlLook so they follow
+ * the theme.  The older Paint( const Rect& ) and the drawing calls on View
+ * itself (DrawLine(), FillRect(), SetFgColor()...) are the pre-cairo API,
+ * kept until libos's own controls have moved off them.
+ *
+ * Input comes to the view under the mouse, and keys to the focused view in
+ * the active window: override MouseDown(), KeyDown() and the rest, or add
+ * handlers with on_mouse_down(), on_key_down() and the other on_*() calls.
+ *
  *  \sa os::Window, os::Handler, \ref os::view_flags
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
@@ -221,23 +124,6 @@ public:
 private:
     virtual void	__VW_reserved2__();
     virtual void	__VW_reserved3__();
-    virtual void	__VW_reserved4__();
-    virtual void	__VW_reserved5__();
-    virtual void	__VW_reserved6__();
-    virtual void	__VW_reserved7__();
-    virtual void	__VW_reserved8__();
-    virtual void	__VW_reserved9__();
-    virtual void	__VW_reserved10__();
-    virtual void	__VW_reserved11__();
-    virtual void	__VW_reserved12__();
-    virtual void	__VW_reserved13__();
-    virtual void	__VW_reserved14__();
-    virtual void	__VW_reserved15__();
-    virtual void	__VW_reserved16__();
-    virtual void	__VW_reserved17__();
-    virtual void	__VW_reserved18__();
-    virtual void	__VW_reserved19__();
-    virtual void	__VW_reserved20__();
 public:
       // End of hook functions
 
@@ -249,7 +135,7 @@ public:
     View*		GetParent() const;
     ScrollBar*		GetVScrollBar() const;
     ScrollBar*		GetHScrollBar() const;
-	void			SetToolTip(const os::String& t) const;
+	void			SetToolTip(const os::String& t);
 	void			SetToolTip(const os::String& cText, tooltip_placement ePlacement);
 	void			SetToolTip(ToolTipFactory fnContent, tooltip_placement ePlacement = TIP_AT_POINTER);
 	os::String 		GetToolTip() const;
@@ -301,6 +187,7 @@ public:
     virtual void	MoveBy( float vDeltaX, float vDeltaY );
     virtual void	MoveTo( const Point& cPos );
     virtual void	MoveTo( float x, float y );
+    void		CenterInParent();
 
     virtual void	ResizeBy( const Point& cDelta );
     virtual void	ResizeBy( float vDeltaW, float vDeltaH );
@@ -311,35 +198,41 @@ public:
     void		ClearShapeRegion();
     
     virtual int		ToggleDepth();
-    Point		ConvertToParent( const Point& cPoint ) const;
-    void		ConvertToParent( Point* cPoint ) const;
-    Rect		ConvertToParent( const Rect& cRect ) const;
-    void		ConvertToParent( Rect* cRect ) const;
-    Point		ConvertFromParent( const Point& cPoint ) const;
-    void		ConvertFromParent( Point* cPoint ) const;
-    Rect		ConvertFromParent( const Rect& cRect ) const;
-    void		ConvertFromParent( Rect* cRect ) const;
+      // Coordinates: from this view to its parent, its window (the top
+      // view) or the screen, and back; or straight to another view of the
+      // same window.  Each space takes a Point or a Rect.
+    Point		ConvertTo( coord_space eSpace, const Point& cPoint ) const;
+    Rect		ConvertTo( coord_space eSpace, const Rect& cRect ) const;
+    Point		ConvertFrom( coord_space eSpace, const Point& cPoint ) const;
+    Rect		ConvertFrom( coord_space eSpace, const Rect& cRect ) const;
+    Point		ConvertTo( const View* pcOther, const Point& cPoint ) const;
+    Rect		ConvertTo( const View* pcOther, const Rect& cRect ) const;
 
-    Point		ConvertToWindow( const Point& cPoint ) const;
-    void		ConvertToWindow( Point* cPoint ) const;
-    Rect		ConvertToWindow( const Rect& cRect ) const;
-    void		ConvertToWindow( Rect* cRect ) const;
-
-    Point		ConvertFromWindow( const Point& cPoint ) const;
-    void		ConvertFromWindow( Point* cPoint ) const;
-    Rect		ConvertFromWindow( const Rect& cRect ) const;
-    void		ConvertFromWindow( Rect* cRect ) const;
-
-
-    Point		ConvertToScreen( const Point& cPoint ) const;
-    void		ConvertToScreen( Point* cPoint ) const;
-    Rect		ConvertToScreen( const Rect& cRect ) const;
-    void		ConvertToScreen( Rect* cRect ) const;
-
-    Point		ConvertFromScreen( const Point& cPoint ) const;
-    void		ConvertFromScreen( Point* cPoint ) const;
-    Rect		ConvertFromScreen( const Rect& cRect ) const;
-    void		ConvertFromScreen( Rect* cRect ) const;
+      // The older names: each is ConvertTo() or ConvertFrom() with its space.
+    Point		ConvertToParent( const Point& cPoint ) const	{ return ConvertTo( COORD_PARENT, cPoint ); }
+    Rect		ConvertToParent( const Rect& cRect ) const	{ return ConvertTo( COORD_PARENT, cRect ); }
+    Point		ConvertFromParent( const Point& cPoint ) const	{ return ConvertFrom( COORD_PARENT, cPoint ); }
+    Rect		ConvertFromParent( const Rect& cRect ) const	{ return ConvertFrom( COORD_PARENT, cRect ); }
+    Point		ConvertToWindow( const Point& cPoint ) const	{ return ConvertTo( COORD_WINDOW, cPoint ); }
+    Rect		ConvertToWindow( const Rect& cRect ) const	{ return ConvertTo( COORD_WINDOW, cRect ); }
+    Point		ConvertFromWindow( const Point& cPoint ) const	{ return ConvertFrom( COORD_WINDOW, cPoint ); }
+    Rect		ConvertFromWindow( const Rect& cRect ) const	{ return ConvertFrom( COORD_WINDOW, cRect ); }
+    Point		ConvertToScreen( const Point& cPoint ) const	{ return ConvertTo( COORD_SCREEN, cPoint ); }
+    Rect		ConvertToScreen( const Rect& cRect ) const	{ return ConvertTo( COORD_SCREEN, cRect ); }
+    Point		ConvertFromScreen( const Point& cPoint ) const	{ return ConvertFrom( COORD_SCREEN, cPoint ); }
+    Rect		ConvertFromScreen( const Rect& cRect ) const	{ return ConvertFrom( COORD_SCREEN, cRect ); }
+    void		ConvertToParent( Point* pcPoint ) const		{ *pcPoint = ConvertTo( COORD_PARENT, *pcPoint ); }
+    void		ConvertToParent( Rect* pcRect ) const		{ *pcRect = ConvertTo( COORD_PARENT, *pcRect ); }
+    void		ConvertFromParent( Point* pcPoint ) const	{ *pcPoint = ConvertFrom( COORD_PARENT, *pcPoint ); }
+    void		ConvertFromParent( Rect* pcRect ) const		{ *pcRect = ConvertFrom( COORD_PARENT, *pcRect ); }
+    void		ConvertToWindow( Point* pcPoint ) const		{ *pcPoint = ConvertTo( COORD_WINDOW, *pcPoint ); }
+    void		ConvertToWindow( Rect* pcRect ) const		{ *pcRect = ConvertTo( COORD_WINDOW, *pcRect ); }
+    void		ConvertFromWindow( Point* pcPoint ) const	{ *pcPoint = ConvertFrom( COORD_WINDOW, *pcPoint ); }
+    void		ConvertFromWindow( Rect* pcRect ) const		{ *pcRect = ConvertFrom( COORD_WINDOW, *pcRect ); }
+    void		ConvertToScreen( Point* pcPoint ) const		{ *pcPoint = ConvertTo( COORD_SCREEN, *pcPoint ); }
+    void		ConvertToScreen( Rect* pcRect ) const		{ *pcRect = ConvertTo( COORD_SCREEN, *pcRect ); }
+    void		ConvertFromScreen( Point* pcPoint ) const	{ *pcPoint = ConvertFrom( COORD_SCREEN, *pcPoint ); }
+    void		ConvertFromScreen( Rect* pcRect ) const		{ *pcRect = ConvertFrom( COORD_SCREEN, *pcRect ); }
 
     void		Invalidate( const Rect&	cRect, bool bRecurse = false );
     void		Invalidate( bool bRecurse = false );
@@ -389,7 +282,18 @@ public:
     void		DrawString( const char *pzStr, int Len = -1 );
     void		DrawText( const Rect& cPos, const String& cString, uint32 nFlags = 0 );
 
-      // Font functions.
+      // Text as Paint( const Rect&, graphics::Graphics& ) draws it: laid out
+      // by Pango in the UI font, or in cFont.  bAccel reads "_" as the
+      // keyboard accelerator mark, as labels do; vWidth >= 0 wraps at that
+      // width.  The same arguments as graphics::MeasureText().
+    Point		MeasureText( const String& cText, bool bAccel = true, double vWidth = -1.0 ) const;
+    Point		MeasureText( const String& cText, const graphics::GFont& cFont, bool bAccel = true, double vWidth = -1.0 ) const;
+    void		GetFontMetrics( font_height* psHeight ) const;
+    void		GetFontMetrics( const graphics::GFont& cFont, font_height* psHeight ) const;
+
+      // Text as the old DrawString() and DrawText() draw it: measured with
+      // the view's os::Font by the appserver's FreeType font server, which
+      // differs a little from Pango even for the same family and size.
     float		GetStringWidth( const String& cString ) const;
     float		GetStringWidth( const char* pzString, int nLen = -1 ) const;
     void		GetStringWidths( const char** apzStringArray, const int* anLengthArray,

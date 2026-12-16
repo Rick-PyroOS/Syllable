@@ -26,6 +26,16 @@ namespace os
 class View;
 class Message;
 
+/** Where the pointer is relative to a view, in a mouse move
+ *  (MouseEvent::nTransit and View::MouseMove()'s nCode). */
+enum mouse_transit
+{
+    MOUSE_INSIDE,	///< Inside the view, and was before
+    MOUSE_OUTSIDE,	///< Outside the view, and was before (a drag that left it)
+    MOUSE_ENTERED,	///< Just came into the view
+    MOUSE_EXITED	///< Just left the view
+};
+
 /** What every view event carries.
  * \par Description:
  *	libos builds these and passes them by const reference; apps never

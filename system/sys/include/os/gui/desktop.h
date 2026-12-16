@@ -50,6 +50,7 @@ public:
 	int		GetDesktop() const;
     screen_mode GetScreenMode() const;
     IPoint	GetResolution() const;
+    Rect	GetWorkArea() const;
     color_space	GetColorSpace() const;
     void*	GetFrameBuffer();
     bool	SetScreenMode( screen_mode* psMode );

@@ -109,8 +109,6 @@ public:
     void		SetIcon( Bitmap* pcIcon );
     Bitmap*		GetIcon( void ) const;
 
-    //void		SetMenuBar( Menu* pcMenu );
-    //os::Menu*   GetMenuBar();
 
 
     void		Flush();
