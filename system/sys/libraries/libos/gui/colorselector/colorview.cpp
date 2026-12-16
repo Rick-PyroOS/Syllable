@@ -46,7 +46,7 @@ void ColorView::SetColor( const Color32_s &cColor )
 	m->m_cText = s.Format("R: %d\nG: %d\nB: %d\n\n#%02X%02X%02X",
 		cColor.red, cColor.green, cColor.blue,
 		cColor.red, cColor.green, cColor.blue );
-	m->m_cTextSize = GetTextExtent( m->m_cText );
+	m->m_cTextSize = MeasureText( m->m_cText, false );
 	Invalidate();
 }
 
@@ -57,7 +57,7 @@ Point ColorView::GetPreferredSize( bool bLargest ) const
 	} else {
 		String s1, s2;
 		s2 = s1.Format("R: 000\nG: 000\nB: 000\n\n#000000" );
-		return GetTextExtent( s2 ) + Point( 5, 15 );
+		return MeasureText( s2, false ) + Point( 5, 15 );
 	}
 }
 

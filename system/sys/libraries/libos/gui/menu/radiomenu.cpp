@@ -44,9 +44,9 @@ Point RadioMenuItem::GetContentSize() const
 	{
 		font_height sHeight;
 
-		pcMenu->GetFontHeight( &sHeight );
+		pcMenu->GetFontMetrics( &sHeight );
 
-		return ( Point( pcMenu->GetStringWidth( GetLabel() ) + 14, sHeight.ascender + sHeight.descender + sHeight.line_gap ) );
+		return ( Point( pcMenu->MeasureText( GetLabel() ).x + 14, sHeight.ascender + sHeight.descender + sHeight.line_gap ) );
 	}
 
 	return ( Point( 0.0f, 0.0f ) );
