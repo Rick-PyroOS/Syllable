@@ -9,7 +9,8 @@
  *    do, before they move to os::Server / os::GuiServer).
  *  - os::server_handle_control() answers init's M_SERVER_PING for any
  *    looper.
- *  - os::Server is an os::Looper with a public port ("l:<name>") whose
+ *  - os::Server is an os::Looper with a public port ("l:<name>", or
+ *    "l:<name>:<uid>" for a user server, ServerCore::PER_USER) whose
  *    messages go to os::ServerCore (<servers/libserver/servercore.h>) first:
  *    init's control messages, config and user config, with hooks to
  *    override.  os::GuiServer (<servers/libserver/guiserver.h>) is the same
@@ -78,6 +79,14 @@ public:
 	 *  \param nPortSize how many messages the port holds (a server many
 	 *  programs send to without waiting, such as syslogserver, wants more) */
 	Server( const String &cName, int nPriority = NORMAL_PRIORITY, int nPortSize = DEFAULT_PORT_SIZE );
+	/** A user server (eScope = PER_USER): one per user, for the user it runs
+	 *  as (getuid()).  Its port is "l:<cName>:<uid>" and its config
+	 *  $HOME/Settings/<cName>; clients find it with
+	 *  os::ServerLink( cName, "", ServerLink::PER_USER ).
+	 *  \code
+	 *  MyServer() : os::Server( "my_server", os::Server::PER_USER ) {}
+	 *  \endcode */
+	Server( const String &cName, Scope eScope, int nPriority = NORMAL_PRIORITY, int nPortSize = DEFAULT_PORT_SIZE );
 	virtual ~Server();
 
 	/** The server's own messages.  ServerCore has had every message first

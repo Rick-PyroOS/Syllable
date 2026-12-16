@@ -24,7 +24,8 @@
  *  "error" (int32, 0 or a negative errno).
  *
  *  The config file is `/system/config/<server name>`, or the --config FILE the
- *  server was started with.  It is loaded (if it exists) before Init().
+ *  server was started with.  It is loaded (if it exists) before Init().  A
+ *  user server (PER_USER) reads `$HOME/Settings/<server name>` instead.
  *
  *  This part has no Looper in it, so the unit tests build it on the host.
  *
@@ -91,9 +92,23 @@ struct ServerUser
 class ServerCore
 {
 public:
-	/** \param cName the server's name (its looper's: the port is "l:<name>") */
-	ServerCore( const std::string &cName );
+	/** Who a server is for.
+	 *  - SYSTEM: one for the whole machine, started by init; port "l:<name>".
+	 *  - PER_USER: a user server (Section 2.15), one per logged-in user, run
+	 *    as that user; port "l:<name>:<uid>", config $HOME/Settings/<name>.
+	 *    os::ServerLink( name, service, ServerLink::PER_USER ) finds it. */
+	enum Scope { SYSTEM = 0, PER_USER = 1 };
+
+	/** \param cName the server's name (the port is "l:<name>", or
+	 *  "l:<name>:<uid>" for PER_USER)
+	 *  \param eScope SYSTEM or PER_USER
+	 *  \param nUid PER_USER: the user it is for (os::Server passes getuid()) */
+	ServerCore( const std::string &cName, Scope eScope = SYSTEM, int nUid = -1 );
 	virtual ~ServerCore();
+
+	/** The looper name that gives the port: "<name>", or "<name>:<uid>" for
+	 *  PER_USER (os::Server and os::GuiServer name their looper with it) */
+	static std::string MakeLooperName( const std::string &cName, Scope eScope, int nUid );
 
 	/** \name Hooks
 	 *  Override these; the defaults do nothing and return 0. */
@@ -134,7 +149,15 @@ public:
 	static int GetLastExitStatus();
 
 	const std::string &GetServerName() const { return m_cName; }
-	/** True when init started it and it wasn't told --standalone */
+	Scope GetScope() const { return m_eScope; }
+	/** PER_USER: the uid it serves; SYSTEM: -1 */
+	int GetOwnerUid() const { return m_nOwnerUid; }
+	/** The public port's name: "l:<name>", or "l:<name>:<uid>" */
+	std::string GetPortName() const { return "l:" + MakeLooperName( m_cName, m_eScope, m_nOwnerUid ); }
+	/** True when init started it and it wasn't told --standalone.  A
+	 *  PER_USER server also needs INIT_SERVICE_PID to be its own pid: a user
+	 *  server started from the session inherits dlogin's INIT_SERVICE, and
+	 *  must not report to init as dlogin. */
 	bool IsUnderInit() const;
 	bool IsStandalone() const { return m_bStandalone; }
 	void SetStandalone( bool bStandalone ) { m_bStandalone = bStandalone; }
@@ -166,6 +189,8 @@ private:
 	void Reply( Message *pcMessage, status_t nError );
 
 	std::string m_cName;
+	Scope m_eScope;
+	int m_nOwnerUid;
 	std::string m_cConfigPath;
 	ServerConfig m_cConfig;
 	ServerUser m_cUser;

@@ -438,7 +438,7 @@ function(syllable_test_overlay dest)
 endfunction()
 
 # syllable_server(name SOURCES ... [SERVICE file] [LIBS ...] [INSTALL dir]
-#                 [TEST_ONLY] [and syllable_program()'s other arguments])
+#                 [SESSION] [TEST_ONLY] [and syllable_program()'s other arguments])
 # A system server: a program linked with libserver (os::Server,
 # os::GuiServer, SERVER_MAIN()) and libsyllable, installed in INSTALL
 # (default system/servers), with its init service file installed in
@@ -446,10 +446,14 @@ endfunction()
 # (example.service -> services/example).  TEST_ONLY: neither is installed;
 # both go into the test overlay instead (system/servers/<name> and the
 # service file), for test images only.  system/sys/servers/example uses it.
+# SESSION: a user server (os::Server( name, Server::PER_USER ), one per
+# logged-in user): its service file goes in /system/config/session, where
+# loginserver (M6a) will read it, not in init's /system/config/services.
+# system/sys/servers/user_example uses it.
 # Its dbprintf() goes to its own log (libserver_dbprintf); KERNEL_DBPRINTF:
 # to the kernel log, as before.
 function(syllable_server name)
-  cmake_parse_arguments(S "TEST_ONLY;STRIP;KERNEL_DBPRINTF" "SERVICE;INSTALL;OUTPUT_NAME" "SOURCES;LIBS;INCLUDES;DEFINES;OPTIONS" ${ARGN})
+  cmake_parse_arguments(S "TEST_ONLY;STRIP;KERNEL_DBPRINTF;SESSION" "SERVICE;INSTALL;OUTPUT_NAME" "SOURCES;LIBS;INCLUDES;DEFINES;OPTIONS" ${ARGN})
   if(NOT S_INSTALL)
     set(S_INSTALL system/servers)
   endif()
@@ -482,10 +486,14 @@ function(syllable_server name)
   if(S_SERVICE)
     get_filename_component(service ${S_SERVICE} NAME)
     string(REGEX REPLACE "\\.service$" "" service ${service})
+    set(service_dir system/config/services)
+    if(S_SESSION)
+      set(service_dir system/config/session)
+    endif()
     if(S_TEST_ONLY)
-      syllable_test_overlay(system/config/services/${service} FILE ${S_SERVICE})
+      syllable_test_overlay(${service_dir}/${service} FILE ${S_SERVICE})
     else()
-      install(FILES ${S_SERVICE} DESTINATION system/config/services RENAME ${service})
+      install(FILES ${S_SERVICE} DESTINATION ${service_dir} RENAME ${service})
     endif()
   endif()
   if(S_TEST_ONLY)

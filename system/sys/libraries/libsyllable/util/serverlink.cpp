@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
+#include <unistd.h>
 #include <atheos/msgport.h>
 #include <atheos/time.h>
 #include <atheos/threads.h>
@@ -107,6 +108,8 @@ class ServerLink::Private
 public:
 	Private() : m_cLock( "server_link_lock" ) {}
 	std::string m_cServer, m_cService, m_cPortName;
+	ServerLink::Scope m_eScope;
+	int m_nUid;						/* PER_USER: whose server; SYSTEM: -1 */
 	bigtime_t m_nConnectTimeout, m_nRequestTimeout;
 	port_id m_hPort;				/* the last port found (it may have gone since) */
 	int m_nPid;						/* the service's pid, as init last said */
@@ -121,12 +124,83 @@ ServerLink::ServerLink( const std::string &cServer, const std::string &cService 
 	m->m_cServer = cServer;
 	m->m_cService = cService;
 	m->m_cPortName = "l:" + cServer;
+	m->m_eScope = SYSTEM;
+	m->m_nUid = -1;
 	m->m_nConnectTimeout = DEFAULT_CONNECT_TIMEOUT;
 	m->m_nRequestTimeout = DEFAULT_REQUEST_TIMEOUT;
 	m->m_hPort = -1;
 	m->m_nPid = -1;
 	m->m_nRefCount = 0;
 	m->m_pcWatcher = NULL;
+}
+
+/* "l:<server>:<uid>" */
+static std::string user_port_name( const std::string &cServer, int nUid )
+{
+	char zName[256];
+	snprintf( zName, sizeof( zName ), SERVER_USER_PORT_FORMAT, cServer.c_str(), nUid );
+	return zName;
+}
+
+ServerLink::ServerLink( const std::string &cServer, const std::string &cService, Scope eScope, int nUid )
+{
+	m = new Private;
+	m->m_cServer = cServer;
+	m->m_cService = cService;
+	m->m_eScope = eScope;
+	if( eScope == PER_USER )
+	{
+		m->m_nUid = nUid < 0 ? (int)getuid() : nUid;
+		m->m_cPortName = user_port_name( cServer, m->m_nUid );
+	}
+	else
+	{
+		m->m_nUid = -1;
+		m->m_cPortName = "l:" + cServer;
+	}
+	m->m_nConnectTimeout = DEFAULT_CONNECT_TIMEOUT;
+	m->m_nRequestTimeout = DEFAULT_REQUEST_TIMEOUT;
+	m->m_hPort = -1;
+	m->m_nPid = -1;
+	m->m_nRefCount = 0;
+	m->m_pcWatcher = NULL;
+}
+
+ServerLink::Scope ServerLink::GetScope() const
+{
+	return m->m_eScope;
+}
+
+int ServerLink::GetUid() const
+{
+	m->m_cLock.Lock();
+	int nUid = m->m_nUid;
+	m->m_cLock.Unlock();
+	return nUid;
+}
+
+status_t ServerLink::SetUid( int nUid )
+{
+	if( m->m_eScope != PER_USER || nUid < 0 )
+		return -EINVAL;
+	m->m_cLock.Lock();
+	if( nUid != m->m_nUid )
+	{
+		m->m_nUid = nUid;
+		m->m_cPortName = user_port_name( m->m_cServer, nUid );
+		m->m_hPort = -1;			/* found again by the next request */
+		m->m_nPid = -1;
+	}
+	m->m_cLock.Unlock();
+	return 0;
+}
+
+std::string ServerLink::GetPortName() const
+{
+	m->m_cLock.Lock();
+	std::string cName = m->m_cPortName;
+	m->m_cLock.Unlock();
+	return cName;
 }
 
 ServerLink::~ServerLink()
@@ -198,7 +272,7 @@ void ServerLink::_Moved( port_id hNew )
 
 port_id ServerLink::_Find()
 {
-	return find_port( m->m_cPortName.c_str() );
+	return find_port( GetPortName().c_str() );
 }
 
 status_t ServerLink::InitRequest( Message *pcRequest, Message *pcReply, std::string *pcReason, bigtime_t nTimeout )
@@ -236,6 +310,15 @@ status_t ServerLink::Connect( std::string *pcReason )
 		{
 			_Moved( hPort );
 			return 0;
+		}
+		if( m->m_eScope == PER_USER )
+		{
+			/* Nobody to ask whether it is starting (loginserver, later):
+			   it isn't there */
+			char zUid[16];
+			snprintf( zUid, sizeof( zUid ), "%d", GetUid() );
+			set_reason( pcReason, m->m_cServer + " isn't running for uid " + zUid + " (no " + GetPortName() + " port)" );
+			return -ENOENT;
 		}
 		bigtime_t nNow = get_system_time();
 		if( !m->m_cService.empty() && nNow >= nNextAsk )
@@ -422,6 +505,8 @@ void ServerLink::StopWatching()
 
 status_t ServerLink::WatchRestarts()
 {
+	if( m->m_eScope == PER_USER )
+		return -ENOSYS;		/* init doesn't run user servers; loginserver (M6a) will */
 	if( m->m_cService.empty() )
 		return -EINVAL;
 	return StartWatching();
