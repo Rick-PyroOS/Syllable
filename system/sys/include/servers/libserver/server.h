@@ -36,7 +36,9 @@
 namespace os
 {
 
-/** Tells init the server is up: sends M_SERVER_READY to l:init_server.
+/** Tells init the server is up: sends M_SERVER_READY to l:init_server, or
+ *  to the supervisor INIT_SUPERVISOR names (l:loginserver for a session
+ *  service).
  *  \ingroup libserver
  *  Does nothing (and returns 0) when the program wasn't started by init (no
  *  INIT_SERVICE in the environment), so a server run by hand still works.

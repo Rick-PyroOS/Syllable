@@ -1,0 +1,13 @@
+# The desktop, as the user.  It starts the Dock and the user's startup
+# programs itself for now (design doc Section 2.14: they become session
+# services of their own later).  ends_session: when it quits (a logout from
+# its menu) or keeps crashing past its restart limit, loginserver ends the
+# session.  A logout from init closes it through the appserver, which
+# closes it last: loginserver waits for it before stopping the other
+# session services.
+description  = The desktop
+exec         = /system/programs/desktop
+ready        = started
+restart      = on-failure
+ends_session = true
+stop         = signal

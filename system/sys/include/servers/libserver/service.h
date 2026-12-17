@@ -1,11 +1,17 @@
-/*
- *  init_server: one service, as its file describes it and as init is
- *  running it.  Plain data, shared by init_server.cpp and the logic in
- *  graph.cpp and policy.cpp (which the unit tests in tests/unit build on the
- *  host).
+/** \file servers/libserver/service.h
+ *  \brief One supervised service, as its file describes it and as its
+ *  supervisor is running it.
+ *  \ingroup libserver
+ *
+ *  libserver: plain data, shared by the two supervisors (init_server for the
+ *  system services, loginserver for each user's session services), the
+ *  supervision code (os::Supervisor, <servers/libserver/supervisor.h>) and
+ *  the logic in servicegraph.cpp, servicepolicy.cpp and serviceshutdown.cpp
+ *  (which init's unit tests, servers/init/tests/unit, build on the host).
+ *  The functions keep init's "init_" prefix: they were init's first.
  */
-#ifndef __F_INIT_SERVICE_STATE_H__
-#define __F_INIT_SERVICE_STATE_H__
+#ifndef __F_SERVERS_LIBSERVER_SERVICE_H__
+#define __F_SERVERS_LIBSERVER_SERVICE_H__
 
 #include <string>
 #include <vector>
@@ -43,6 +49,8 @@ struct Service
 	bool m_bDebug;						/* debug = true: started with SERVER_DEBUG=1 (<servers/libserver/debug.h>) */
 	bool m_bProfile;					/* run it with /etc/profile's environment */
 	bool m_bOverride;					/* has a file in the local services dir */
+	bool m_bEndsSession;				/* ends_session = true (session services: the desktop): when it
+										   exits and isn't restarted, loginserver ends the session */
 
 	/* Run-time state */
 	int m_nState;
@@ -68,4 +76,4 @@ struct Service
 /* The services by name */
 typedef std::map<std::string, Service *> ServiceMap;
 
-#endif /* __F_INIT_SERVICE_STATE_H__ */
+#endif /* __F_SERVERS_LIBSERVER_SERVICE_H__ */

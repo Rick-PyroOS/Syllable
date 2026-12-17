@@ -53,7 +53,7 @@ flowchart BT
     input["inputserver<br/>ready: message"]
     media["mediaserver<br/>ready: port l:media_server"]
     reg["registrar<br/>ready: port l:registrar"]
-    dlogin["dlogin<br/>ready: started"]
+    dlogin["loginserver<br/>ready: message<br/>(runs dlogin)"]
     startup["startup (start.sh)<br/>oneshot"]
 
     app -.-> syslog
@@ -77,7 +77,7 @@ sequenceDiagram
     participant L as syslogserver
     participant A as appserver
     participant S as inputserver, mediaserver, registrar
-    participant D as dlogin, startup
+    participant D as loginserver, startup
     I->>L: start
     L-->>I: M_SERVER_READY
     Note over I: init's buffered lines go to syslogserver
@@ -89,7 +89,7 @@ sequenceDiagram
         S-->>I: M_SERVER_READY, or their port appears
     end
     I->>D: start once their wants have settled
-    Note over D: dlogin shows the login window, startup runs start.sh once
+    Note over D: loginserver shows the login window (dlogin), startup runs start.sh once
 \endmermaid
 
 \section boot_appserver_restart When the appserver restarts

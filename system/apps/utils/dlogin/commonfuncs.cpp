@@ -119,6 +119,9 @@ BitmapImage* GetImageFromIcon(const String& cFile)
 	return pcReturnImage;
 }
 
+/* The old boot only (bootmode=legacy, no loginserver): the session in
+   dlogin's own process.  Under init, loginserver runs the session (its
+   session services, the desktop among them, as the user). */
 int BecomeUser( struct passwd *psPwd )
 {
 	int nStatus;
@@ -133,8 +136,9 @@ int BecomeUser( struct passwd *psPwd )
 		/*we are now going to become this user*/
 		/*remember there is no security yet so this works fine*/
 		/*later down the line we are probably going to have some work to do*/
-        setuid( psPwd->pw_uid );
+        /* the group first: once it isn't root it can't change it */
         setgid( psPwd->pw_gid );
+        setuid( psPwd->pw_uid );
         chdir( psPwd->pw_dir );
         setenv( "HOME", psPwd->pw_dir,true );
         setenv( "USER", psPwd->pw_name,true );

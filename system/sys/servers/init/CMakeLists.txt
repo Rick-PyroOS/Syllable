@@ -2,12 +2,14 @@
 # /system/config/services/ in dependency order and keeps them running.  The
 # kernel runs /system/programs/init (system/apps/utils/systools/init.c), which
 # sets up the root symlinks and execs this; if it can't, the old boot runs.
-# (graph.cpp, policy.cpp, shutdown.cpp and logbuffer.cpp: the logic, kept free
-# of system calls so the unit tests in tests/unit build it on the host: sb
-# unit-test init.  initlog.cpp: the log pipes and the records' delivery to
-# syslogserver; ../syslog/logfiles.cpp writes what syslogserver didn't get at
-# power off.)
-syllable_program(init_server SOURCES init_server.cpp graph.cpp policy.cpp shutdown.cpp
+# (The supervision itself, starting, restarting and stopping services, is
+# libserver's os::Supervisor, which loginserver uses too; its logic, the
+# service files, graph, restart policy and shutdown order, is kept free of
+# system calls so the unit tests in tests/unit build it on the host: sb
+# unit-test init.  logbuffer.cpp is init's, tested the same way.
+# initlog.cpp: the log pipes and the records' delivery to syslogserver;
+# ../syslog/logfiles.cpp writes what syslogserver didn't get at power off.)
+syllable_program(init_server SOURCES init_server.cpp
   logbuffer.cpp initlog.cpp ../syslog/logfiles.cpp
   LIBS libserver libsyllable INSTALL system/servers)
 target_include_directories(init_server PRIVATE ${SYLLABLE_SOURCE_DIR}/system/sys/include)

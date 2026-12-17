@@ -1,0 +1,19 @@
+# loginserver: the login window (loginwindow, which it runs), who is logged in,
+# and the session: at login it has the servers load the user's settings and
+# starts the session services from /system/config/session/ and
+# ~/Settings/Session/ as the user; at logout it stops them and has the
+# servers save the settings.  Its output, and the session services' and
+# every application's the user starts, is in the system log tagged
+# loginserver (/var/log/services/loginserver.log).
+description  = Login and the user's session
+exec         = /system/servers/loginserver
+requires     = appserver
+wants        = inputserver registrar mediaserver
+ready        = message
+restart      = always
+# Restarting it ends the session; stopping it would leave no way to log in
+control      = system
+# A stop ends the session first (the session services get their own
+# stop_timeout each, and the servers the user's settings): give it time
+stop_timeout = 20
+profile      = true

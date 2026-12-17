@@ -13,15 +13,16 @@
  *    once (server_main() checks the name was free);
  *  - its config in $HOME/Settings/user_example rather than /system/config;
  *  - IsUnderInit() false unless init started this very process: a user
- *    server started from the session inherits dlogin's INIT_SERVICE, and
- *    mustn't tell init it is dlogin.
+ *    server started from the session inherits the desktop's INIT_SERVICE,
+ *    and mustn't tell loginserver it is the desktop.
  *
  *  Everything else (M_SERVER_QUIT, ping, config reloads, SERVER_MAIN()) is
  *  the same as for a system server (../example).
  *
- *  Who starts it: nobody yet.  loginserver (M6a) will start the session
- *  services in /system/config/session at login, as the user.  Until then,
- *  run it by hand as the user (README.md).
+ *  Who starts it: loginserver, at each login, as the user (its service
+ *  file is in /system/config/session); it sends M_SERVER_READY to
+ *  l:loginserver (INIT_SUPERVISOR).  It can also be run by hand
+ *  (README.md).
  */
 #include <stdio.h>
 #include <stdlib.h>

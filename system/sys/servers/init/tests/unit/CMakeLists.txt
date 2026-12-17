@@ -1,5 +1,7 @@
-# Unit tests for init_server's logic (../../graph.cpp, ../../policy.cpp,
-# ../../shutdown.cpp, ../../logbuffer.cpp), libserver's ServerConfig,
+# Unit tests for the supervision logic init_server and loginserver share
+# (libserver's servicegraph.cpp, servicepolicy.cpp, serviceshutdown.cpp, and
+# os::Supervisor itself in supervisor.cpp, with real child processes),
+# init's ../../logbuffer.cpp, libserver's ServerConfig,
 # LogRing (dbprintf()'s queue), the servers' debug switch (debug.h),
 # ServerCore and the system log's format (log.cpp), syslogserver's files
 # (../../../syslog/logfiles.cpp), and libsyllable's ServiceInfo (init's
@@ -21,12 +23,14 @@ set(SYS_DIR ${INIT_DIR}/../..)
 
 add_executable(init_unit_tests
   main.cpp test_config.cpp test_graph.cpp test_policy.cpp test_servercore.cpp test_serviceinfo.cpp
-  test_shutdown.cpp test_log.cpp test_logbuffer.cpp test_logring.cpp test_serverdebug.cpp
-  ${INIT_DIR}/graph.cpp ${INIT_DIR}/policy.cpp ${INIT_DIR}/shutdown.cpp ${INIT_DIR}/logbuffer.cpp
+  test_shutdown.cpp test_log.cpp test_logbuffer.cpp test_logring.cpp test_serverdebug.cpp test_supervisor.cpp
+  ${SYS_DIR}/libraries/libserver/servicegraph.cpp ${SYS_DIR}/libraries/libserver/servicepolicy.cpp
+  ${SYS_DIR}/libraries/libserver/serviceshutdown.cpp ${SYS_DIR}/libraries/libserver/supervisor.cpp
+  ${INIT_DIR}/logbuffer.cpp
   ${SYS_DIR}/libraries/libserver/log.cpp ${SYS_DIR}/servers/syslog/logfiles.cpp
   ${SYS_DIR}/libraries/libserver/config.cpp ${SYS_DIR}/libraries/libserver/protocol.c
   ${SYS_DIR}/libraries/libserver/servercore.cpp ${SYS_DIR}/libraries/libsyllable/util/serviceinfo.cpp)
-# stubs/ first: <atheos/types.h>, <syllable/messages.h>, <util/message.h>
+# stubs/ first: <atheos/types.h>, <atheos/msgport.h>, <syllable/messages.h>, <util/message.h>
 # and <util/serviceinfo.h> without the Syllable header tree (its libc
 # headers would shadow the host's)
 target_include_directories(init_unit_tests PRIVATE

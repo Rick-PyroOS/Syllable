@@ -31,7 +31,12 @@ static status_t notify_ready( const char *pzName, port_id hPort, bool bCore )
 	if( pzName == NULL )
 		pzName = getenv( INIT_SERVICE_ENV );
 
-	port_id hInit = find_port( INIT_SERVER_PORT );
+	/* The supervisor that started it: init, or loginserver for a session
+	   service (INIT_SUPERVISOR) */
+	const char *pzSupervisor = getenv( INIT_SUPERVISOR_ENV );
+	if( pzSupervisor == NULL || pzSupervisor[0] == '\0' )
+		pzSupervisor = INIT_SERVER_PORT;
+	port_id hInit = find_port( pzSupervisor );
 	if( hInit < 0 )
 		return hInit;
 

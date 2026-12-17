@@ -1,6 +1,7 @@
 # System tools, the login screen and the terminal
 add_subdirectory(systools)        # init, ps, top, shutdown...
-add_subdirectory(dlogin)
+add_subdirectory(dlogin)          # the old boot's login window (bootmode=legacy)
+add_subdirectory(loginwindow)     # the login screen loginserver runs
 add_subdirectory(aterm)
 
 # What start.sh and network-start.sh run

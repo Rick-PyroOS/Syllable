@@ -18,9 +18,12 @@
 #include <util/message.h>
 #include <util/messenger.h>
 
-#include "service_state.h"
+#include <servers/libserver/service.h>
+#include <servers/libserver/supervisor.h>
 
-class InitServer : public os::Looper
+#include "initlog.h"
+
+class InitServer : public os::Looper, public os::Supervisor
 {
 public:
 	InitServer( const std::string &cBootMode, const std::string &cAppserverPath );
@@ -41,19 +44,20 @@ private:
 		bigtime_t m_nBehindSince;		/* a send found its port full: since when (0: up to date) */
 	};
 
-	void ComputeOrder();
-	void Evaluate();
-	void Reap();
-	void CheckTimers();
-	bool CheckGone( Service *pcService, bigtime_t nNow );
-	bool Start( Service *pcService );
-	void Stop( Service *pcService, const char *pzWhy );
-	void Exited( Service *pcService, int nStatus );
-	void MarkReady( Service *pcService, port_id hPort );
-	void StopDependents( Service *pcService, const char *pzWhy );
-	Service *Find( const std::string &cName );
-	Service *FindPid( pid_t nPid );
-	void SetState( Service *pcService, int nState, const std::string &cReason = "" );
+	/* os::Supervisor's hooks (starting, readiness and exits are
+	   libserver's; these add the log pipes, $BOOTMODE, the appserver's
+	   event and port, and syslogserver's records) */
+	virtual bigtime_t Now();
+	virtual bool SendQuit( Service *pcService );
+	virtual void LogLine( int nKind, const std::string &cLine );
+	virtual void ExpandArgs( Service *pcService, std::vector<std::string> *pcArgs );
+	virtual bool BeforeFork( Service *pcService );
+	virtual void ForkFailed( Service *pcService );
+	virtual bool ChildOutput( Service *pcService );
+	virtual void AfterFork( Service *pcService, pid_t nPid );
+	virtual void ServiceReady( Service *pcService );
+	virtual void ServiceStopping( Service *pcService );
+	virtual void ServiceExited( Service *pcService, int nExit );
 
 	void Reply( os::Message *pcRequest, os::Message *pcReply, int nError, const std::string &cReason = "" );
 	void HandleRequest( os::Message *pcMessage );
@@ -61,9 +65,9 @@ private:
 	void SetOption( os::Message *pcMessage, Service *pcService );
 	void HandleGetLog( os::Message *pcMessage );
 
-	/* Watchers (INIT_WATCH): AddFields() puts a service's fields in a
-	   message; Flush() sends what changed since the last Flush() */
-	void AddFields( os::Message *pcMsg, Service *pcService, bool bFull );
+	/* Watchers (INIT_WATCH): AddFields() (os::Supervisor's) puts a
+	   service's fields in a message; Flush() sends what changed since the
+	   last Flush() */
 	std::string Key( Service *pcService );
 	void Flush();
 	void Snapshot( os::Message *pcMsg );
@@ -77,10 +81,12 @@ private:
 		std::string m_cUser;			/* "": nobody logged in */
 		int m_nUid, m_nGid;
 		std::string m_cHome;
+		std::string m_cManager;			/* the session manager's port (loginserver's), or "" */
 	};
 	enum { SD_NONE, SD_CLOSING, SD_STOPPING, SD_FINAL };
 	void HandleShutdown( os::Message *pcMessage );
 	void HandleSession( os::Message *pcMessage );
+	void TellManager();
 	void ShutdownTick();
 	void SessionClosed( os::Message *pcReply );
 	void NotifyServers();
@@ -98,8 +104,6 @@ private:
 
 	std::string m_cBootMode;
 	std::string m_cAppserverPath;
-	ServiceMap m_cServices;
-	std::vector<std::string> m_cOrder;
 	std::vector<Watcher> m_cWatchers;
 	port_id m_hEventPort;				/* the appserver the event is registered with (-1: none) */
 	Session m_sSession;					/* who is logged in (INIT_SET_SESSION) */
@@ -112,6 +116,10 @@ private:
 	bigtime_t m_nShutdownDeadline;		/* power off or reboot by then, whatever is still running */
 	os::Message *m_pcWaitingLogout;		/* a logout request with "wait": replied to when the session has ended */
 	bool m_bEventFullLogged;
+	/* The start under way (BeforeFork() to AfterFork()): its log pipes */
+	InitLog::Pipes m_sPipes;
+	bool m_bPipes;
+	std::string m_cToken;
 };
 
 #endif /* __F_INIT_SERVER_H__ */

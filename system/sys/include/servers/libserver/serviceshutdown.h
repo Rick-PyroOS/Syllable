@@ -1,17 +1,17 @@
 /*
- *  init_server: the decisions behind stopping services and shutting down
+ *  libserver: the decisions behind stopping services and shutting down
  *  (M_SYSTEM_SHUTDOWN): what a request may do, how a stop escalates from
  *  asking to SIGKILL, and which services the shutdown stops next.  Plain
- *  functions with the time passed in and no system calls, so the unit tests
- *  (tests/unit) run them on the host.  init_server.cpp sends the messages
- *  and signals.
+ *  functions with the time passed in and no system calls, so init's unit
+ *  tests (servers/init/tests/unit) run them on the host.  os::Supervisor
+ *  and init_server.cpp send the messages and signals.
  */
-#ifndef __F_INIT_SHUTDOWN_H__
-#define __F_INIT_SHUTDOWN_H__
+#ifndef __F_SERVERS_LIBSERVER_SERVICESHUTDOWN_H__
+#define __F_SERVERS_LIBSERVER_SERVICESHUTDOWN_H__
 
 #include <string>
 #include <vector>
-#include "service_state.h"
+#include <servers/libserver/service.h>
 
 /* What a stopping service was sent last (Service::m_nStopStage) */
 enum
@@ -62,4 +62,4 @@ std::vector<Service *> init_shutdown_next( const ServiceMap &cServices, const st
 /* The running services (a pid), in reverse start order */
 std::vector<Service *> init_still_running( const ServiceMap &cServices, const std::vector<std::string> &cOrder );
 
-#endif /* __F_INIT_SHUTDOWN_H__ */
+#endif /* __F_SERVERS_LIBSERVER_SERVICESHUTDOWN_H__ */

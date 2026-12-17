@@ -39,9 +39,9 @@
 
 #include "init_server.h"
 #include "initlog.h"
-#include "graph.h"
-#include "policy.h"
-#include "shutdown.h"
+#include <servers/libserver/servicegraph.h>
+#include <servers/libserver/servicepolicy.h>
+#include <servers/libserver/serviceshutdown.h>
 
 using namespace os;
 
@@ -70,43 +70,12 @@ static void init_log( int nLevel, const char *pzPrefix, const char *pzFormat, ..
 #define LOG( ... ) init_log( SYSLOG_INFO, "init_server: ", __VA_ARGS__ )
 #define MARK( ... ) init_log( SYSLOG_NOTICE, "PYRO-INIT: ", __VA_ARGS__ )
 
-/* Splits a command line on spaces; "double quotes" keep spaces in one argument */
-static std::vector<std::string> split_command( const std::string &cLine )
-{
-	std::vector<std::string> cArgs;
-	std::string cArg;
-	bool bQuoted = false, bHave = false;
-	for( size_t i = 0; i < cLine.size(); i++ )
-	{
-		char c = cLine[i];
-		if( c == '"' )
-		{
-			bQuoted = !bQuoted;
-			bHave = true;
-		}
-		else if( ( c == ' ' || c == '\t' ) && !bQuoted )
-		{
-			if( bHave )
-				cArgs.push_back( cArg );
-			cArg = "";
-			bHave = false;
-		}
-		else
-		{
-			cArg += c;
-			bHave = true;
-		}
-	}
-	if( bHave )
-		cArgs.push_back( cArg );
-	return cArgs;
-}
-
 InitServer::InitServer( const std::string &cBootMode, const std::string &cAppserverPath )
-	: Looper( INIT_SERVER_NAME, NORMAL_PRIORITY, DEFAULT_PORT_SIZE ),
+	: Looper( INIT_SERVER_NAME, NORMAL_PRIORITY, DEFAULT_PORT_SIZE ), Supervisor( "" ),
 	  m_cBootMode( cBootMode ), m_cAppserverPath( cAppserverPath ), m_hEventPort( -1 ), m_nShutdownAction( -1 ),
 	  m_nShutdownPhase( SD_NONE ), m_nCloseCookie( 0 ), m_nShutdownStart( 0 ), m_nPhaseDeadline( 0 ),
-	  m_nShutdownDeadline( 0 ), m_pcWaitingLogout( NULL ), m_bEventFullLogged( false )
+	  m_nShutdownDeadline( 0 ), m_pcWaitingLogout( NULL ), m_bEventFullLogged( false ),
+	  m_bPipes( false )
 {
 }
 
@@ -137,7 +106,7 @@ int InitServer::LoadServices()
 			SetState( pcService, INIT_STATE_FAILED, "no exec in the service file" );
 		else if( pcService->m_bEnabled )
 			SetState( pcService, INIT_STATE_WAITING );
-		m_cServices[pcService->m_cName] = pcService;
+		AddService( pcService );
 	}
 	/* Everything wants the log server (syslogserver): it starts first and
 	   stops last, and nothing fails without it */
@@ -154,237 +123,83 @@ int InitServer::LoadServices()
 	return m_cServices.size();
 }
 
-/* The start order (init_compute_order()).  Services in a cycle are marked
-   failed; the rest still boot. */
-void InitServer::ComputeOrder()
+void InitServer::TimerTick( int nID )
 {
-	std::vector<std::vector<std::string> > cCycles;
-	init_compute_order( m_cServices, &m_cOrder, &cCycles );
-	for( size_t i = 0; i < cCycles.size(); i++ )
-	{
-		std::string cCycle = init_join( cCycles[i] );
-		LOG( "dependency cycle: %s", cCycle.c_str() );
-		for( size_t j = 0; j < cCycles[i].size(); j++ )
-		{
-			Service *pcService = Find( cCycles[i][j] );
-			if( pcService != NULL )
-			{
-				pcService->m_bWanted = false;
-				SetState( pcService, INIT_STATE_FAILED, "dependency cycle: " + cCycle );
-			}
-		}
-	}
-	MARK( "order: %s", init_join( m_cOrder ).c_str() );
-}
-
-Service *InitServer::Find( const std::string &cName )
-{
-	std::map<std::string, Service *>::iterator i = m_cServices.find( cName );
-	return i == m_cServices.end() ? NULL : i->second;
-}
-
-Service *InitServer::FindPid( pid_t nPid )
-{
-	for( std::map<std::string, Service *>::iterator i = m_cServices.begin(); i != m_cServices.end(); ++i )
-		if( i->second->m_nPid == nPid )
-			return i->second;
-	return NULL;
-}
-
-void InitServer::SetState( Service *pcService, int nState, const std::string &cReason )
-{
-	bool bChanged = pcService->m_nState != nState || pcService->m_cReason != cReason;
-	pcService->m_nState = nState;
-	pcService->m_cReason = cReason;
-	if( bChanged && nState != INIT_STATE_WAITING )
-	{
-		if( cReason.empty() )
-			MARK( "%s %s", pcService->m_cName.c_str(), init_state_name( nState ) );
-		else
-			MARK( "%s %s (%s)", pcService->m_cName.c_str(), init_state_name( nState ), cReason.c_str() );
-	}
+	if( nID != TICK_TIMER )
+		return;
+	Tick();
+	ShutdownTick();
+	Flush();
+	InitLog::Get().Tick();
 }
 
 /* ---------------------------------------------------------------------- */
-/* Starting, stopping, exits                                               */
+/* os::Supervisor's hooks: what init adds to starting, readiness and exits */
 
-void InitServer::Evaluate()
+bigtime_t InitServer::Now()
 {
-	bigtime_t nNow = get_system_time();
-	for( size_t i = 0; i < m_cOrder.size(); i++ )
-	{
-		Service *pcService = Find( m_cOrder[i] );
-		if( pcService == NULL || !pcService->m_bWanted )
-			continue;
-		if( pcService->m_nState != INIT_STATE_WAITING && pcService->m_nState != INIT_STATE_STOPPED )
-			continue;
-		if( pcService->m_nState == INIT_STATE_STOPPED )
-			SetState( pcService, INIT_STATE_WAITING );
-		if( nNow < pcService->m_nNextStart )
-			continue;
-		/* A oneshot runs once per boot; only a start or restart request
-		   runs it again (they clear m_bRan) */
-		if( pcService->m_cType == "oneshot" && pcService->m_bRan )
-			continue;
-
-		std::string cWhy;
-		if( !init_dependencies_ready( m_cServices, pcService, &cWhy ) )
-		{
-			pcService->m_cReason = cWhy;
-			continue;
-		}
-		Start( pcService );
-	}
+	return get_system_time();
 }
 
-bool InitServer::Start( Service *pcService )
+bool InitServer::SendQuit( Service *pcService )
 {
-	std::vector<std::string> cArgs = split_command( pcService->m_cExec );
-	if( cArgs.empty() )
-	{
-		SetState( pcService, INIT_STATE_FAILED, "empty exec" );
-		return false;
-	}
-	for( size_t i = 0; i < cArgs.size(); i++ )
-		if( cArgs[i] == "$BOOTMODE" )
-			cArgs[i] = m_cBootMode;
+	Message cQuit( M_SERVER_QUIT );
+	return SendNow( pcService->m_hPort, &cQuit );
+}
 
-	if( pcService->m_bProfile )
-	{
-		/* What start.sh's children got: /etc/profile's PATH, DLL_PATH, TEMP
-		   and the rest (the old start.sh sourced it before starting them) */
-		std::vector<std::string> cShell;
-		cShell.push_back( "/bin/sh" );
-		cShell.push_back( "-c" );
-		cShell.push_back( ". /etc/profile > /dev/null 2>&1; exec \"$0\" \"$@\"" );
-		cShell.insert( cShell.end(), cArgs.begin(), cArgs.end() );
-		cArgs = cShell;
-	}
+void InitServer::LogLine( int nKind, const std::string &cLine )
+{
+	if( nKind == LOG_MARK )
+		MARK( "%s", cLine.c_str() );
+	else
+		LOG( "%s", cLine.c_str() );
+}
 
-	std::vector<char *> cArgv;
-	for( size_t i = 0; i < cArgs.size(); i++ )
-		cArgv.push_back( const_cast<char *>( cArgs[i].c_str() ) );
-	cArgv.push_back( NULL );
+void InitServer::ExpandArgs( Service *, std::vector<std::string> *pcArgs )
+{
+	for( size_t i = 0; i < pcArgs->size(); i++ )
+		if( (*pcArgs)[i] == "$BOOTMODE" )
+			(*pcArgs)[i] = m_cBootMode;
+}
 
-	/* log = syslog (the default; "inherit" is the same): stdout and stderr
-	   to pipes init reads (initlog.h).  none and file:PATH as before. */
-	InitLog::Pipes sPipes;
-	bool bPipes = pcService->m_cLog != "none" && pcService->m_cLog.compare( 0, 5, "file:" ) != 0 &&
-		InitLog::Get().MakePipes( &sPipes );
-	std::string cToken = pcService->m_bLogServer ? InitLog::Get().GetToken() : "";
-
-	pid_t nPid = fork();
-	if( nPid < 0 )
-	{
-		if( bPipes )
-			InitLog::Get().ClosePipes( &sPipes );
-		LOG( "can't fork for %s: %s", pcService->m_cName.c_str(), strerror( errno ) );
-		pcService->m_nNextStart = get_system_time() + 1000000;
-		return false;
-	}
-	if( nPid == 0 )
-	{
-		/* The child.  Only async-signal-safe calls from here on. */
-		setenv( INIT_SERVICE_ENV, pcService->m_cName.c_str(), 1 );
-		/* and its pid, so the service can tell itself from the programs
-		   it starts, which inherit INIT_SERVICE (os::ServerLog).  By hand:
-		   snprintf() isn't async-signal-safe. */
-		{
-			char zPid[16];
-			int nLen = 0;
-			unsigned nValue = (unsigned)getpid();
-			char zRev[16];
-			do
-			{
-				zRev[nLen++] = '0' + nValue % 10;
-				nValue /= 10;
-			} while( nValue != 0 && nLen < 15 );
-			for( int i = 0; i < nLen; i++ )
-				zPid[i] = zRev[nLen - 1 - i];
-			zPid[nLen] = '\0';
-			setenv( INIT_SERVICE_PID_ENV, zPid, 1 );
-		}
-		setenv( "BOOTMODE", m_cBootMode.c_str(), 1 );
-		/* debug_to_kernel = true: libserver's dbprintf() copies its lines
-		   to the kernel log (serial port) as well as the service's log */
-		if( pcService->m_bDebugToKernel )
-			setenv( "INIT_DEBUG_TO_KERNEL", "1", 1 );
-		else
-			unsetenv( "INIT_DEBUG_TO_KERNEL" );
-		/* debug = true: the server's debug switch starts on
-		   (<servers/libserver/debug.h>); only this service gets it */
-		if( pcService->m_bDebug )
-			setenv( SERVER_DEBUG_ENV, "1", 1 );
-		else
-			unsetenv( SERVER_DEBUG_ENV );
-		if( !cToken.empty() )
-			setenv( SYSLOG_INIT_TOKEN_ENV, cToken.c_str(), 1 );
-		int hNull = open( "/dev/null", O_RDWR );
-		if( hNull >= 0 )
-			dup2( hNull, 0 );
-		if( bPipes )
-			InitLog::ChildSide( &sPipes );
-		else if( pcService->m_cLog == "none" && hNull >= 0 )
-		{
-			dup2( hNull, 1 );
-			dup2( hNull, 2 );
-		}
-		else if( pcService->m_cLog.compare( 0, 5, "file:" ) == 0 )
-		{
-			int hLog = open( pcService->m_cLog.c_str() + 5, O_WRONLY | O_CREAT | O_APPEND, 0644 );
-			if( hLog >= 0 )
-			{
-				dup2( hLog, 1 );
-				dup2( hLog, 2 );
-				close( hLog );
-			}
-		}
-		if( hNull > 2 )
-			close( hNull );
-		for( int i = 3; i < 256; i++ )
-			close( i );
-		/* Its own process group (its pid): a thread of the service can
-		   outlive the main thread (Looper quit is exit_thread(), and a
-		   signal's default action ends only the thread it hit), and
-		   kill( pid ) then finds only the zombie main thread.  kill( -pid )
-		   reaches every thread of the service. */
-		setpgid( 0, 0 );
-		/* init ignores these; the service shouldn't */
-		signal( SIGTERM, SIG_DFL );
-		signal( SIGINT, SIG_DFL );
-		signal( SIGHUP, SIG_DFL );
-		chdir( "/" );
-		execv( cArgv[0], &cArgv[0] );
-		printf( "init_server: can't run %s: %s\n", cArgv[0], strerror( errno ) );
-		_exit( 127 );
-	}
-
-	if( bPipes )
-		InitLog::Get().ParentSide( &sPipes, pcService->m_cName, nPid );
-	pcService->m_nPid = nPid;
-	pcService->m_hPort = -1;
-	pcService->m_cRestart = pcService->m_cRestartSetting;	/* INIT_SET_SERVICE_OPTION's applies from here */
-	pcService->m_bKilled = false;
-	pcService->m_nStopStage = INIT_STOP_NONE;
-	pcService->m_bServerCore = false;
-	pcService->m_nOrphanSince = 0;
-	pcService->m_bRan = true;
-	pcService->m_nStartedAt = get_system_time();
-	pcService->m_nDeadline = pcService->m_nStartedAt + (bigtime_t)pcService->m_nReadyTimeout * 1000000;
-	SetState( pcService, INIT_STATE_STARTING );
-	LOG( "started %s (pid %d): %s", pcService->m_cName.c_str(), (int)nPid, pcService->m_cExec.c_str() );
-	if( pcService->m_cReady == "started" )
-		MarkReady( pcService, -1 );
+/* log = syslog (the default; "inherit" is the same): stdout and stderr to
+   pipes init reads (initlog.h).  none and file:PATH: os::Supervisor's. */
+bool InitServer::BeforeFork( Service *pcService )
+{
+	m_bPipes = pcService->m_cLog != "none" && pcService->m_cLog.compare( 0, 5, "file:" ) != 0 &&
+		InitLog::Get().MakePipes( &m_sPipes );
+	m_cToken = pcService->m_bLogServer ? InitLog::Get().GetToken() : "";
 	return true;
 }
 
-void InitServer::MarkReady( Service *pcService, port_id hPort )
+void InitServer::ForkFailed( Service * )
 {
-	if( pcService->m_nState != INIT_STATE_STARTING )
-		return;
-	if( hPort >= 0 )
-		pcService->m_hPort = hPort;
-	SetState( pcService, INIT_STATE_READY );
+	if( m_bPipes )
+		InitLog::Get().ClosePipes( &m_sPipes );
+	m_bPipes = false;
+}
+
+/* The child: async-signal-safe calls only */
+bool InitServer::ChildOutput( Service * )
+{
+	setenv( "BOOTMODE", m_cBootMode.c_str(), 1 );
+	if( !m_cToken.empty() )
+		setenv( SYSLOG_INIT_TOKEN_ENV, m_cToken.c_str(), 1 );
+	if( !m_bPipes )
+		return false;
+	InitLog::ChildSide( &m_sPipes );
+	return true;
+}
+
+void InitServer::AfterFork( Service *pcService, pid_t nPid )
+{
+	if( m_bPipes )
+		InitLog::Get().ParentSide( &m_sPipes, pcService->m_cName, nPid );
+	m_bPipes = false;
+}
+
+void InitServer::ServiceReady( Service *pcService )
+{
 	if( pcService->m_bDisplayServer )
 		RegisterEvent( pcService );
 	if( pcService->m_bLogServer && pcService->m_hPort >= 0 )
@@ -393,63 +208,18 @@ void InitServer::MarkReady( Service *pcService, port_id hPort )
 			 (int)pcService->m_hPort );
 		InitLog::Get().ServerUp( pcService->m_hPort );
 	}
-	Evaluate();
 }
 
-void InitServer::Stop( Service *pcService, const char *pzWhy )
+/* Records sent after its M_SERVER_QUIT would be lost: hold them (it gets
+   them when it is back, or init writes them itself at power off) */
+void InitServer::ServiceStopping( Service *pcService )
 {
-	if( pcService->m_nPid < 0 )
-	{
-		if( pcService->m_nState != INIT_STATE_FAILED )
-			SetState( pcService, pcService->m_bWanted ? INIT_STATE_WAITING : INIT_STATE_STOPPED );
-		return;
-	}
-	if( pcService->m_nState == INIT_STATE_STOPPING )
-		return;
-
-	StopDependents( pcService, ( pcService->m_cName + " is stopping" ).c_str() );
-
-	LOG( "stopping %s (%s)", pcService->m_cName.c_str(), pzWhy );
-	/* Records sent after its M_SERVER_QUIT would be lost: hold them (it gets
-	   them when it is back, or init writes them itself at power off) */
 	if( pcService->m_bLogServer )
 		InitLog::Get().ServerDown();
-	/* M_SERVER_QUIT (stop = message), else SIGTERM; then, if it hasn't
-	   gone, CheckTimers() escalates (init_stop_escalate()) */
-	bool bSent = false;
-	if( pcService->m_cStop == "message" && pcService->m_hPort >= 0 )
-	{
-		Message cQuit( M_SERVER_QUIT );
-		bSent = SendNow( pcService->m_hPort, &cQuit );
-	}
-	if( !bSent )
-		kill( pcService->m_nPid, SIGTERM );
-	init_stop_begin( pcService, bSent, get_system_time() );
-	SetState( pcService, INIT_STATE_STOPPING, pzWhy );
 }
 
-/* Stops everything that requires this service (init_dependents_to_stop():
-   not a oneshot).  They stay wanted, so they start again once it's back. */
-void InitServer::StopDependents( Service *pcService, const char *pzWhy )
+void InitServer::ServiceExited( Service *pcService, int )
 {
-	std::vector<Service *> cList = init_dependents_to_stop( m_cServices, pcService->m_cName );
-	for( size_t i = 0; i < cList.size(); i++ )
-		Stop( cList[i], pzWhy );
-}
-
-void InitServer::Exited( Service *pcService, int nStatus )
-{
-	int nExit = WIFEXITED( nStatus ) ? WEXITSTATUS( nStatus ) : ( WIFSIGNALED( nStatus ) ? -WTERMSIG( nStatus ) : -1 );
-	bool bWasStopping = pcService->m_nState == INIT_STATE_STOPPING;
-	bool bWasReady = pcService->m_nState == INIT_STATE_READY;
-	pcService->m_nPid = -1;
-	pcService->m_hPort = -1;
-	pcService->m_nLastExit = nExit;
-	if( nExit >= 0 )
-		LOG( "%s exited with status %d", pcService->m_cName.c_str(), nExit );
-	else
-		LOG( "%s was killed by signal %d", pcService->m_cName.c_str(), -nExit );
-
 	if( pcService->m_bLogServer )
 		InitLog::Get().ServerDown();
 	if( pcService->m_bDisplayServer )
@@ -459,138 +229,6 @@ void InitServer::Exited( Service *pcService, int nStatus )
 		set_app_server_port( -1 );
 		m_hEventPort = -1;		/* the next appserver has no events: register again when it's ready */
 	}
-	StopDependents( pcService, ( pcService->m_cName + " exited" ).c_str() );
-
-	ExitDecision sDecision = init_decide_exit( pcService, nExit, bWasStopping, bWasReady, get_system_time() );
-	if( sDecision.m_bRestart )
-		MARK( "%s restarting in %d ms (restart %d)", pcService->m_cName.c_str(), (int)( sDecision.m_nDelay / 1000 ), pcService->m_nRestarts );
-	SetState( pcService, sDecision.m_nState, sDecision.m_cReason );
-}
-
-void InitServer::Reap()
-{
-	for( ;; )
-	{
-		int nStatus = 0;
-		pid_t nPid = waitpid( -1, &nStatus, WNOHANG );
-		if( nPid <= 0 )
-			break;
-		Service *pcService = FindPid( nPid );
-		if( pcService != NULL )
-			Exited( pcService, nStatus );
-	}
-}
-
-/* What waitpid() misses.  The kernel delivers a signal to one thread, and a
-   signal's default action or a Looper's quit (exit_thread()) ends only the
-   thread: the main thread can die and leave the service's other threads
-   running.  And a child whose main thread died before the rest is never
-   reported by waitpid(), even after the whole process is gone.  So, each
-   tick: kill( pid, 0 ) asks for the main thread, kill( -pid, 0 ) for the
-   service's process group (Start() gives each its own).
-   Returns true when the service was found gone (Exited() was called). */
-bool InitServer::CheckGone( Service *pcService, bigtime_t nNow )
-{
-	pid_t nPid = pcService->m_nPid;
-	bool bMain = !( kill( nPid, 0 ) < 0 && errno == ESRCH );
-	if( bMain )
-	{
-		pcService->m_nOrphanSince = 0;
-		return false;
-	}
-	/* A oneshot whose main thread is gone has finished: done (exit 0), now.
-	   Its group is left alone: the daemons it started live there. */
-	if( pcService->m_cType == "oneshot" )
-	{
-		LOG( "%s has finished (waitpid didn't report it)", pcService->m_cName.c_str() );
-		Exited( pcService, 0 );
-		return true;
-	}
-	bool bGroup = !( kill( -nPid, 0 ) < 0 && errno == ESRCH );
-	if( !bGroup )
-	{
-		/* Gone, and waitpid() didn't say.  Exited() decodes a wait status:
-		   SIGKILL for "killed by SIGKILL", 0 for "exit 0". */
-		LOG( "%s is gone (waitpid didn't report it)", pcService->m_cName.c_str() );
-		int nStatus = SIGKILL;
-		if( !pcService->m_bKilled && pcService->m_nState == INIT_STATE_STOPPING )
-			nStatus = 0;
-		Exited( pcService, nStatus );
-		return true;
-	}
-	/* The main thread died and left threads behind */
-	if( pcService->m_nOrphanSince == 0 )
-		pcService->m_nOrphanSince = nNow;
-	else if( nNow - pcService->m_nOrphanSince >= 1000000 && !pcService->m_bKilled )
-	{
-		LOG( "%s: the main thread is gone but other threads are left; killing them", pcService->m_cName.c_str() );
-		kill( -nPid, SIGKILL );
-		pcService->m_bKilled = true;
-	}
-	return false;
-}
-
-void InitServer::CheckTimers()
-{
-	bigtime_t nNow = get_system_time();
-	for( std::map<std::string, Service *>::iterator i = m_cServices.begin(); i != m_cServices.end(); ++i )
-	{
-		Service *pcService = i->second;
-		if( pcService->m_nPid < 0 )
-			continue;
-		if( CheckGone( pcService, nNow ) )
-			continue;
-		if( pcService->m_nState == INIT_STATE_STARTING )
-		{
-			if( pcService->m_cReady.compare( 0, 5, "port:" ) == 0 )
-			{
-				port_id hPort = find_port( pcService->m_cReady.c_str() + 5 );
-				if( hPort >= 0 )
-				{
-					MarkReady( pcService, hPort );
-					continue;
-				}
-			}
-			if( pcService->m_cType != "oneshot" && nNow > pcService->m_nDeadline )
-			{
-				LOG( "%s didn't get ready in %d s; killing it", pcService->m_cName.c_str(), pcService->m_nReadyTimeout );
-				kill( -pcService->m_nPid, SIGKILL );	/* its group: every thread */
-				pcService->m_bKilled = true;
-				pcService->m_nDeadline = nNow + 5000000;
-			}
-		}
-		else if( pcService->m_nState == INIT_STATE_STOPPING && nNow > pcService->m_nDeadline )
-		{
-			/* QUIT unanswered: SIGTERM; SIGTERM unanswered: SIGKILL */
-			int nWas = pcService->m_nStopStage;
-			if( init_stop_escalate( pcService, nNow ) == INIT_STOP_TERM )
-			{
-				MARK( "%s sigterm (no exit %d s after M_SERVER_QUIT)", pcService->m_cName.c_str(), pcService->m_nStopTimeout );
-				kill( pcService->m_nPid, SIGTERM );
-			}
-			else
-			{
-				if( nWas != INIT_STOP_KILL )
-					MARK( "%s sigkill (still running after SIGTERM)", pcService->m_cName.c_str() );
-				kill( -pcService->m_nPid, SIGKILL );	/* its group: every thread */
-				pcService->m_bKilled = true;
-			}
-		}
-		else
-			init_reset_backoff( pcService, nNow );		/* up for a minute: the backoff starts over */
-	}
-}
-
-void InitServer::TimerTick( int nID )
-{
-	if( nID != TICK_TIMER )
-		return;
-	Reap();
-	CheckTimers();
-	Evaluate();
-	ShutdownTick();
-	Flush();
-	InitLog::Get().Tick();
 }
 
 /* ---------------------------------------------------------------------- */
@@ -659,23 +297,15 @@ void InitServer::HandleRequest( Message *pcMessage )
 		case INIT_START_SERVICE:
 		{
 			std::string cWhy;
-			int nError = init_check_start( pcService, &cWhy );
+			int nError;
 			if( m_nShutdownAction > INIT_SHUTDOWN_LOGOUT )
 			{
 				nError = -EBUSY;
 				cWhy = "the system is shutting down";
 			}
-			if( nError < 0 )
-			{
-				Reply( pcMessage, &cReply, nError, cWhy );
-				break;
-			}
-			init_reset_for_start( pcService );
-			if( pcService->m_nState != INIT_STATE_STOPPING )
-				SetState( pcService, INIT_STATE_WAITING );
-			LOG( "start %s requested", cName.c_str() );
-			Evaluate();
-			Reply( pcMessage, &cReply, 0 );
+			else
+				nError = RequestStart( pcService, &cWhy );
+			Reply( pcMessage, &cReply, nError, nError < 0 ? cWhy : "" );
 			break;
 		}
 
@@ -685,20 +315,10 @@ void InitServer::HandleRequest( Message *pcMessage )
 			pcMessage->FindBool( "with_dependents", &bWithDependents );
 			std::vector<std::string> cNames;
 			std::string cWhy;
-			int nError = init_check_stop( m_cServices, pcService, bWithDependents, &cNames, &cWhy );
-			if( nError == -EPERM )
-				LOG( "refused to stop %s (control = system)", cName.c_str() );
+			int nError = RequestStop( pcService, bWithDependents, &cNames, &cWhy );
 			if( nError == -EBUSY )
 				cReply.AddString( "dependents", init_join( cNames ) );
-			if( nError < 0 )
-			{
-				Reply( pcMessage, &cReply, nError, cWhy );
-				break;
-			}
-			LOG( "stop %s requested", cName.c_str() );
-			pcService->m_bWanted = false;
-			Stop( pcService, "requested" );
-			Reply( pcMessage, &cReply, 0 );
+			Reply( pcMessage, &cReply, nError, nError < 0 ? cWhy : "" );
 			break;
 		}
 
@@ -708,15 +328,7 @@ void InitServer::HandleRequest( Message *pcMessage )
 				Reply( pcMessage, &cReply, -EBUSY, "the system is shutting down" );
 				break;
 			}
-			LOG( "restart %s requested", cName.c_str() );
-			init_reset_for_start( pcService );
-			if( pcService->m_nPid >= 0 )
-				Stop( pcService, "restart requested" );
-			else
-			{
-				SetState( pcService, INIT_STATE_WAITING );
-				Evaluate();
-			}
+			RequestRestart( pcService );
 			Reply( pcMessage, &cReply, 0 );
 			break;
 
@@ -738,15 +350,8 @@ void InitServer::HandleMessage( Message *pcMessage )
 		pcMessage->FindInt32( "port", &hPort );
 		pcMessage->FindInt32( "pid", &nPid );
 		pcMessage->FindBool( "server_core", &bCore );
-		Service *pcService = Find( cName );
-		if( pcService == NULL || ( nPid >= 0 && pcService->m_nPid != nPid ) )
-		{
-			LOG( "ignoring ready from \"%s\" (pid %d)", cName.c_str(), (int)nPid );
-			return;
-		}
-		pcService->m_bServerCore = bCore;
-		MarkReady( pcService, hPort );
-		Flush();
+		if( HandleReady( cName, hPort, nPid, bCore ) )
+			Flush();
 		return;
 	}
 	if( nCode == M_SERVER_PING )
@@ -820,33 +425,6 @@ void InitServer::HandleGetLog( Message *pcMessage )
 
 /* ---------------------------------------------------------------------- */
 /* Watchers and service options                                            */
-
-void InitServer::AddFields( Message *pcMsg, Service *pcService, bool bFull )
-{
-	pcMsg->AddString( "name", pcService->m_cName );
-	pcMsg->AddInt32( "state", pcService->m_nState );
-	pcMsg->AddString( "reason", pcService->m_cReason );
-	pcMsg->AddInt32( "pid", pcService->m_nPid );
-	pcMsg->AddInt32( "restarts", pcService->m_nRestarts );
-	pcMsg->AddInt32( "last_exit", pcService->m_nLastExit );
-	pcMsg->AddString( "description", pcService->m_cDescription );
-	pcMsg->AddString( "type", pcService->m_cType );
-	pcMsg->AddString( "control", pcService->m_cControl );
-	pcMsg->AddString( "restart", pcService->m_cRestartSetting );
-	pcMsg->AddString( "log", pcService->m_cLog );
-	pcMsg->AddString( "requires", init_join( pcService->m_cRequires ) );
-	pcMsg->AddString( "wants", init_join( pcService->m_cWants ) );
-	pcMsg->AddBool( "enabled", pcService->m_bEnabled );
-	pcMsg->AddBool( "wanted", pcService->m_bWanted );
-	pcMsg->AddBool( "override", pcService->m_bOverride );
-	if( bFull )
-	{
-		pcMsg->AddInt32( "port", pcService->m_hPort );
-		pcMsg->AddString( "exec", pcService->m_cExec );
-		pcMsg->AddString( "file", pcService->m_cPath );
-		pcMsg->AddString( "override_file", std::string( INIT_SERVICE_LOCAL_DIR ) + "/" + pcService->m_cName );
-	}
-}
 
 /* Everything a watcher is told about, as one string to compare */
 std::string InitServer::Key( Service *pcService )
@@ -1106,10 +684,15 @@ void InitServer::SetOption( Message *pcMessage, Service *pcService )
  *                what was still open).  Servers (APP_SERVER), dlogin, the
  *                registrar and the media server stay.  Then the servers
  *                that take them (M_SERVER_READY's "server_core") get
- *                M_SERVER_SAVE_USER_CONFIG for whoever was logged in
- *                (INIT_SET_SESSION, from dlogin) and M_SYSTEM_SHUTDOWN.
- *                A logout ends here: dlogin shows the login window again
- *                when the desktop has gone, and every service keeps running.
+ *                M_SYSTEM_SHUTDOWN, and M_SERVER_SAVE_USER_CONFIG for
+ *                whoever was logged in (INIT_SET_SESSION) unless the
+ *                session has a manager: loginserver is told
+ *                (INIT_SESSION_ENDING) as the phase begins, stops the
+ *                session services once the desktop has gone, saves the
+ *                user's config itself and shows the login window again.
+ *                (Under the old boot dlogin sets the session with no
+ *                manager and init saves the config.)  A logout ends here:
+ *                every init service keeps running.
  *   SD_STOPPING  power off and reboot: nothing is restarted any more, and
  *                each service is stopped once nothing running requires or
  *                wants it (init_shutdown_next()): M_SERVER_QUIT or SIGTERM,
@@ -1155,6 +738,7 @@ void InitServer::HandleSession( Message *pcMessage )
 		cReply.AddInt32( "uid", m_sSession.m_nUid );
 		cReply.AddInt32( "gid", m_sSession.m_nGid );
 		cReply.AddString( "home", m_sSession.m_cHome );
+		cReply.AddString( "manager", m_sSession.m_cManager );
 		cReply.AddInt32( "shutdown", m_nShutdownAction );
 		Reply( pcMessage, &cReply, 0 );
 		return;
@@ -1169,11 +753,15 @@ void InitServer::HandleSession( Message *pcMessage )
 		if( pcMessage->FindInt32( "gid", &nValue ) == 0 )
 			sSession.m_nGid = nValue;
 		pcMessage->FindString( "home", &sSession.m_cHome );
+		pcMessage->FindString( "manager", &sSession.m_cManager );
 	}
 	if( sSession.m_cUser.empty() )
 		MARK( "session: nobody logged in" );
-	else
+	else if( sSession.m_cManager.empty() )
 		MARK( "session: %s (uid %d, home %s)", sSession.m_cUser.c_str(), sSession.m_nUid, sSession.m_cHome.c_str() );
+	else
+		MARK( "session: %s (uid %d, home %s, run by %s)", sSession.m_cUser.c_str(), sSession.m_nUid,
+			  sSession.m_cHome.c_str(), sSession.m_cManager.c_str() );
 	m_sSession = sSession;
 	Reply( pcMessage, &cReply, 0 );
 }
@@ -1214,14 +802,12 @@ void InitServer::HandleShutdown( Message *pcMessage )
 			nDeadline = nClose + 30;
 		m_nShutdownDeadline = nNow + (bigtime_t)nDeadline * 1000000;
 		/* Nothing starts or restarts from here on */
-		for( ServiceMap::iterator i = m_cServices.begin(); i != m_cServices.end(); ++i )
-		{
-			Service *pcService = i->second;
-			pcService->m_bWanted = false;
-			if( pcService->m_nPid < 0 && pcService->m_nState == INIT_STATE_WAITING )
-				SetState( pcService, INIT_STATE_STOPPED, "shutdown" );
-		}
+		StopWanting( "shutdown" );
 	}
+
+	/* The session manager (loginserver) stops restarting the session's
+	   services while the applications close */
+	TellManager();
 
 	/* The session: the appserver closes the applications and says when */
 	port_id hAppserver = AppserverPort();
@@ -1244,6 +830,20 @@ void InitServer::HandleShutdown( Message *pcMessage )
 		MARK( "shutdown: the appserver isn't up: no applications to close" );
 	std::vector<std::string> cNone;
 	SessionEnded( cNone );
+}
+
+/* INIT_SESSION_ENDING to the session manager, if the session has one */
+void InitServer::TellManager()
+{
+	const std::string &cManager = m_sShutdownSession.m_cManager;
+	if( m_sShutdownSession.m_cUser.empty() || cManager.empty() )
+		return;
+	Message cEnding( INIT_SESSION_ENDING );
+	cEnding.AddInt32( "action", m_nShutdownAction );
+	if( SendNow( find_port( cManager.c_str() ), &cEnding ) )
+		MARK( "shutdown: told %s the session is ending", cManager.c_str() );
+	else
+		MARK( "shutdown: can't tell %s the session is ending (port full or gone)", cManager.c_str() );
 }
 
 /* The appserver's reply to DR_CLOSE_WINDOWS: "still_open" (strings) */
@@ -1298,15 +898,20 @@ void InitServer::SessionEnded( const std::vector<std::string> &cStillOpen )
 void InitServer::NotifyServers()
 {
 	const Session &sUser = m_sShutdownSession;
+	/* A session manager (loginserver) saves the user's config itself, once
+	   it has stopped the session's services */
+	bool bSave = !sUser.m_cUser.empty() && sUser.m_cManager.empty();
 	if( sUser.m_cUser.empty() )
 		MARK( "shutdown: nobody logged in: no user config to save" );
+	else if( !bSave )
+		MARK( "shutdown: %s saves %s's config", sUser.m_cManager.c_str(), sUser.m_cUser.c_str() );
 	std::vector<Service *> cRunning = init_still_running( m_cServices, m_cOrder );
 	for( size_t i = 0; i < cRunning.size(); i++ )
 	{
 		Service *pcService = cRunning[i];
 		if( !pcService->m_bServerCore || pcService->m_hPort < 0 )
 			continue;
-		if( !sUser.m_cUser.empty() )
+		if( bSave )
 		{
 			Message cSave( M_SERVER_SAVE_USER_CONFIG );
 			cSave.AddInt32( "uid", sUser.m_nUid );
@@ -1327,10 +932,7 @@ void InitServer::NotifyServers()
 /* SD_STOPPING: stop what can stop now; power off when all have gone */
 void InitServer::StopForShutdown( bigtime_t nNow )
 {
-	std::vector<Service *> cNext = init_shutdown_next( m_cServices, m_cOrder );
-	for( size_t i = 0; i < cNext.size(); i++ )
-		Stop( cNext[i], "shutdown" );
-	std::vector<Service *> cLeft = init_still_running( m_cServices, m_cOrder );
+	std::vector<Service *> cLeft = StopNext( "shutdown" );
 	if( cLeft.empty() )
 	{
 		MARK( "shutdown: every service has stopped (%d ms)", (int)( ( nNow - m_nShutdownStart ) / 1000 ) );

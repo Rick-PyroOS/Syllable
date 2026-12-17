@@ -277,15 +277,24 @@ port_id ServerLink::_Find()
 
 status_t ServerLink::InitRequest( Message *pcRequest, Message *pcReply, std::string *pcReason, bigtime_t nTimeout )
 {
-	port_id hInit = find_port( INIT_SERVER_PORT );
-	if( hInit < 0 )
+	return SupervisorRequest( INIT_SERVER_PORT, pcRequest, pcReply, pcReason, nTimeout );
+}
+
+/* A request to init_server or loginserver (pzPort): the same requests and
+   replies */
+status_t ServerLink::SupervisorRequest( const char *pzPort, Message *pcRequest, Message *pcReply, std::string *pcReason,
+										bigtime_t nTimeout )
+{
+	std::string cName = std::string( pzPort ).substr( 2 );		/* "l:" */
+	port_id hPort = find_port( pzPort );
+	if( hPort < 0 )
 	{
-		set_reason( pcReason, "init_server isn't running (no " INIT_SERVER_PORT " port)" );
+		set_reason( pcReason, cName + " isn't running (no " + pzPort + " port)" );
 		return -ENOENT;
 	}
-	if( Messenger( hInit ).SendMessage( pcRequest, pcReply, INFINITE_TIMEOUT, nTimeout ) < 0 )
+	if( Messenger( hPort ).SendMessage( pcRequest, pcReply, INFINITE_TIMEOUT, nTimeout ) < 0 )
 	{
-		set_reason( pcReason, "init_server didn't answer" );
+		set_reason( pcReason, cName + " didn't answer" );
 		return -ETIMEDOUT;
 	}
 	return reply_error( pcReply, pcReason );
@@ -311,10 +320,13 @@ status_t ServerLink::Connect( std::string *pcReason )
 			_Moved( hPort );
 			return 0;
 		}
-		if( m->m_eScope == PER_USER )
+		/* Who would know why it isn't there: init, or for a user server
+		   loginserver, which runs the logged-in user's session services */
+		bool bUser = m->m_eScope == PER_USER;
+		const char *pzSupervisor = bUser ? LOGIN_SERVER_PORT : INIT_SERVER_PORT;
+		const char *pzSupervisorName = bUser ? LOGIN_SERVER_NAME : INIT_SERVER_NAME;
+		if( bUser && m->m_cService.empty() )
 		{
-			/* Nobody to ask whether it is starting (loginserver, later):
-			   it isn't there */
 			char zUid[16];
 			snprintf( zUid, sizeof( zUid ), "%d", GetUid() );
 			set_reason( pcReason, m->m_cServer + " isn't running for uid " + zUid + " (no " + GetPortName() + " port)" );
@@ -323,15 +335,18 @@ status_t ServerLink::Connect( std::string *pcReason )
 		bigtime_t nNow = get_system_time();
 		if( !m->m_cService.empty() && nNow >= nNextAsk )
 		{
-			/* Why isn't it there?  Ask init (twice a second at most) */
+			/* Why isn't it there?  Ask (twice a second at most) */
 			nNextAsk = nNow + 500000;
 			Message cReq( INIT_GET_SERVICE ), cReply;
 			cReq.AddString( "name", m->m_cService );
+			if( bUser )
+				cReq.AddInt32( "uid", GetUid() );
 			std::string cWhy;
-			status_t nError = InitRequest( &cReq, &cReply, &cWhy, 2000000 );
-			if( nError == -ENOENT && find_port( INIT_SERVER_PORT ) < 0 )
+			status_t nError = SupervisorRequest( pzSupervisor, &cReq, &cReply, &cWhy, 2000000 );
+			if( nError == -ENOENT && find_port( pzSupervisor ) < 0 )
 			{
-				set_reason( pcReason, m->m_cServer + " isn't running (no " + m->m_cPortName + " port), and init_server isn't running" );
+				set_reason( pcReason, m->m_cServer + " isn't running (no " + GetPortName() + " port), and " +
+							pzSupervisorName + " isn't running" );
 				return -ENOENT;
 			}
 			if( nError < 0 )
@@ -506,7 +521,7 @@ void ServerLink::StopWatching()
 status_t ServerLink::WatchRestarts()
 {
 	if( m->m_eScope == PER_USER )
-		return -ENOSYS;		/* init doesn't run user servers; loginserver (M6a) will */
+		return -ENOSYS;		/* loginserver runs user servers, and doesn't take INIT_WATCH yet */
 	if( m->m_cService.empty() )
 		return -EINVAL;
 	return StartWatching();

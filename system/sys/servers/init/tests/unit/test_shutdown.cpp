@@ -5,8 +5,8 @@
 #include <errno.h>
 #include <servers/libserver/protocol.h>
 #include <servers/libserver/config.h>
-#include "graph.h"
-#include "shutdown.h"
+#include <servers/libserver/servicegraph.h>
+#include <servers/libserver/serviceshutdown.h>
 #include "test.h"
 
 using namespace os;

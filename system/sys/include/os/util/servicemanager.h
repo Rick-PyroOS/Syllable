@@ -113,7 +113,8 @@ public:
 					   int nCloseTimeout = 0 );
 
 	/** Who is logged in, for init to pass on at logout and shutdown: from the
-	   program that runs the session (dlogin).  cUser "": nobody. */
+	   program that runs the session (loginserver; dlogin under the old
+	   boot).  cUser "": nobody. */
 	status_t SetSession( const std::string &cUser, int nUid, int nGid, const std::string &cHome,
 						 std::string *pcReason = NULL );
 	status_t GetSession( std::string *pcUser, int *pnUid = NULL, int *pnGid = NULL, std::string *pcHome = NULL,
