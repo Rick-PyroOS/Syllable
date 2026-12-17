@@ -140,6 +140,22 @@ bool AppserverConfig::GetShowRepaints() const
 	return ( bValue );
 }
 
+status_t AppserverConfig::SetCursorOverlay( bool bValue )
+{
+	m_cConfig.RemoveName( "cursor_overlay" );
+	m_cConfig.AddBool( "cursor_overlay", bValue );
+	m_bModified = true;
+	return ( 0 );
+}
+
+bool AppserverConfig::GetCursorOverlay() const
+{
+	bool bValue = true;
+
+	m_cConfig.FindBool( "cursor_overlay", &bValue );
+	return ( bValue );
+}
+
 status_t AppserverConfig::SetDoubleClickTime( bigtime_t nDelay )
 {
 	m_cConfig.RemoveName( "doubleclick_delay" );

@@ -58,6 +58,7 @@ AppserverConfig::AppserverConfig()
 	m_bShadowScreen = true;
 	m_bCompositorMetrics = false;
 	m_bShowRepaints = false;
+	m_bCursorOverlay = true;
 	m_nMotion = 0;
 	m_cThemeMode = "light";
 
@@ -127,6 +128,10 @@ void AppserverConfig::SetConfig( const Message * pcConfig )
 	{
 		SetShowRepaints( bFlag );
 	}
+	if( pcConfig->FindBool( "cursor_overlay", &bFlag ) == 0 )
+	{
+		SetCursorOverlay( bFlag );
+	}
 	int32 nMotion;
 
 	if( pcConfig->FindInt32( "motion", &nMotion ) == 0 )
@@ -183,6 +188,7 @@ void AppserverConfig::GetConfig( Message * pcConfig )
 	pcConfig->AddBool( "shadow_screen", m_bShadowScreen );
 	pcConfig->AddBool( "compositor_metrics", m_bCompositorMetrics );
 	pcConfig->AddBool( "show_repaints", m_bShowRepaints );
+	pcConfig->AddBool( "cursor_overlay", m_bCursorOverlay );
 	pcConfig->AddInt32( "motion", m_nMotion );
 	pcConfig->AddInt64( "doubleclick_delay", m_nDoubleClickDelay );
 
@@ -264,6 +270,21 @@ void AppserverConfig::SetShowRepaints( bool bShow )
 	m_bShowRepaints = bShow;
 	g_bShowRepaints = bShow;
 	m_bDirty = true;
+}
+
+/* Takes effect at once, if the shadow screen is on (it needs it) */
+void AppserverConfig::SetCursorOverlay( bool bOverlay )
+{
+	if( m_bCursorOverlay == bOverlay )
+		return;
+	m_bCursorOverlay = bOverlay;
+	m_bDirty = true;
+	if( g_pcTopView != NULL )
+	{
+		g_cLayerGate.Close();
+		g_pcTopView->SetCursorOverlay( bOverlay );
+		g_cLayerGate.Open();
+	}
 }
 
 /* The applications are told as for a colour change: they read it again */
@@ -739,7 +760,7 @@ int AppserverConfig::_LoadLegacyConfig( FILE *hFile, bool bActivateConfig )
      font_size, font_shear, font_rotation (float), one per default font;
      window_decorator (string), popup_selected_windows (bool),
      compositing (bool), shadow_screen (bool), compositor_metrics (bool),
-     show_repaints (bool), motion (int32: 0 full, 1 reduced, 2 off),
+     show_repaints (bool), cursor_overlay (bool), motion (int32: 0 full, 1 reduced, 2 off),
      doubleclick_delay (int64, microseconds);
      color (Color32), one per default_color_t, COL_COUNT of them;
      theme (string: a file in /system/config/themes, "" for the user's own
@@ -886,6 +907,7 @@ void AppserverConfig::_FromSettings( const os::Settings& cSettings, bool bActiva
 	g_bCompositorMetrics = m_bCompositorMetrics;
 	m_bShowRepaints = cSettings.GetBool( "show_repaints", m_bShowRepaints );
 	g_bShowRepaints = m_bShowRepaints;
+	m_bCursorOverlay = cSettings.GetBool( "cursor_overlay", m_bCursorOverlay );
 	m_nMotion = std::max( 0, std::min( 2, int( cSettings.GetInt32( "motion", m_nMotion ) ) ) );
 	m_nDoubleClickDelay = cSettings.GetInt64( "doubleclick_delay", m_nDoubleClickDelay );
 
@@ -1009,6 +1031,7 @@ int AppserverConfig::SaveConfig()
 	pcSettings->SetBool( "shadow_screen", m_bShadowScreen );
 	pcSettings->SetBool( "compositor_metrics", m_bCompositorMetrics );
 	pcSettings->SetBool( "show_repaints", m_bShowRepaints );
+	pcSettings->SetBool( "cursor_overlay", m_bCursorOverlay );
 	pcSettings->SetInt32( "motion", m_nMotion );
 	pcSettings->SetInt64( "doubleclick_delay", m_nDoubleClickDelay );
 

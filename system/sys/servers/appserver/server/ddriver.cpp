@@ -400,7 +400,10 @@ void DisplayDriver::SetCursorBitmap( mouse_ptr_mode eMode, const IPoint & cHotSp
 			}
 		}
 	}
-	if( m_pcMouseImage != NULL )
+	m_pcMouseSprite = NULL;
+	if( cursor_overlay_active() )
+		cursor_overlay_set_image( m_pcMouseImage, m_cCursorHotSpot, m_cMousePos );	// drawn by the compositor
+	else if( m_pcMouseImage != NULL )
 	{
 		m_pcMouseSprite = new SrvSprite( IRect( 0, 0, nWidth - 1, nHeight - 1 ), m_cMousePos, m_cCursorHotSpot, g_pcScreenBitmap, m_pcMouseImage, true );
 	}
@@ -416,6 +419,11 @@ void DisplayDriver::SetCursorBitmap( mouse_ptr_mode eMode, const IPoint & cHotSp
 
 void DisplayDriver::MouseOn( void )
 {
+	if( cursor_overlay_active() )
+	{
+		cursor_overlay_set_image( m_pcMouseImage, m_cCursorHotSpot, m_cMousePos );
+		return;
+	}
 	if( m_pcMouseSprite == NULL )
 	{
 		m_pcMouseSprite = new SrvSprite( IRect( 0, 0, m_pcMouseImage->m_nWidth - 1, m_pcMouseImage->m_nHeight - 1 ), m_cMousePos, m_cCursorHotSpot, g_pcScreenBitmap, m_pcMouseImage, true );
@@ -453,11 +461,31 @@ void DisplayDriver::MouseOff( void )
 
 void DisplayDriver::SetMousePos( IPoint cNewPos )
 {
+	m_cMousePos = cNewPos;
+	if( cursor_overlay_active() )
+	{
+		cursor_overlay_move( cNewPos );
+		return;
+	}
 	if( m_pcMouseSprite != NULL )
 	{
 		m_pcMouseSprite->MoveTo( cNewPos );
 	}
-	m_cMousePos = cNewPos;
+}
+
+void DisplayDriver::CursorOverlayChanged()
+{
+	if( cursor_overlay_active() )
+	{
+		/* The compositor draws it: no sprite */
+		delete m_pcMouseSprite;
+		m_pcMouseSprite = NULL;
+		cursor_overlay_set_image( m_pcMouseImage, m_cCursorHotSpot, m_cMousePos );
+	}
+	else if( m_pcMouseSprite == NULL && m_pcMouseImage != NULL )
+	{
+		m_pcMouseSprite = new SrvSprite( IRect( 0, 0, m_pcMouseImage->m_nWidth - 1, m_pcMouseImage->m_nHeight - 1 ), m_cMousePos, m_cCursorHotSpot, g_pcScreenBitmap, m_pcMouseImage, true );
+	}
 }
 
 

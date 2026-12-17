@@ -63,6 +63,10 @@ public:
     bool	GetCompositorMetrics() const;
     status_t	SetShowRepaints( bool bShow );
     bool	GetShowRepaints() const;
+    /* The mouse cursor drawn by the compositor (with the shadow screen on),
+       instead of a sprite.  On by default. */
+    status_t	SetCursorOverlay( bool bOverlay );
+    bool	GetCursorOverlay() const;
 
     /* Deprecated: the input server owns key repeat; these only keep the
        ABI and return defaults.  Use Application::GetKeyboardConfig() and

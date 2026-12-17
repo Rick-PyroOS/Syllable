@@ -42,6 +42,12 @@ extern SrvBitmap* g_pcScreenBitmap;
 // for any bitmap not in video memory, so the shadow always gets here.)
 extern SrvBitmap* g_pcShadowBitmap;
 void note_shadow_damage( SrvBitmap* pcDst, const os::IRect& cRect );
+// The cursor overlay (TopLayer, cursoroverlay.h): when active, the
+// DisplayDriver hands it the cursor image and position instead of keeping a
+// sprite of its own
+bool cursor_overlay_active();
+void cursor_overlay_set_image( SrvBitmap* pcImage, const os::IPoint& cHotSpot, const os::IPoint& cPos );
+void cursor_overlay_move( const os::IPoint& cPos );
 
 struct DisplayMemObj
 {
@@ -106,6 +112,9 @@ public:
     void		MouseOn();
     void		MouseOff();
     void		SetMousePos( os::IPoint cNewPos );
+    // The TopLayer's cursor overlay was switched on or off: give it the
+    // cursor, or make the sprite again
+    void		CursorOverlayChanged();
     
     /* Text rendering */
 	void 		RenderGlyph( SrvBitmap *pcBitmap, Glyph* pcGlyph,
