@@ -3,8 +3,8 @@
 
 #include <gui/window.h>
 #include <gui/layoutview.h>
-#include "syll_gui/listview.h"
-#include "syll_gui/textview.h"
+#include <gui/itemlist.h>
+#include <gui/textfield.h>
 #include "providers/provider.h"
 #include <gui/window.h>
 #include <gui/view.h>
@@ -15,7 +15,12 @@ public:
 	void MakeFocus(bool bFocus);
 private:
 	void _Layout();
-	virtual void KeyDown(const char*, const char*, uint32);
+	void _FillSuggestionsAndFavourites();
+	void _BuildApplications();
+	void _BuildFavourites();
+	void _BuildSuggestions();
+	void _BuildCalendarEvents();
+	
 	virtual void HandleMessage(os::Message* pcMessage);
 	virtual void TimerTick(int nID);
 	void _Query();
@@ -24,13 +29,18 @@ private:
 	os::Point GetPreferredSize(bool);
 	os::String GetContent() const;
 private:
-	os::TextView* m_pcView;
-	os::ListView* m_pcListView;
+
+	os::TextField* m_pcSearchField;
+	os::ItemList* m_pcItemList;
+	os::VectorItemModel* m_pcCommandModel;
+	
 	os::LayoutView* m_pcLayoutView;
 	os::VLayoutNode* m_pcRoot;
 	os::Window* m_pcParent;
+
 	/* Only touched with the window locked (window thread, or MakeFocus), so no lock of its own */
 	int32 m_nGeneration;
+	os::KeyEvent m_sPreviousEvent;
 };
 
 #endif

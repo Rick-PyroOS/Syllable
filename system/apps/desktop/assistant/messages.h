@@ -9,6 +9,8 @@ enum
 	M_CHANGED,
 	M_CYCLE,
 	M_ENTER,
+	M_ESCAPE,
+	M_SHOW
 };
 
 /*

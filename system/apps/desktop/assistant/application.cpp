@@ -18,6 +18,16 @@ App::App() : os::Application( APP_ID ), m_pcEvent( NULL )
 	AddHandler(m_pcSettings);
 	m_pcMainWindow = new MainWindow();
 	m_pcProviderThread = new ProviderThread();
+	m_cShortcutKey = os::ShortcutKey("SUPER+c");
+	printf("started code: %d\n",m_cShortcutKey.GetKeyCode());
+	printf("started qual: %x\n",m_cShortcutKey.GetQualifiers());
+	m_cKeyBoardEvent = os::KeyboardEvent(m_cShortcutKey,APP_ID);
+	os::Application::GetInstance()->RegisterKeyEvent(m_cKeyBoardEvent);
+	SetDefaultHandler(this);
+
+	m_pcEvent = new os::Event();
+	m_pcEvent->SetToRemote(APP_ID,-1);
+	m_pcEvent->SetMonitorEnabled(true,this,M_KEY_RECEIVED);
 }
 
 
@@ -29,15 +39,6 @@ App::~App(){
 }
 
 void App::Started(){
-	m_cShortcutKey = os::ShortcutKey(0x5e, os::QUAL_CTRL);
-	m_cKeyBoardEvent = os::KeyboardEvent(m_cShortcutKey,APP_ID);
-	os::Application::GetInstance()->RegisterKeyEvent(m_cKeyBoardEvent);
-	SetDefaultHandler(this);
-	
-	m_pcEvent = new os::Event();
-	m_pcEvent->SetToRemote(APP_ID,-1);
-	m_pcEvent->SetMonitorEnabled(true,this,M_KEY_RECEIVED);
-
 	m_pcSettings->Watch();
 
 	/* Starts the provider thread, which then loads the plugins on its own thread */
@@ -67,8 +68,8 @@ void App::HandleMessage(os::Message* pcMessage){
 		case M_KEY_RECEIVED:{
 			os::String cApp;
 			if (pcMessage->FindString("id", &cApp) == 0){
+				this->Show();
 			}
-			this->Show();
 			break;
 		}
 		default:

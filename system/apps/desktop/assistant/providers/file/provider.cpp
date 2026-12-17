@@ -1,14 +1,13 @@
 #include <stdio.h>
 #include "provider.h"
-#include "../../fuzzy.h"
-#include "atheos/filesystem.h"
-#include "posix/errno.h"
-#include "storage/nodemonitor.h"
-#include "storage/registrar.h"
-#include "util/variant.h"
+#include <atheos/filesystem.h>
+#include <posix/errno.h>
+#include <storage/nodemonitor.h>
+#include <storage/registrar.h>
+#include <util/variant.h>
 #include <cerrno>
 
-FileProvider::FileProvider() : Provider("FileProvider"), m_cLock("FileProvider"), m_pcManager(NULL),m_pcNodeMonitor(NULL), m_nFuzzyScore(5){  
+FileProvider::FileProvider() : Provider("FileProvider",assistant::Provider::KIND::Command), m_cLock("FileProvider"), m_pcManager(NULL),m_pcNodeMonitor(NULL), m_nFuzzyScore(5){
 }
 
 FileProvider::~FileProvider()

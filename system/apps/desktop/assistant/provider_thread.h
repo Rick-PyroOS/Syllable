@@ -1,7 +1,7 @@
 #ifndef __PROVIDER_THREAD__H__
 #define __PROVIDER_THREAD__H__
 
-#include "util/looper.h"
+#include <util/looper.h>
 #include "providers/provider.h"
 
 using namespace assistant;
