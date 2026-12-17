@@ -25,7 +25,7 @@
 //----------------------------------------------------------------------------
 
 Voyeur::Voyeur( void )
-	: m_bLCtrl( false ), m_bRCtrl( false ), m_bLAlt( false ), m_bRAlt( false )
+	: m_bSwallowedV( false )
 {
 	CALLED();
 	
@@ -171,30 +171,30 @@ static void InsertKeyEvent( VoyeurWindow* pcWindow, Message* pcMessage )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-MessageFilterResult Voyeur::Filter( Message* pcMessage, MessageList tOutList )
+MessageFilterResult Voyeur::Filter( Message* pcMessage, MessageList& tOutList )
 {
 	//CALLED();
 	
-	/* Ctrl+Alt+V shows or hides the window (it hides when closed).  Filters
-	   run before the key events get their qualifiers, so the Ctrl and Alt
-	   keys are followed here from the raw codes (bit 7: released). */
+	/* Ctrl+Alt+V shows or hides the window (it hides when closed).  Key
+	   events reach the filters translated, so "_qualifiers" is there. */
 	if(pcMessage->GetCode() == M_KEY_DOWN || pcMessage->GetCode() == M_KEY_UP) {
 		int32 nRaw = 0;
+		int32 nQual = 0;
 		if(pcMessage->FindInt32("_raw_key", &nRaw) != 0)
 			pcMessage->FindInt32("_key", &nRaw);
-		bool bDown = pcMessage->GetCode() == M_KEY_DOWN && !(nRaw & 0x80);
-		switch(nRaw & 0x7f) {
-			case 0x5c: m_bLCtrl = bDown; break;		// LCtrl
-			case 0x60: m_bRCtrl = bDown; break;		// RCtrl
-			case 0x5d: m_bLAlt = bDown; break;		// LAlt
-			case 0x5f: m_bRAlt = bDown; break;		// RAlt
-			case 0x4f:								// V
-				if((m_bLCtrl || m_bRCtrl) && (m_bLAlt || m_bRAlt)) {
-					if(bDown)
-						m_pcWindow->Toggle();
-					return MF_DISCARD_MESSAGE;
-				}
-				break;
+		pcMessage->FindInt32("_qualifiers", &nQual);
+		if((nRaw & 0x7f) == 0x4f) {		// V
+			bool bDown = pcMessage->GetCode() == M_KEY_DOWN && !(nRaw & 0x80);
+			if(bDown && (nQual & QUAL_CTRL) && (nQual & QUAL_ALT)) {
+				if(!(nQual & QUAL_REPEAT))
+					m_pcWindow->Toggle();
+				m_bSwallowedV = true;
+				return MF_DISCARD_MESSAGE;
+			}
+			if(!bDown && m_bSwallowedV) {
+				m_bSwallowedV = false;
+				return MF_DISCARD_MESSAGE;
+			}
 		}
 	}
 	if(!m_pcWindow->IsShown())

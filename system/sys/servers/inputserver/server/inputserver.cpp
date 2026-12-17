@@ -238,6 +238,10 @@ void InputServer::HandleMessage( Message* pcMessage )
 	if(HandleDeviceMessage(pcMessage) >=0 )
 		return;
 	
+	// requests for a filter (global shortcuts)
+	if(HandleFilterRequest(pcMessage) >=0 )
+		return;
+	
 	Application::HandleMessage(pcMessage);	
 }
 
@@ -576,6 +580,7 @@ void InputServer::Pipe( void )
 			if(!s_cEventQueue.IsEmpty() || !s_cMethodEventQueue.IsEmpty()) {
 				CleanupEvents(&s_cEventQueue);
 				MethodizeEvents(&s_cEventQueue);
+				TranslateEvents(&s_cEventQueue);	// before the filters: they see the qualifiers
 				FilterEvents(&s_cEventQueue);
 				DispatchEvents(&s_cEventQueue);
 			}
@@ -689,6 +694,30 @@ bool InputServer::MethodizeEvents( MessageQueue* pcEvents )
 	return (pcEvents->GetMessageCount() > 0);
 }
 
+/* Apply the keymap and qualifiers to the key events (TranslateKeyEvent()),
+ * so the filters see "_qualifiers", "_raw_key" and "_string".  Each key event
+ * is translated once: INPUTSERVER_EVENT_TRANSLATED marks it, and
+ * PrepareEvent() translates only what is not marked (events a filter adds).
+ * Runs after MethodizeEvents(), so input methods still see raw keys, as they
+ * did when translation was done at dispatch. */
+bool InputServer::TranslateEvents( MessageQueue* pcEvents )
+{
+	int32 nCount = pcEvents->GetMessageCount();
+
+	for( int32 nIndex = 0; nIndex < nCount; nIndex++ ) {
+		Message *pcEvent = pcEvents->FindMessage( nIndex );
+		if( pcEvent->GetCode() != M_KEY_DOWN && pcEvent->GetCode() != M_KEY_UP )
+			continue;
+		bool bDone = false;
+		if( pcEvent->FindBool( INPUTSERVER_EVENT_TRANSLATED, &bDone ) == EOK && bDone )
+			continue;
+		// Qualifiers, locks, keymap and dead keys; also starts/stops key repeat
+		TranslateKeyEvent( pcEvent );
+		pcEvent->AddBool( INPUTSERVER_EVENT_TRANSLATED, true );
+	}
+	return true;
+}
+
 bool InputServer::FilterEvents( MessageQueue* pcEvents )
 {
 	//CALLED();
@@ -740,6 +769,13 @@ void InputServer::FilterEvent( InputServerFilter* pcFilter, MessageQueue* pcEven
 	MessageFilterResult eResult = pcFilter->Filter(pcEvent, tNewEvents);
 	
 	if((eResult == MF_DISCARD_MESSAGE) || (tNewEvents.size() > 0)) {
+		/* A key-down that is dropped or replaced mustn't go on repeating:
+		   TranslateEvents() already started its repeat, and repeats come
+		   from the KeyRepeat thread, which doesn't go through the filters. */
+		int32 nRawKey;
+		if( pcEvent->GetCode() == M_KEY_DOWN && pcEvent->FindInt32( "_raw_key", &nRawKey ) == EOK )
+			CancelKeyRepeat( nRawKey );
+
 		// Get rid of the current event, it's not needed.
 		// RemoveMessage() deletes it, so no delete here.
 		pcEvents->RemoveMessage(pcEvent);
@@ -822,9 +858,13 @@ void InputServer::PrepareEvent( Message *pcEvent )
 		break;
 		case M_KEY_DOWN:
 		case M_KEY_UP:
-			// Qualifiers, locks, keymap and dead keys; also starts/stops key repeat
-			TranslateKeyEvent( pcEvent );
-			break;
+		{
+			// Normally done by TranslateEvents(); here for events a filter added
+			bool bDone = false;
+			if( pcEvent->FindBool( INPUTSERVER_EVENT_TRANSLATED, &bDone ) != EOK || !bDone )
+				TranslateKeyEvent( pcEvent );
+		}
+		break;
 		default:
 			break;
 	}
@@ -1299,6 +1339,45 @@ status_t InputServer::HandleISMessage( Message* pcMessage )
 		}
 	}
 	
+	return EOK;
+}
+
+/* Requests the server leaves to its filters (InputServerFilter::HandleRequest()):
+ * the IS_*_SHORTCUT* requests of the shortcuts filter.  Each loaded filter is
+ * offered the request until one takes it.  The event queue is locked so the
+ * filter list doesn't change and the filter isn't in Filter() meanwhile.
+ * The reply always has "error"; -ENOSYS when no filter took it (the shortcuts
+ * filter isn't enabled). */
+status_t InputServer::HandleFilterRequest( Message* pcMessage )
+{
+	switch( pcMessage->GetCode() ) {
+		case IS_REGISTER_SHORTCUT:
+		case IS_UNREGISTER_SHORTCUT:
+		case IS_UNREGISTER_SHORTCUTS:
+		case IS_GET_SHORTCUTS:
+			break;
+		default:
+			return -EINVAL;
+	}
+
+	Message cReply;
+	status_t nError = -ENOSYS;
+
+	s_cEventQueue.Lock();
+	std::vector<InputServerFilter*> cFilters;
+	m_tFilters.GetObjects( cFilters );
+	for( uint i = 0; i < cFilters.size(); i++ ) {
+		nError = cFilters[i]->HandleRequest( pcMessage, &cReply );
+		if( nError != -ENOSYS )
+			break;
+	}
+	s_cEventQueue.Unlock();
+
+	if( pcMessage->IsSourceWaiting() ) {
+		cReply.RemoveName( "error" );
+		cReply.AddInt32( "error", nError );
+		pcMessage->SendReply( &cReply );
+	}
 	return EOK;
 }
 

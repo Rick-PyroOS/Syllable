@@ -319,6 +319,12 @@ void AppServer::SendKeyCode( int nKeyCode, int nQual, const char* pzConvString, 
 	
 	/*these are the standard key shortcuts*/
 	/*these can be overwritten by registering the same shortcut through another program*/
+	/* TODO: global shortcuts are moving to the input server's "shortcuts"
+	   filter (servers/inputserver/filters/shortcuts, os::GlobalShortcuts in
+	   <servers/inputserver/globalshortcuts.h>), where they can be registered,
+	   rebound and listed.  The hard-coded ones below (and the
+	   DR_REGISTER_KEY_EVNT table above) go there; the window switcher itself
+	   stays in the appserver. */
 	if( 0x34 == nKeyCode )	// DEL
 	{
 		if( ( nQual & QUAL_ALT ) && ( nQual & QUAL_CTRL ) )

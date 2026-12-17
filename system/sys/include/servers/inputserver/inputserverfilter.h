@@ -50,7 +50,19 @@ public:
 	InputServerFilter( void );
 	virtual ~InputServerFilter();
 	
-	virtual	MessageFilterResult	Filter( Message* pcMessage, MessageList tOutList );
+	/* Called on the pipeline thread, with the event queue locked, for every
+	   event.  Key events already carry "_qualifiers", "_raw_key", "_string"
+	   and "_raw_string" (the keymap is applied before the filters).
+	   MF_DISCARD_MESSAGE drops the event; events put in tOutList replace it
+	   (with MF_DISPATCH_MESSAGE).  A filter that drops a key-down also stops
+	   that key's repeat. */
+	virtual	MessageFilterResult	Filter( Message* pcMessage, MessageList& tOutList );
+	/* A request to the input server that it doesn't handle itself (e.g.
+	   IS_REGISTER_SHORTCUT) is offered to each loaded filter in turn, on the
+	   input server's looper thread with the event queue locked, so it doesn't
+	   run at the same time as Filter().  Fill pcReply and return 0 if it was
+	   for this filter; -ENOSYS (the default) passes it on. */
+	virtual status_t			HandleRequest( Message* pcRequest, Message* pcReply );
 	virtual status_t			InitCheck( void );
 	virtual status_t			Activate( bool bActivate );	
 	

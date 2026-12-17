@@ -52,11 +52,10 @@ OfflineWindow::~OfflineWindow()
 		delete m_pcView;
 }
 
-status_t OfflineWindow::HandleInputEventMessage( Message *pcMessage, MessageList tOutList )
+status_t OfflineWindow::HandleInputEventMessage( Message *pcMessage, MessageList& tOutList )
 {
 	//CALLED();
 	
-	Message *pcNewMessage;
 	const char *zString;
 	bool bConfirmed;
 	int32 nOpCode;
@@ -79,15 +78,15 @@ status_t OfflineWindow::HandleInputEventMessage( Message *pcMessage, MessageList
 		for(++nNextOffset; (zString[nNextOffset] & 0xC0) == 0x80; ++nNextOffset)
 			;
 		
-		pcNewMessage = new Message(M_KEY_DOWN);
-		
-		if(pcNewMessage) {
-			pcNewMessage->AddInt32("key", 0);
-			pcNewMessage->AddInt64("when", get_system_time());
-			String cBytes(zString + nOffset, nNextOffset - nOffset);
-			pcNewMessage->AddString("bytes", cBytes);
-			tOutList.push_front(pcNewMessage);
-		}
+		/* One key-down per character, in order.  (This pushed a Message*
+		   into the list of Messages, which built a Message from the pointer
+		   as if it were flattened data, into a list taken by value: lost.) */
+		Message cNewMessage(M_KEY_DOWN);
+		cNewMessage.AddInt32("key", 0);
+		cNewMessage.AddInt64("when", get_system_time());
+		String cBytes(zString + nOffset, nNextOffset - nOffset);
+		cNewMessage.AddString("bytes", cBytes);
+		tOutList.push_back(cNewMessage);
 		
 		nOffset = nNextOffset;
 	}

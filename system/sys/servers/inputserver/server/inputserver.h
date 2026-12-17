@@ -126,6 +126,7 @@ private:
 	
 	bool					CleanupEvents( MessageQueue* pcEvents );
 	bool					MethodizeEvents( MessageQueue* pcEvents );
+	bool					TranslateEvents( MessageQueue* pcEvents );
 	bool					FilterEvents( MessageQueue* pcEvents );
 	bool					DispatchEvents( MessageQueue* pcEvents );
 	
@@ -138,6 +139,7 @@ private:
 	status_t				HandleNodeMessage( Message* pcMessage );
 	status_t				HandleISMessage( Message* pcMessage );
 	status_t				HandleDeviceMessage( Message* pcMessage );
+	status_t				HandleFilterRequest( Message* pcMessage );
 	
 	status_t				LoadConfig( void );
 	status_t				SaveConfig( void );

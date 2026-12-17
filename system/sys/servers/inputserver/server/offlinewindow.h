@@ -25,7 +25,7 @@ public:
 	OfflineWindow();
 	virtual ~OfflineWindow();
 	
-	status_t HandleInputEventMessage( Message *pcMessage, MessageList tOutList );
+	status_t HandleInputEventMessage( Message *pcMessage, MessageList& tOutList );
 		
 private:
 	TextView	*m_pcView;
