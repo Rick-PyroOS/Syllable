@@ -219,6 +219,201 @@ void ControlLook::DrawNowLine( Graphics& cGraphics, os::View* pcView, const os::
 	cGraphics.DrawLine( os::Point( cRect.left, cRect.top ), os::Point( cRect.right, cRect.top ) );
 }
 
+// A faint or firmer version of the text colour
+static Colour text_alpha( double vAlpha )
+{
+	Colour cText( Colour::COL_TEXT );
+	return Colour( cText.m_nRed, cText.m_nGreen, cText.m_nBlue, vAlpha );
+}
+
+void ControlLook::DrawToolBarGrip( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState )
+{
+	// Two lines of 2 x 2 dots, every 4 px, along the grip
+	FillStyleSolid cFill( text_alpha( ( nState & ( STATE_HOVER | STATE_ACTIVE ) ) ? 0.6 : 0.35 ) );
+	cGraphics.SetFillStyle( cFill );
+	const bool bVertical = eOrientation == os::VERTICAL;
+	const float vMid = floor( bVertical ? ( cRect.top + cRect.bottom + 1.0f ) / 2.0f : ( cRect.left + cRect.right + 1.0f ) / 2.0f );
+	const float vStart = ( bVertical ? cRect.left : cRect.top ) + 4.0f;
+	const float vEnd = ( bVertical ? cRect.right : cRect.bottom ) - 4.0f;
+	for( float v = vStart; v + 1.0f <= vEnd; v += 4.0f )
+	{
+		for( int nLine = 0; nLine < 2; ++nLine )
+		{
+			const float w = vMid - 3.0f + nLine * 4.0f;
+			if( bVertical )
+				cGraphics.FillRectangle( os::Rect( v, w, v + 1.0f, w + 1.0f ) );
+			else
+				cGraphics.FillRectangle( os::Rect( w, v, w + 1.0f, v + 1.0f ) );
+		}
+	}
+}
+
+void ControlLook::DrawTabButton( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, TabGlyph eGlyph, uint32 nState )
+{
+	const bool bDisabled = ( nState & STATE_DISABLED ) != 0;
+	if( !bDisabled && ( nState & ( STATE_HOVER | STATE_ACTIVE ) ) )
+	{
+		// A round wash, firmer when pressed
+		const float vSize = std::min( cRect.Width(), cRect.Height() ) + 1.0f;
+		const float cx = ( cRect.left + cRect.right + 1.0f ) / 2.0f;
+		const float cy = ( cRect.top + cRect.bottom + 1.0f ) / 2.0f;
+		Shape cShape;
+		cShape.RoundRectangle( os::Rect( cx - vSize / 2.0f, cy - vSize / 2.0f, cx + vSize / 2.0f, cy + vSize / 2.0f ), vSize / 2.0f );
+		FillStyleSolid cFill( text_alpha( ( nState & STATE_ACTIVE ) ? 0.2 : 0.11 ) );
+		cGraphics.SetFillStyle( cFill );
+		cGraphics.FillShape( cShape );
+	}
+	const double vAlpha = bDisabled ? 0.3 : ( nState & ( STATE_HOVER | STATE_SELECTED ) ) ? 0.85 : 0.55;
+	PenStyle cPen( text_alpha( vAlpha ), 1.25 );
+	cGraphics.SetPen( cPen );
+	const float cx = floor( ( cRect.left + cRect.right + 1.0f ) / 2.0f );
+	const float cy = floor( ( cRect.top + cRect.bottom + 1.0f ) / 2.0f );
+	Shape cGlyph;
+	switch( eGlyph )
+	{
+	case TAB_GLYPH_CLOSE:
+		cGlyph.MoveTo( os::Point( cx - 3.5f, cy - 3.5f ) );
+		cGlyph.LineTo( os::Point( cx + 3.5f, cy + 3.5f ) );
+		cGlyph.MoveTo( os::Point( cx + 3.5f, cy - 3.5f ) );
+		cGlyph.LineTo( os::Point( cx - 3.5f, cy + 3.5f ) );
+		break;
+	case TAB_GLYPH_ADD:
+		cGlyph.MoveTo( os::Point( cx - 5.0f, cy ) );
+		cGlyph.LineTo( os::Point( cx + 5.0f, cy ) );
+		cGlyph.MoveTo( os::Point( cx, cy - 5.0f ) );
+		cGlyph.LineTo( os::Point( cx, cy + 5.0f ) );
+		break;
+	case TAB_GLYPH_LIST:
+	case TAB_GLYPH_MENU:
+		// A down chevron; the list has a line over it
+		cGlyph.MoveTo( os::Point( cx - 4.0f, cy - 1.5f ) );
+		cGlyph.LineTo( os::Point( cx, cy + 2.5f ) );
+		cGlyph.LineTo( os::Point( cx + 4.0f, cy - 1.5f ) );
+		if( eGlyph == TAB_GLYPH_LIST )
+		{
+			cGlyph.MoveTo( os::Point( cx - 4.0f, cy - 4.5f ) );
+			cGlyph.LineTo( os::Point( cx + 4.0f, cy - 4.5f ) );
+		}
+		break;
+	case TAB_GLYPH_NONE:
+		return;
+	}
+	cGraphics.DrawShape( cGlyph );
+}
+
+float ControlLook::GetToolBarGripSize( os::View* pcView )
+{
+	return 8.0f;
+}
+
+void ControlLook::DrawToolBarOverflow( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState )
+{
+	if( nState & STATE_HOVER )
+		DrawButton( cGraphics, pcView, cRect, STATE_FLAT | STATE_HOVER );
+	// Two chevrons pointing along the bar, near its far edge
+	PenStyle cPen( text_alpha( 0.8 ), 1.25 );
+	cGraphics.SetPen( cPen );
+	const bool bVertical = eOrientation == os::VERTICAL;
+	const float cx = floor( ( cRect.left + cRect.right + 1.0f ) / 2.0f ) + 0.5f;
+	const float cy = bVertical ? floor( cRect.bottom - 6.0f ) + 0.5f : floor( cRect.bottom - 7.0f ) + 0.5f;
+	for( int i = 0; i < 2; ++i )
+	{
+		const float o = i * 4.0f - 2.0f;
+		Shape cChevron;
+		if( bVertical )
+		{
+			const float x = floor( cRect.right - 6.0f ) + 0.5f;
+			cChevron.MoveTo( os::Point( x - 3.0f, cy + o - 1.5f ) );
+			cChevron.LineTo( os::Point( x, cy + o + 1.5f ) );
+			cChevron.LineTo( os::Point( x + 3.0f, cy + o - 1.5f ) );
+		}
+		else
+		{
+			cChevron.MoveTo( os::Point( cx + o - 1.5f, cy - 3.0f ) );
+			cChevron.LineTo( os::Point( cx + o + 1.5f, cy ) );
+			cChevron.LineTo( os::Point( cx + o - 1.5f, cy + 3.0f ) );
+		}
+		cGraphics.DrawShape( cChevron );
+	}
+}
+
+void ControlLook::DrawToolBarSplitArrow( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState )
+{
+	if( ( nState & STATE_HOVER ) && !( nState & STATE_DISABLED ) )
+	{
+		DrawButton( cGraphics, pcView, cRect, STATE_FLAT | STATE_HOVER );
+		FillStyleSolid cFill( text_alpha( 0.25 ) );
+		cGraphics.SetFillStyle( cFill );
+		cGraphics.FillRectangle( os::Rect( cRect.left, cRect.top + 4.0f, cRect.left, cRect.bottom - 4.0f ) );
+	}
+	const float cy = floor( ( cRect.top + cRect.bottom + 1.0f ) / 2.0f );
+	DrawArrow( cGraphics, pcView, os::Rect( cRect.left + 1.0f, cy - 5.0f, cRect.right, cy + 4.0f ), ARROW_DOWN, nState & STATE_DISABLED );
+}
+
+void ControlLook::DrawStep( Graphics& cGraphics, os::View* pcView, const os::Rect& cMarker, const os::Rect& cTitleRect,
+						   int nNumber, const os::String& cTitle, StepKind eKind, uint32 nState )
+{
+	const float cx = ( cMarker.left + cMarker.right + 1.0f ) / 2.0f;
+	const float cy = ( cMarker.top + cMarker.bottom + 1.0f ) / 2.0f;
+	const float r = std::min( cMarker.Width(), cMarker.Height() ) / 2.0f;
+	Shape cCircle;
+	if( eKind == STEP_KIND_UPCOMING )
+	{
+		cCircle.Arc( os::Point( cx, cy ), r - 1.0f, 0.0, 2.0 * M_PI );
+		PenStyle cPen( text_alpha( ( nState & STATE_HOVER ) ? 0.6 : 0.35 ), 1.5 );
+		cGraphics.SetPen( cPen );
+		cGraphics.DrawShape( cCircle );
+		DrawLabel( cGraphics, pcView, cMarker, os::String().Format( "%d", nNumber ), STATE_DISABLED );
+	}
+	else
+	{
+		cCircle.Arc( os::Point( cx, cy ), r, 0.0, 2.0 * M_PI );
+		Colour cFill = eKind == STEP_KIND_ERROR ? Colour( 0.8, 0.153, 0.110 ) : Colour( Colour::COL_SELECTION );
+		FillStyleSolid cStyle( cFill );
+		cGraphics.SetFillStyle( cStyle );
+		cGraphics.FillShape( cCircle );
+		if( eKind == STEP_KIND_DONE )
+		{
+			Shape cCheck;
+			cCheck.MoveTo( os::Point( cx - r * 0.38f, cy + r * 0.02f ) );
+			cCheck.LineTo( os::Point( cx - r * 0.1f, cy + r * 0.3f ) );
+			cCheck.LineTo( os::Point( cx + r * 0.4f, cy - r * 0.28f ) );
+			PenStyle cPen( Colour( Colour::COL_SELECTION_TEXT ), 2.0 );
+			cGraphics.SetPen( cPen );
+			cGraphics.DrawShape( cCheck );
+		}
+		else
+			DrawLabel( cGraphics, pcView, cMarker, eKind == STEP_KIND_ERROR ? os::String( "!" ) : os::String().Format( "%d", nNumber ), STATE_ON_ACCENT );
+	}
+	if( cTitleRect.IsValid() && cTitle.size() > 0 )
+	{
+		const bool bUnder = cTitleRect.top > cMarker.bottom;
+		DrawLabel( cGraphics, pcView, cTitleRect, cTitle, eKind == STEP_KIND_UPCOMING ? STATE_DISABLED : 0,
+				   bUnder ? TEXTLAYOUT_ALIGN_CENTER : TEXTLAYOUT_ALIGN_LEFT, bUnder ? TEXTLAYOUT_ALIGN_TOP : TEXTLAYOUT_ALIGN_MIDDLE );
+	}
+}
+
+void ControlLook::DrawStepConnector( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState )
+{
+	FillStyleSolid cFill( ( nState & STATE_CHECKED ) ? Colour( Colour::COL_SELECTION ) : text_alpha( 0.2 ) );
+	cGraphics.SetFillStyle( cFill );
+	if( eOrientation == os::VERTICAL )
+	{
+		const float x = floor( ( cRect.left + cRect.right ) / 2.0f );
+		cGraphics.FillRectangle( os::Rect( x, cRect.top, x + 1.0f, cRect.bottom ) );
+	}
+	else
+	{
+		const float y = floor( ( cRect.top + cRect.bottom ) / 2.0f );
+		cGraphics.FillRectangle( os::Rect( cRect.left, y, cRect.right, y + 1.0f ) );
+	}
+}
+
+float ControlLook::GetStepMarkerSize( os::View* pcView )
+{
+	return 24.0f;
+}
+
 void ControlLook::DrawMenuMark( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, MenuMark eMark, uint32 nState )
 {
 	if( eMark == MENU_MARK_CHECK )

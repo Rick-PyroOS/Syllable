@@ -9,6 +9,7 @@
 #include <gui/menu.h>
 #include <gui/checkmenu.h>
 #include <gui/toolbar.h>
+#include <gui/toolbarhost.h>
 #include <gui/statusbar.h>
 #include <gui/textfield.h>
 #include <gui/action.h>
@@ -36,7 +37,7 @@ void expect_tiled( Window* pcWindow )
 	}
 	if( pcWindow->IsBarVisible( WND_TOOLBAR ) )
 	{
-		Rect cBar = pcWindow->GetToolBar()->GetFrame();
+		Rect cBar = pcWindow->GetToolBars()->GetFrame();
 		EXPECT_FLOAT_EQ( vTop, cBar.top );
 		EXPECT_FLOAT_EQ( cBounds.right, cBar.right );
 		vTop = cBar.bottom + 1.0f;

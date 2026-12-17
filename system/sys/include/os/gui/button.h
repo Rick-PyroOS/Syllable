@@ -112,6 +112,8 @@ public:
     ~Button();
 
     virtual Point GetPreferredSize( bool bLargest ) const;
+	/** Its preferred size: a layout doesn't stretch it */
+	virtual Point GetMaxSize() const;
     virtual void  MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
     virtual void  MouseDown( const Point& cPosition, uint32 nButtons );
     virtual void  MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );

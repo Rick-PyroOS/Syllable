@@ -381,3 +381,8 @@ void Switch::MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData )
 		Flush();
 	}
 }
+
+Point Switch::GetMaxSize() const
+{
+	return GetPreferredSize( false );
+}

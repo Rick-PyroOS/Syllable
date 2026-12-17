@@ -135,6 +135,7 @@ void StringView::SetString( const String& cString )
 	if( m->m_cString == cString )
 		return;
 	m->m_cString = cString;
+	InvalidateLayout();
 	Invalidate();
 	Flush();
 }
@@ -183,6 +184,7 @@ void StringView::SetMaxPreferredSize( int nWidthChars, int nHeightChars )
 void StringView::SetStyle( Style eStyle )
 {
 	m->m_eStyle = eStyle;
+	InvalidateLayout();
 	Invalidate();
 	Flush();
 }
@@ -195,6 +197,7 @@ StringView::Style StringView::GetStyle() const
 void StringView::SetWrap( bool bWrap )
 {
 	m->m_bWrap = bWrap;
+	InvalidateLayout();
 	Invalidate();
 	Flush();
 }
@@ -349,4 +352,34 @@ void StringView::Paint( const Rect& cUpdateRect, graphics::Graphics& cGraphics )
 	graphics::PenStyle cPen( cText );
 	cGraphics.SetPen( cPen );
 	cGraphics.DrawTextLayout( cBounds, cLayout );
+}
+
+Point StringView::GetMaxSize() const
+{
+	const Point cPref = GetPreferredSize( false );
+	const Point cLargest = GetPreferredSize( true );
+	if( m->m_bWrap )
+		return Point( cLargest.x, COORD_MAX );
+	// Set limits (SetMaxPreferredSize()) win; else no bigger than its text
+	return Point( m->m_cMaxSize.x > 0 ? cLargest.x : cPref.x, m->m_cMaxSize.y > 0 ? cLargest.y : cPref.y );
+}
+
+bool StringView::HasHeightForWidth() const
+{
+	return m->m_bWrap;
+}
+
+void StringView::GetHeightForWidth( float vWidth, float* pvMin, float* pvMax, float* pvPreferred ) const
+{
+	graphics::GFont cFont;
+	m->GetFont( cFont );
+	const float vBorder = m->m_bHasBorder ? BORDER * 2.0f : 0.0f;
+	os::font_height sHeight;
+	graphics::GetFontHeight( cFont, &sHeight );
+	const float vLine = sHeight.ascender + sHeight.descender + sHeight.line_gap;
+	const float vText = std::max( vLine, graphics::MeasureText( m->m_cString, cFont, m->m_bAccel, std::max( 1.0f, vWidth - vBorder ) ).y );
+	const float vHeight = ceil( vText + vBorder );
+	if( pvMin ) *pvMin = vHeight;
+	if( pvMax ) *pvMax = vHeight;
+	if( pvPreferred ) *pvPreferred = vHeight;
 }

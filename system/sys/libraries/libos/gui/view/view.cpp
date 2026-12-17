@@ -116,6 +116,11 @@ View::View( const Rect & cFrame, const String & cTitle, uint32 nResizeMask, uint
 	m->m_nMouseMoveRun = 0;
 	m->m_nHideCount = 0;
 	m->m_nOwnHides = 0;
+	m->m_pcLayout = NULL;
+	m->m_cExplicitMin = m->m_cExplicitMax = m->m_cExplicitPreferred = Point( SIZE_UNSET, SIZE_UNSET );
+	m->m_bExplicitAlignment = false;
+	m->m_bLayoutValid = false;
+	m->m_bInLayout = false;
 
 	m->m_pcHScrollBar = NULL;
 	m->m_pcVScrollBar = NULL;
@@ -156,6 +161,13 @@ View::~View()
 	View *pcChild;
 
 	*m->m_pbAlive = false;	// a _Deliver*() running a handler that deleted us stops here
+	// Out of the layout we are in; our own goes (its items, not the children)
+	_LeaveParentLayout();
+	{
+		Layout* pcLayout = m->m_pcLayout;
+		m->m_pcLayout = NULL;
+		delete pcLayout;
+	}
 	os_priv::animations_view_gone( this );	// nothing animates a view that's gone
 
 	if( m->m_pcVScrollBar != NULL )
@@ -435,6 +447,9 @@ uint32 View::GetResizeMask() const
 
 Point View::GetPreferredSize( bool bLargest ) const
 {
+	// With a layout (SetLayout()), what its items need
+	if( m->m_pcLayout != NULL )
+		return bLargest ? m->m_pcLayout->GetLayoutMaxSize() : m->m_pcLayout->GetLayoutPreferredSize();
 	if( bLargest ) {
 		return Point( COORD_MAX, COORD_MAX );
 	} else {
@@ -608,6 +623,8 @@ void View::_WindowActivated( bool bIsActive )
 void View::RemoveChild( View * pcChild )
 {
 	Window *pcWindow = GetWindow();
+
+	pcChild->_LeaveParentLayout();
 
 	_UnlinkChild( pcChild );
 
@@ -815,6 +832,9 @@ void View::Show( bool bVisible )
 	{
 		pcChild->_IncHideCount( bVisible );
 	}
+	// A hidden view takes no space in its parent's layout
+	if( m->m_pcParent != NULL && m->m_pcParent->m->m_pcLayout != NULL && m->m_pcParent->m->m_pcLayout->FindView( this ) != NULL )
+		m->m_pcParent->InvalidateLayout();
 	Flush();
 }
 

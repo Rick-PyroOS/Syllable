@@ -20,6 +20,8 @@
 #include <gui/menu.h>
 #include <gui/checkmenu.h>
 #include <gui/toolbar.h>
+#include <gui/toolbarhost.h>
+#include <util/json.h>
 #include <gui/statusbar.h>
 #include <gui/requesters.h>
 #include <gui/action.h>
@@ -105,18 +107,6 @@ void Window::_LayoutBars()
 		if( m->m_pcMenuBar->IsVisible() != bShow )
 			m->m_pcMenuBar->Show( bShow );
 	}
-	if( m->m_pcToolBar != NULL )
-	{
-		bool bShow = !( m->m_nBarsHidden & WND_TOOLBAR );
-		if( bShow )
-		{
-			float vHeight = m->m_pcToolBar->GetPreferredSize( false ).y;
-			m->m_pcToolBar->SetFrame( Rect( cBounds.left, vTop, cBounds.right, vTop + vHeight - 1.0f ) );
-			vTop += vHeight;
-		}
-		if( m->m_pcToolBar->IsVisible() != bShow )
-			m->m_pcToolBar->Show( bShow );
-	}
 	if( m->m_pcStatusBar != NULL )
 	{
 		bool bShow = !( m->m_nBarsHidden & WND_STATUSBAR );
@@ -130,7 +120,39 @@ void Window::_LayoutBars()
 			m->m_pcStatusBar->Show( bShow );
 	}
 
-	Rect cContent( cBounds.left, vTop, cBounds.right, std::max( vTop, vBottom ) );
+	// Toolbar bands: across the top and bottom, then down the sides
+	const bool bToolBars = !( m->m_nBarsHidden & WND_TOOLBAR );
+	float vLeft = cBounds.left, vRight = cBounds.right;
+	static const alignment aeEdges[] = { ALIGN_TOP, ALIGN_BOTTOM, ALIGN_LEFT, ALIGN_RIGHT };
+	for( int e = 0; e < 4; ++e )
+	{
+		ToolBarHost* pcHost = m->m_apcToolBarHosts[aeEdges[e]];
+		if( pcHost == NULL )
+			continue;
+		const bool bAcross = aeEdges[e] == ALIGN_TOP || aeEdges[e] == ALIGN_BOTTOM;
+		const float vThick = bToolBars ? pcHost->GetThickness( bAcross ? vRight - vLeft + 1.0f : std::max( 0.0f, vBottom - vTop + 1.0f ) ) : 0.0f;
+		const bool bShow = vThick > 0.0f;
+		if( bShow )
+		{
+			Rect cFrame;
+			switch( aeEdges[e] )
+			{
+				case ALIGN_TOP:		cFrame = Rect( vLeft, vTop, vRight, vTop + vThick - 1.0f ); vTop += vThick; break;
+				case ALIGN_BOTTOM:	cFrame = Rect( vLeft, vBottom - vThick + 1.0f, vRight, vBottom ); vBottom -= vThick; break;
+				case ALIGN_LEFT:	cFrame = Rect( vLeft, vTop, vLeft + vThick - 1.0f, std::max( vTop, vBottom ) ); vLeft += vThick; break;
+				default:			cFrame = Rect( vRight - vThick + 1.0f, vTop, vRight, std::max( vTop, vBottom ) ); vRight -= vThick; break;
+			}
+			if( pcHost->GetFrame() != cFrame )
+				pcHost->SetFrame( cFrame );
+		}
+		if( bShow == m->m_abHostHidden[aeEdges[e]] )
+		{
+			pcHost->Show( bShow );
+			m->m_abHostHidden[aeEdges[e]] = !bShow;
+		}
+	}
+
+	Rect cContent( vLeft, vTop, std::max( vLeft, vRight ), std::max( vTop, vBottom ) );
 	if( m->m_pcContentView->GetFrame() != cContent )
 	{
 		// The content view's children follow it (their CF_ flags) as it
@@ -171,12 +193,131 @@ ToolBar* Window::GetToolBar()
 {
 	if( m->m_pcToolBar == NULL )
 	{
-		_MakeBars();
-		m->m_pcToolBar = new ToolBar( Rect( 0, 0, 1, 1 ), "window_toolbar", CF_FOLLOW_NONE );
-		m->m_pcTopView->AddChild( m->m_pcToolBar );
-		_LayoutBars();
+		m->m_pcToolBar = new ToolBar( "window_toolbar", "Standard" );
+		GetToolBars()->AddToolBar( m->m_pcToolBar, 0 );
 	}
 	return( m->m_pcToolBar );
+}
+
+ToolBarHost* Window::GetToolBars( alignment eEdge )
+{
+	if( eEdge > ALIGN_BOTTOM )
+		eEdge = ALIGN_TOP;
+	if( m->m_apcToolBarHosts[eEdge] == NULL )
+	{
+		_MakeBars();
+		static const char* const apzNames[] = { "window_toolbars_left", "window_toolbars_right", "window_toolbars", "window_toolbars_bottom" };
+		ToolBarHost* pcHost = new ToolBarHost( Rect( 0, 0, 1, 1 ), apzNames[eEdge], eEdge == ALIGN_LEFT || eEdge == ALIGN_RIGHT ? VERTICAL : HORIZONTAL, CF_FOLLOW_NONE );
+		m->m_apcToolBarHosts[eEdge] = pcHost;
+		m->m_pcTopView->AddChild( pcHost );
+		// Its icons and labels as the others'
+		for( int i = 0; i < 4; ++i )
+			if( m->m_apcToolBarHosts[i] != NULL && i != eEdge )
+			{
+				pcHost->SetIconSize( m->m_apcToolBarHosts[i]->GetIconSize() );
+				pcHost->SetLabelsShown( m->m_apcToolBarHosts[i]->AreLabelsShown() );
+				pcHost->SetLocked( m->m_apcToolBarHosts[i]->IsLocked() );
+				break;
+			}
+		_LayoutBars();
+	}
+	return( m->m_apcToolBarHosts[eEdge] );
+}
+
+bool Window::_IsToolBarHost( const ToolBarHost* pcHost ) const
+{
+	for( int i = 0; i < 4; ++i )
+		if( m->m_apcToolBarHosts[i] == pcHost )
+			return( true );
+	return( false );
+}
+
+std::vector<ToolBarHost*> Window::_GetToolBarHosts() const
+{
+	std::vector<ToolBarHost*> cHosts;
+	static const alignment aeOrder[] = { ALIGN_TOP, ALIGN_LEFT, ALIGN_RIGHT, ALIGN_BOTTOM };
+	for( int i = 0; i < 4; ++i )
+		if( m->m_apcToolBarHosts[aeOrder[i]] != NULL )
+			cHosts.push_back( m->m_apcToolBarHosts[aeOrder[i]] );
+	return( cHosts );
+}
+
+// The host a toolbar dragged to cScreenPos goes in: one it is over, or
+// the one along the edge of the content it is near (made if need be)
+ToolBarHost* Window::_ToolBarHostAt( const Point& cScreenPos )
+{
+	for( int i = 0; i < 4; ++i )
+	{
+		ToolBarHost* pcHost = m->m_apcToolBarHosts[i];
+		if( pcHost == NULL || m->m_abHostHidden[i] )
+			continue;
+		Rect cNear = pcHost->GetBounds();
+		cNear.Resize( -8.0f, -8.0f, 8.0f, 8.0f );
+		if( cNear.DoIntersect( pcHost->ConvertFromScreen( cScreenPos ) ) )
+			return( pcHost );
+	}
+	if( m->m_pcContentView == NULL )
+		return( NULL );
+	const Point cPos = m->m_pcContentView->ConvertFromScreen( cScreenPos );
+	const Rect cContent = m->m_pcContentView->GetBounds();
+	if( !cContent.DoIntersect( cPos ) )
+		return( NULL );
+	const float vEdge = 24.0f;
+	if( cPos.x < cContent.left + vEdge )
+		return( GetToolBars( ALIGN_LEFT ) );
+	if( cPos.x > cContent.right - vEdge )
+		return( GetToolBars( ALIGN_RIGHT ) );
+	if( cPos.y > cContent.bottom - vEdge )
+		return( GetToolBars( ALIGN_BOTTOM ) );
+	if( cPos.y < cContent.top + vEdge )
+		return( GetToolBars( ALIGN_TOP ) );
+	return( NULL );
+}
+
+static const char* const g_apzEdgeKeys[] = { "left", "right", "top", "bottom" };
+
+JSON Window::SaveToolBarLayout() const
+{
+	JSON cLayout;
+	for( int i = 0; i < 4; ++i )
+		if( m->m_apcToolBarHosts[i] != NULL )
+		{
+			JSON cEdge = cLayout.SetObject( g_apzEdgeKeys[i] );
+			m->m_apcToolBarHosts[i]->_SaveInto( cEdge );
+		}
+	return( cLayout );
+}
+
+status_t Window::RestoreToolBarLayout( const JSON& cLayout )
+{
+	if( !cLayout.IsObject() )
+		return( -1 );
+	// Each toolbar to the edge it was on
+	for( int e = 0; e < 4; ++e )
+	{
+		if( !cLayout.HasValue( g_apzEdgeKeys[e] ) )
+			continue;
+		JSON cEdge = cLayout.GetObject( g_apzEdgeKeys[e] );
+		for( int n = 0; n < cEdge.GetCount( "toolbars" ); ++n )
+		{
+			String cName = cEdge.GetObject( "toolbars", n ).GetString( "name" );
+			for( int h = 0; h < 4; ++h )
+			{
+				ToolBarHost* pcFrom = m->m_apcToolBarHosts[h];
+				ToolBar* pcBar = pcFrom != NULL ? pcFrom->FindToolBar( cName ) : NULL;
+				if( pcBar != NULL && h != e )
+				{
+					pcFrom->RemoveToolBar( pcBar );
+					GetToolBars( alignment( e ) )->AddToolBar( pcBar, -1 );
+				}
+			}
+		}
+	}
+	for( int e = 0; e < 4; ++e )
+		if( cLayout.HasValue( g_apzEdgeKeys[e] ) && m->m_apcToolBarHosts[e] != NULL )
+			m->m_apcToolBarHosts[e]->RestoreLayout( cLayout.GetObject( g_apzEdgeKeys[e] ) );
+	_LayoutBars();
+	return( 0 );
 }
 
 StatusBar* Window::GetStatusBar()
@@ -194,6 +335,16 @@ StatusBar* Window::GetStatusBar()
 View* Window::GetContentView()
 {
 	return( m->m_pcContentView != NULL ? m->m_pcContentView : m->m_pcTopView );
+}
+
+void Window::SetLayout( Layout* pcLayout )
+{
+	GetContentView()->SetLayout( pcLayout );
+}
+
+Layout* Window::GetLayout()
+{
+	return GetContentView()->GetLayout();
 }
 
 void Window::SetBarsVisible( uint32 nBars, bool bVisible )
@@ -219,7 +370,7 @@ bool Window::IsBarVisible( uint32 nBar ) const
 		case WND_MENUBAR:
 			return( m->m_pcMenuBar != NULL && !( m->m_nBarsHidden & WND_MENUBAR ) );
 		case WND_TOOLBAR:
-			return( m->m_pcToolBar != NULL && !( m->m_nBarsHidden & WND_TOOLBAR ) );
+			return( _GetToolBarHosts().size() > 0 && !( m->m_nBarsHidden & WND_TOOLBAR ) );
 		case WND_STATUSBAR:
 			return( m->m_pcStatusBar != NULL && !( m->m_nBarsHidden & WND_STATUSBAR ) );
 	}
@@ -394,13 +545,22 @@ void Window::BuildToolBar( const ActionList& cActions )
 	}
 	_MakeBars();
 	ToolBar* pcOld = m->m_pcToolBar;
-	m->m_pcToolBar = m->m_pcToolBarActions->AsToolBar( new ToolBar( Rect( 0, 0, 1, 1 ), "window_toolbar", CF_FOLLOW_NONE ) );
-	if( pcOld != NULL )
+	ToolBar* pcNew = new ToolBar( "window_toolbar", "Standard" );
+	m->m_pcToolBar = m->m_pcToolBarActions->AsToolBar( pcNew );
+	if( pcOld != NULL && pcOld->GetHost() != NULL )
 	{
-		m->m_pcTopView->RemoveChild( pcOld );
+		// Where the old one was, with the items the user hid
+		for( int i = 0; i < pcOld->GetItemCount(); ++i )
+			if( !pcOld->IsItemShown( pcOld->GetItemAt( i )->GetName() ) )
+				pcNew->SetItemShown( pcOld->GetItemAt( i )->GetName(), false );
+		pcOld->GetHost()->ReplaceToolBar( pcOld, pcNew );
 		delete pcOld;
 	}
-	m->m_pcTopView->AddChild( m->m_pcToolBar );
+	else
+	{
+		delete pcOld;
+		GetToolBars()->AddToolBar( pcNew, 0 );
+	}
 	_LayoutBars();
 	_WatchActions();
 	_RegisterActionShortcuts();

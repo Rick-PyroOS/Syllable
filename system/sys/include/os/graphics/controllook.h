@@ -95,13 +95,31 @@ public:
 		ARROW_RIGHT
 	};
 
-	/** Where a tab is in its tab bar, so a look can round only the outer corners. */
+	/** Where a tab is in its tab bar, so a look can round only the outer
+	 *  corners; and which side of the page the bar is on (TAB_SIDE_*), so
+	 *  the current tab's mark faces the page and dividers lie across the
+	 *  bar. */
 	enum TabPosition
 	{
 		TAB_FIRST	= 0x01,
 		TAB_LAST	= 0x02,
 		TAB_MIDDLE	= 0x00,
-		TAB_ONLY	= TAB_FIRST | TAB_LAST
+		TAB_ONLY	= TAB_FIRST | TAB_LAST,
+		TAB_SIDE_TOP	= 0x00,	///< Tabs above the page, side by side
+		TAB_SIDE_BOTTOM	= 0x10,	///< Below it
+		TAB_SIDE_LEFT	= 0x20,	///< To its left, one above another
+		TAB_SIDE_RIGHT	= 0x30,	///< To its right
+		TAB_SIDE_MASK	= 0x30
+	};
+
+	/** The small buttons on and beside tabs (DrawTabButton()). */
+	enum TabGlyph
+	{
+		TAB_GLYPH_NONE,		///< Only the button: an image goes on it
+		TAB_GLYPH_CLOSE,	///< Closes the tab
+		TAB_GLYPH_ADD,		///< A new tab
+		TAB_GLYPH_LIST,		///< A menu of every tab
+		TAB_GLYPH_MENU		///< The tab's own menu
 	};
 
 	/** The small glyphs inside a text field (DrawFieldGlyph()). */
@@ -247,6 +265,11 @@ public:
 	/** The frame around the page under the tabs. */
 	virtual void DrawTabPage( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState ) = 0;
 	virtual float GetTabBarHeight( os::View* pcView ) = 0;
+	/** A small button on a tab (its close button, its menu) or at the end
+	 *  of the bar (new tab, the list of tabs).  STATE_HOVER, STATE_ACTIVE,
+	 *  STATE_DISABLED, and STATE_SELECTED when its tab is the current one.
+	 *  The default is a round wash on hover with a thin glyph. */
+	virtual void DrawTabButton( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, TabGlyph eGlyph, uint32 nState );
 
 	// ---------------------------------------------------------------
 	// Menu, MenuItem, PopupMenu
@@ -622,6 +645,47 @@ public:
 	 *  pill.  The default draws nothing. */
 	virtual void DrawHoverShape( Graphics& cGraphics, os::View* pcView, const os::Rect& cShape, HoverShapeKind eShape,
 				     SVGImage* pcShape, uint32 nState );
+
+	// ---------------------------------------------------------------
+	// Toolbar bands (os::ToolBar, os::ToolBarHost)
+	// ---------------------------------------------------------------
+
+	/** A toolbar's grip, the handle the user drags it by.  eOrientation is
+	 *  the toolbar's: a horizontal toolbar has its grip at its left end.
+	 *  STATE_HOVER, and STATE_ACTIVE while it is dragged.  The default
+	 *  draws two lines of dots. */
+	virtual void DrawToolBarGrip( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState );
+	/** How long a grip is along its toolbar.  The default is 8. */
+	virtual float GetToolBarGripSize( os::View* pcView );
+	/** The chevron at a toolbar's end that opens the items that don't fit
+	 *  (and "Add or remove buttons"), pointing along the toolbar.
+	 *  STATE_HOVER.  The default is a flat button's hover with two small
+	 *  chevrons. */
+	virtual void DrawToolBarOverflow( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState );
+	/** A split button's arrow part (an action, and a menu of its kinds):
+	 *  on hover a flat button's hover and a divider on its left edge, and
+	 *  always a down arrow.  STATE_HOVER, STATE_DISABLED. */
+	virtual void DrawToolBarSplitArrow( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nState );
+
+	// ---------------------------------------------------------------
+	// Steps (os::StepIndicator, os::Wizard)
+	// ---------------------------------------------------------------
+
+	enum StepKind { STEP_KIND_UPCOMING, STEP_KIND_CURRENT, STEP_KIND_DONE, STEP_KIND_ERROR };
+	/** One step: its marker in cMarker (a circle with nNumber; a check
+	 *  when done, a "!" in error) and its title in cTitleRect (centred
+	 *  under the marker, or beside it, left-aligned).  STATE_HOVER when it
+	 *  can be clicked and the pointer is on it.  The default fills the
+	 *  current and done markers with the accent, error ones in red, and
+	 *  outlines upcoming ones, whose titles are quieter. */
+	virtual void DrawStep( Graphics& cGraphics, os::View* pcView, const os::Rect& cMarker, const os::Rect& cTitleRect,
+						   int nNumber, const os::String& cTitle, StepKind eKind, uint32 nState );
+	/** The line between two steps' markers, STATE_CHECKED when the step
+	 *  before it is done.  The default is a 2 px line, in the accent when
+	 *  done. */
+	virtual void DrawStepConnector( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, os::orientation eOrientation, uint32 nState );
+	/** A step marker's size.  The default is 24. */
+	virtual float GetStepMarkerSize( os::View* pcView );
 
 protected:
 	ControlLook();

@@ -39,6 +39,7 @@
 #include <gui/viewflags.h>
 #include <gui/viewstyle.h>
 #include <gui/viewevents.h>
+#include <gui/layout.h>
 #include <graphics/graphics.h>
 
 namespace os
@@ -132,6 +133,19 @@ public:
   
     virtual Point	GetPreferredSize( bool bLargest ) const;
 
+      // Layout (gui/layout.h).  What a layout may make this view: the
+      // defaults are its own layout's sizes if it has one (SetLayout()),
+      // else GetPreferredSize( false ) as the minimum and
+      // GetPreferredSize( true ) as the maximum.  A control whose maximum is
+      // its preferred size (a button) overrides GetMaxSize().
+    virtual Point	GetMinSize() const;
+    virtual Point	GetMaxSize() const;
+      // How it sits in more space than its maximum: left, centred down by default
+    virtual LayoutAlignment GetDefaultAlignment() const;
+      // Wrapping text: its height depends on its width
+    virtual bool	HasHeightForWidth() const;
+    virtual void	GetHeightForWidth( float vWidth, float* pvMin, float* pvMax, float* pvPreferred ) const;
+
     virtual void	WheelMoved( const Point& cDelta );
 
     /** Do an Edit menu command (the window's standard Edit menu sends
@@ -190,6 +204,26 @@ public:
 
     void		SetResizeMask( uint32 nFlags );
     uint32		GetResizeMask()	const;
+
+      // Layout: sizes and alignment that win over the view's own (in a
+      // Layout or a LayoutNode); SIZE_UNSET in x or y leaves that one
+    void		SetExplicitMinSize( const Point& cSize );
+    void		SetExplicitMaxSize( const Point& cSize );
+    void		SetExplicitPreferredSize( const Point& cSize );
+    void		SetExplicitAlignment( const LayoutAlignment& cAlignment );
+      // The sizes a layout uses: the explicit ones, else the view's,
+      // min <= preferred <= max
+    Point		GetLayoutMinSize() const;
+    Point		GetLayoutMaxSize() const;
+    Point		GetLayoutPreferredSize() const;
+    LayoutAlignment	GetLayoutAlignment() const;
+      // The layout of the children (owned; the old one is deleted).  It
+      // lays them out in the bounds whenever the view is sized.
+    void		SetLayout( Layout* pcLayout );
+    Layout*		GetLayout() const;
+      // The view's sizes have changed (its label, its font): the layout it
+      // is in, and its own, lay out again.  Controls call it themselves.
+    void		InvalidateLayout();
 
       // Per-view style (gui/viewstyle.h): this view's colours and corner
       // radius in place of the theme's.  Each setter repaints the view.
@@ -328,7 +362,10 @@ public:
     void		remove_all_handlers();
 private:
     friend class Window;
+    friend class Layout;
     friend class ScrollBar;
+    void		_DoLayout();
+    void		_LeaveParentLayout();
     friend class Font;
 
     View& operator=( const View& );

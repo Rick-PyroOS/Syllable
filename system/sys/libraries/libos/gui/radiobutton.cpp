@@ -259,3 +259,8 @@ bool RadioButton::remove_handler( HandlerId nId )
 		return true;
 	return View::remove_handler( nId );
 }
+
+Point RadioButton::GetMaxSize() const
+{
+	return GetPreferredSize( false );
+}

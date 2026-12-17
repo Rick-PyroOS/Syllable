@@ -359,6 +359,21 @@ void DropdownMenu::DropdownView::Choose( bool bFinal )
 		return;
 	if( bFinal )
 		m_bClosing = true;
+	// The choice is made on the dropdown's own window's thread: the
+	// handlers it calls change that window's views.  The popup shares
+	// that window's lock, but from the popup's thread (a click or a key in
+	// the list) the choice goes there as a message.
+	Window* pcWindow = m_pcParent->GetWindow();
+	Window* pcPopupWindow = m_pcParent->m->m_pcMenuWindow;
+	if( pcWindow != NULL && pcPopupWindow != NULL && pcPopupWindow != pcWindow &&
+	    get_thread_id( NULL ) == pcPopupWindow->GetThread() )
+	{
+		Message cMsg( ID_CHOSEN );
+		cMsg.AddInt32( "item", m_cMap[nRow] );
+		cMsg.AddBool( "final", bFinal );
+		pcWindow->PostMessage( &cMsg, m_pcParent );
+		return;
+	}
 	m_pcParent->_Chosen( m_cMap[nRow], bFinal );
 }
 
@@ -856,6 +871,15 @@ void DropdownMenu::HandleMessage( Message * pcMessage )
 {
 	switch( pcMessage->GetCode() )
 	{
+		case ID_CHOSEN:
+		{
+			int32 nItem = -1;
+			bool bFinal = false;
+			pcMessage->FindInt32( "item", &nItem );
+			pcMessage->FindBool( "final", &bFinal );
+			_Chosen( nItem, bFinal );
+			break;
+		}
 		case ID_MENU_CLOSED:
 			if( m->m_pcMenuWindow != NULL )
 			{

@@ -25,6 +25,7 @@
 #include <gui/view.h>
 #include <util/looper.h>
 #include <graphics/graphics.h>
+#include <vector>
 
 class TopView;	// libos internal: the window's top view
 
@@ -32,6 +33,8 @@ namespace os
 {
 class Menu;
 class ToolBar;
+class ToolBarHost;
+class JSON;
 class Action;
 class ActionList;
 class StatusBar;
@@ -166,13 +169,27 @@ public:
     /** Your own menu bar (an ITEMS_IN_ROW Menu; the window owns it); NULL
      *  removes and deletes the window's. */
     void		SetMenuBar( Menu* pcMenuBar );
-    /** The toolbar, made on the first call (or by WND_TOOLBAR). */
+    /** The main toolbar ("Standard"), made on the first call (or by
+     *  WND_TOOLBAR), in the top GetToolBars(). */
     ToolBar*	GetToolBar();
+    /** The toolbar bands along an edge (ALIGN_TOP: under the menu bar;
+     *  ALIGN_BOTTOM: over the status bar; ALIGN_LEFT, ALIGN_RIGHT: beside
+     *  the content), made on the first call.  The user can drag toolbars
+     *  between them.  WND_TOOLBAR shows and hides them all. */
+    ToolBarHost* GetToolBars( alignment eEdge = ALIGN_TOP );
+    /** Every edge's arrangement (ToolBarHost::SaveLayout()), and which
+     *  edge each toolbar is on */
+    JSON		SaveToolBarLayout() const;
+    status_t	RestoreToolBarLayout( const JSON& cLayout );
     /** The status bar, made on the first call (or by WND_STATUSBAR). */
     StatusBar*	GetStatusBar();
     /** The area under the bars, where AddChild() puts views; the window's
      *  top view when it has no bars. */
     View*		GetContentView();
+      // The layout of the content view (gui/layout.h; os::LayoutBuilder
+      // makes one): GetContentView()->SetLayout()
+    void		SetLayout( Layout* pcLayout );
+    Layout*		GetLayout();
     /** Show or hide bars: WND_MENUBAR, WND_TOOLBAR, WND_STATUSBAR. */
     void		SetBarsVisible( uint32 nBars, bool bVisible );
     bool		IsBarVisible( uint32 nBar ) const;
@@ -257,6 +274,7 @@ private:
     friend	class	MenuItem;
     friend	class	::TopView;
     friend	class	Menu;
+    friend	class	ToolBarHost;
 	friend  class	graphics::GraphicsView;
 
     Window& operator=( const Window& );
@@ -268,6 +286,9 @@ private:
     void	_SetApplicationIcon();
     void	_MakeBars();
     void	_LayoutBars();
+    bool	_IsToolBarHost( const ToolBarHost* pcHost ) const;
+    ToolBarHost* _ToolBarHostAt( const Point& cScreenPos );
+    std::vector<ToolBarHost*> _GetToolBarHosts() const;
     bool	_HandleMenuBarKey( const char* pzString, const char* pzRawString, uint32 nQualifiers );
     void	_MenuBarOpened( View* pcBar );
     void	_WatchActions();

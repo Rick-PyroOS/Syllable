@@ -240,3 +240,8 @@ bool CheckBox::remove_handler( HandlerId nId )
 		return true;
 	return View::remove_handler( nId );
 }
+
+Point CheckBox::GetMaxSize() const
+{
+	return GetPreferredSize( false );
+}

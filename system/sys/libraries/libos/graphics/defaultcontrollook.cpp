@@ -1802,8 +1802,10 @@ void DefaultControlLook::DrawTabBar( Graphics& cGraphics, os::View* pcView, cons
 void DefaultControlLook::DrawTab( Graphics& cGraphics, os::View* pcView, const os::Rect& cRect, uint32 nPosition, uint32 nState )
 {
 	// A segment in the strip: the current tab (STATE_SELECTED) is a raised
-	// card with a soft shadow and an accent bar under its text; the others
-	// show only a wash on hover.  A hairline between two unselected tabs
+	// card with a soft shadow and an accent bar on the side facing the page
+	// (under its text when the tabs are above it); the others show only a
+	// wash on hover.  A hairline between two unselected tabs, across the bar
+	const uint32 nSide = nPosition & TAB_SIDE_MASK;
 	const bool bSelected = ( nState & STATE_SELECTED ) != 0;
 	const bool bDisabled = ( nState & STATE_DISABLED ) != 0;
 	os::Rect cBox = cRect;
@@ -1841,9 +1843,25 @@ void DefaultControlLook::DrawTab( Graphics& cGraphics, os::View* pcView, const o
 
 		Colour cAccent, cOn;
 		GetAccentColours( nState, cAccent, cOn );
-		const float vW = std::min( 18.0f, cBox.Width() / 3.0f );
-		const float vCx = cBox.left + cBox.Width() / 2.0f;
-		os::Rect cBar( vCx - vW / 2.0f, cBox.bottom - 3.0f, vCx + vW / 2.0f, cBox.bottom - 1.0f );
+		os::Rect cBar;
+		if( nSide == TAB_SIDE_LEFT || nSide == TAB_SIDE_RIGHT )
+		{
+			const float vH = std::min( 14.0f, cBox.Height() / 2.0f );
+			const float vCy = cBox.top + cBox.Height() / 2.0f;
+			if( nSide == TAB_SIDE_LEFT )
+				cBar = os::Rect( cBox.right - 3.0f, vCy - vH / 2.0f, cBox.right - 1.0f, vCy + vH / 2.0f );
+			else
+				cBar = os::Rect( cBox.left + 1.0f, vCy - vH / 2.0f, cBox.left + 3.0f, vCy + vH / 2.0f );
+		}
+		else
+		{
+			const float vW = std::min( 18.0f, cBox.Width() / 3.0f );
+			const float vCx = cBox.left + cBox.Width() / 2.0f;
+			if( nSide == TAB_SIDE_BOTTOM )
+				cBar = os::Rect( vCx - vW / 2.0f, cBox.top + 1.0f, vCx + vW / 2.0f, cBox.top + 3.0f );
+			else
+				cBar = os::Rect( vCx - vW / 2.0f, cBox.bottom - 3.0f, vCx + vW / 2.0f, cBox.bottom - 1.0f );
+		}
 		Shape cBarShape;
 		cBarShape.RoundRectangle( cBar, 1.0 );
 		FillStyleSolid cBarFill( cAccent );
@@ -1867,7 +1885,10 @@ void DefaultControlLook::DrawTab( Graphics& cGraphics, os::View* pcView, const o
 		Blend( cLine, cNormal, cText, 0.2 );
 		FillStyleSolid cFill( cLine );
 		cGraphics.SetFillStyle( cFill );
-		cGraphics.FillRectangle( os::Rect( cRect.right, cRect.top + 7.0f, cRect.right, cRect.bottom - 7.0f ) );
+		if( nSide == TAB_SIDE_LEFT || nSide == TAB_SIDE_RIGHT )
+			cGraphics.FillRectangle( os::Rect( cRect.left + 8.0f, cRect.bottom, cRect.right - 8.0f, cRect.bottom ) );
+		else
+			cGraphics.FillRectangle( os::Rect( cRect.right, cRect.top + 7.0f, cRect.right, cRect.bottom - 7.0f ) );
 	}
 }
 

@@ -245,7 +245,7 @@ void WidgetGalleryView::HandleMessage(os::Message *pcMessage) {
 			if (pcMessage->FindInt32("selection", &selection) == 0) {
 				m_nAlignment = selection;
 				App* application =  (App*) os::Application::GetInstance();
-				os::PopupMenu* menu = (os::PopupMenu*)m_pcToolBar->FindNode("_alignment")->GetView();
+				os::PopupMenu* menu = (os::PopupMenu*)m_pcToolBar->FindItem("_alignment");
 				os::Image* image = GetImageFromResource(
 						os::String().Format("align_%s.svg",application->GetAlignment(selection).Lower().c_str())
 				);
@@ -264,7 +264,7 @@ void WidgetGalleryView::HandleMessage(os::Message *pcMessage) {
 			if (pcMessage->FindInt32("selection", &selection) == 0) {
 				m_nState = selection;
 				App* application =  (App*) os::Application::GetInstance();
-				os::PopupMenu* menu = (os::PopupMenu*)m_pcToolBar->FindNode("_state")->GetView();
+				os::PopupMenu* menu = (os::PopupMenu*)m_pcToolBar->FindItem("_state");
 				menu->SetLabel(application->GetState(selection));
 
 				for (int i = 0; i < m_pcTabView->GetTabCount(); i++) {

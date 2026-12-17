@@ -6,7 +6,7 @@
 set(SOURCES
   gui/rect.cpp gui/region.cpp gui/desktop.cpp gui/bitmap.cpp gui/tabview.cpp
   gui/colors.cpp gui/view/view.cpp gui/view/view_geometry.cpp gui/view/view_paint.cpp
-  gui/view/view_colors.cpp gui/view/view_style.cpp gui/vectorimage.cpp gui/view/view_text.cpp gui/view/view_tooltip.cpp gui/view/view_events.cpp
+  gui/view/view_colors.cpp gui/view/view_style.cpp gui/vectorimage.cpp gui/view/view_text.cpp gui/view/view_tooltip.cpp gui/view/view_events.cpp gui/view/view_layout.cpp gui/layout.cpp
   gui/window/window.cpp gui/window/window_bars.cpp gui/action.cpp gui/actionlist.cpp gui/window/window_geometry.cpp gui/window/window_shape.cpp gui/window/window_render.cpp
   gui/slider.cpp gui/scrollbar.cpp gui/spinner.cpp gui/frameview.cpp
   gui/checkbox.cpp gui/button.cpp gui/font.cpp
@@ -15,7 +15,7 @@ set(SOURCES
   gui/layoutview.cpp gui/radiobutton.cpp gui/filerequester.cpp gui/dropdownmenu.cpp
   gui/splitter.cpp gui/image.cpp gui/imageview.cpp
   gui/dayview.cpp gui/directoryview.cpp
-  gui/statusbar.cpp gui/toolbar.cpp gui/separator.cpp gui/inputbox.cpp gui/tooltip.cpp gui/toast.cpp gui/osd.cpp gui/switch.cpp gui/themecursor.cpp gui/animate.cpp gui/statefader.cpp
+  gui/statusbar.cpp gui/toolbar.cpp gui/toolbarhost.cpp gui/stackview.cpp gui/stepindicator.cpp gui/wizard.cpp gui/separator.cpp gui/inputbox.cpp gui/tooltip.cpp gui/toast.cpp gui/osd.cpp gui/switch.cpp gui/themecursor.cpp gui/animate.cpp gui/statefader.cpp
   gui/chartview.cpp gui/gaugeview.cpp gui/timelineview.cpp
   gui/calendarview.cpp gui/dateview.cpp gui/timefield.cpp gui/splash.cpp
   gui/menu/menu.cpp gui/menu/checkmenu.cpp gui/menu/radiomenu.cpp gui/menu/popupmenu.cpp

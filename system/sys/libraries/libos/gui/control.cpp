@@ -137,6 +137,7 @@ void Control::SetLabel( const String & cLabel )
 
 		m->m_cLabel = cLabel;
 		LabelChanged( m->m_cLabel );
+		InvalidateLayout();
 	}
 }
 
