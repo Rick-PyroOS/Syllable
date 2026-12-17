@@ -25,7 +25,7 @@
 #include <atheos/types.h>
 #include <util/locker.h>
 #include "layer.h"
-#include "cursoroverlay.h"
+#include "compositor.h"
 
 class TopLayer : public Layer
 {
@@ -54,40 +54,20 @@ public:
 	// pixels of each (Layer::SetTranslucentRegion()) blended over those below
 	void ComposeRegion( const os::Region& cScreen );
 
-	// Shadow screen (AppserverConfig "shadow_screen"): the TopLayer and the
-	// windows without a backbuffer draw into a copy of the screen in system
-	// memory; Present() copies what changed there to the real framebuffer
-	// (the front), the only place the mouse cursor must be hidden.  Off,
-	// everything draws straight to the framebuffer as before.  Call with
-	// g_cLayerGate closed.
-	void SetShadowScreen( bool bOn );
-	bool HasShadowScreen() const { return( m_pcShadowBitmap != NULL ); }
-	SrvBitmap* GetFrontBitmap() const { return( m_pcFrontBitmap ); }
-	// Copies the damage drawn into the shadow screen to the front.  bLate:
-	// done by the compositor tick (nobody presented it), for the metrics.
-	void Present( bool bLate = false );
-
-	// The mouse cursor drawn by the compositor (CursorOverlay), with the
-	// shadow screen on and AppserverConfig "cursor_overlay" on; otherwise
-	// the DisplayDriver's sprite.  Call with g_cLayerGate closed.
-	bool HasCursorOverlay() const { return( m_bCursorOverlay ); }
+	// The compositor (compositor.h): the shadow screen, presenting, repaint
+	// highlights and the cursor overlay.  Call with g_cLayerGate closed.
+	Compositor* GetCompositor() { return( &m_cCompositor ); }
+	void SetShadowScreen( bool bOn );	// the windows drawn again into the new target
+	bool HasShadowScreen() const { return( m_cCompositor.HasShadowScreen() ); }
+	SrvBitmap* GetFrontBitmap() const { return( m_cCompositor.GetFrontBitmap() ); }
+	void Present( bool bLate = false ) { m_cCompositor.Present( bLate ); }
+	bool HasCursorOverlay() const { return( m_cCompositor.HasCursorOverlay() ); }
 	void SetCursorOverlay( bool bOn );
-	void SetCursorImage( SrvBitmap* pcImage, const os::IPoint& cHotSpot, const os::IPoint& cPos );
-	void MoveCursorOverlay( const os::IPoint& cPos );
-
-	// The compositor tick (metrics.cpp): whether there's damage nobody
-	// presented or a repaint highlight to take away, and doing it (with
-	// g_cLayerGate closed)
-	bool NeedsTick( bigtime_t nNow );
-	void Tick( bigtime_t nNow );
+	bool NeedsTick( bigtime_t nNow ) { return( m_cCompositor.NeedsTick( nNow ) ); }
+	void Tick( bigtime_t nNow ) { m_cCompositor.Tick( nNow ); }
 private:
-	void _SetupShadow( bool bOn );
+	friend class Compositor;
 	void _SetTarget( SrvBitmap* pcTarget );
-	void _FlashRect( SrvBitmap* pcDst, const os::IRect& cRect );
-	void _ClearFlashes( bigtime_t nNow, bool bAll );
-	void _UpdateCursorMode( bool bTellDriver );
-	void _CopyToFront( os::Region& cRegion, bool bFlash, bool bCursorMoved, int* pnRects, int64* pnPixels );
-	void _DrawCursor( const os::IRect& cRect );
 
 	os::Region* _GetOpaqueRegion( Layer* pcChild ) const;
 	os::Region* _GetTranslucentRegion( Layer* pcChild ) const;
@@ -97,23 +77,7 @@ private:
 	os::Region* m_pcPrevTranslucentReg;	// The same before the last region rebuild
 	bool m_bComposeTranslucent;		// Regions rebuilt: compose both after the update
 
-	SrvBitmap* m_pcFrontBitmap;		// The framebuffer (g_pcScreenBitmap)
-	SrvBitmap* m_pcShadowBitmap;		// Its copy in system memory, or NULL
-	int m_nPresentHold;			// > 0: an outer call presents (UpdateRegions())
-	bool m_bNoFlash;			// Clearing highlights: draw none
-
-	// Repaint highlights (AppserverConfig "show_repaints"): screen rects
-	// blended yellow, taken away 250 ms after
-	struct Flash_s
-	{
-		os::IRect cRect;
-		bigtime_t nTime;
-	};
-	std::vector<Flash_s> m_cFlashes;
-	os::Locker m_cFlashLock;
-
-	CursorOverlay m_cCursor;
-	bool m_bCursorOverlay;			// m_cCursor is the mouse cursor
+	Compositor m_cCompositor;
 };
 
 #endif

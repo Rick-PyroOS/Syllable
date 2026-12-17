@@ -6,7 +6,7 @@
 syllable_program(appserver
   SOURCES ddriver.cpp ddline.cpp ddmemory.cpp event.cpp vesadrv.cpp server.cpp input.cpp
           config.cpp keyboard.cpp sapplication.cpp swindow.cpp
-          layer.cpp toplayer.cpp metrics.cpp cursoroverlay.cpp render.cpp bitmap.cpp crdtrans.cpp sfont.cpp fontnode.cpp
+          layer.cpp toplayer.cpp compositor.cpp metrics.cpp cursoroverlay.cpp render.cpp bitmap.cpp crdtrans.cpp sfont.cpp fontnode.cpp
           wndborder.cpp desktop.cpp winselect.cpp sprite.cpp clipboard.cpp
           windowdecorator.cpp defaultdecorator.cpp graphics_cairo.cpp cursors.cpp
   OPTIONS -fexceptions -ffast-math -O2
