@@ -8,6 +8,18 @@
 #include <gui/action.h>
 #include <gui/actionlist.h>
 #include <gui/textfield.h>
+#include <gui/toolbarhost.h>
+#include <gui/wizard.h>
+#include <gui/layout.h>
+#include <gui/radiobutton.h>
+#include <gui/animate.h>
+#include <gui/tabview.h>
+#include <gui/dropdownmenu.h>
+#include <gui/checkbox.h>
+#include <memory>
+#include <algorithm>
+#include <functional>
+#include <vector>
 
 BarsLayoutView::BarsLayoutView(const os::Rect& cFrame) : BaseView(cFrame){
 	m_pcStatusBar = NULL;
@@ -35,7 +47,30 @@ static void open_bars_window(){
 		.SetCheckable(true).SetRadioGroup("align").SetHandler([pcStatus](os::Action&){ pcStatus->SetText("status", "Centred"); }));
 	pcWindow->GetActionList().SetSeparatorBefore("Format", "left", NULL);
 	pcWindow->BuildMenuBar();
-	pcWindow->BuildToolBar(pcWindow->GetActionList().FilterTo("Edit", "Format", NULL));
+	pcWindow->BuildToolBar(pcWindow->GetActionList().FilterTo("Edit", NULL));
+	// More toolbars in the window's bands: drag them by their grips (to
+	// the left or right edge too), right-click one for the list
+	os::ToolBar* pcFormat = new os::ToolBar("format", "Format");
+	pcFormat->AddAction(pcWindow->FindAction("bold"));
+	pcFormat->AddSeparator();
+	pcFormat->AddAction(pcWindow->FindAction("left"));
+	pcFormat->AddAction(pcWindow->FindAction("center"));
+	pcWindow->GetToolBars()->AddToolBar(pcFormat, 0);
+	os::ToolBar* pcFile = new os::ToolBar("file", "File");
+	os::Menu* pcNewMenu = new os::Menu(os::Rect(), "New", os::ITEMS_IN_COLUMN);
+	pcNewMenu->AddAction("Text document", [pcStatus](os::Action&){ pcStatus->SetText("status", "New text document"); });
+	pcNewMenu->AddAction("Spreadsheet", [pcStatus](os::Action&){ pcStatus->SetText("status", "New spreadsheet"); });
+	os::Action* pcNew = new os::Action("File", "new", "_New", (os::Message*)NULL);
+	pcNew->SetIcon("document-new").SetShortcut("CTRL+N").SetHandler([pcStatus](os::Action&){ pcStatus->SetText("status", "New document"); });
+	pcWindow->AddAction(pcNew);
+	pcFile->AddAction(pcNew, pcNewMenu);
+	pcFile->AddAction("Open", "document-open", [pcStatus](os::Action&){ pcStatus->SetText("status", "Open..."); });
+	pcFile->AddAction("Save", "document-save", [pcStatus](os::Action&){ pcStatus->SetText("status", "Saved"); });
+	pcWindow->GetToolBars()->AddToolBar(pcFile, 1);
+	os::ToolBar* pcFind = new os::ToolBar("find", "Find");
+	pcFind->AddWidget(new os::TextField(os::Rect(), "find_text", "", NULL), 140, os::ToolBar::TB_FREE_WIDTH);
+	pcFind->AddAction("Find", "edit-find", [pcStatus](os::Action&){ pcStatus->SetText("status", "Find"); });
+	pcWindow->GetToolBars()->AddToolBar(pcFind, 1);
 	// Hidden from the toolbar and the menu alike
 	pcWindow->FindAction("delete")->SetVisible(false);
 	os::Rect cContent = pcWindow->GetContentView()->GetBounds();
@@ -47,6 +82,82 @@ static void open_bars_window(){
 	pcWindow->Unlock();
 	pcWindow->Show();
 	pcWindow->MakeFocus();
+}
+
+static os::StringView* page_label(const char* pzText);
+
+// A wizard page whose views go down it (a column layout), no wider than 360
+class DemoPage : public os::WizardPage {
+public:
+	DemoPage(const char* pzName, const char* pzTitle, const char* pzSubtitle) : os::WizardPage(pzName, pzTitle, pzSubtitle) {
+		m_pcLayout = new os::GroupLayout(os::VERTICAL, 8.0f);
+		SetLayout(m_pcLayout);
+	}
+	void Add(os::View* pcView) {
+		pcView->SetExplicitMaxSize(os::Point(360.0f, os::SIZE_UNSET));
+		m_pcLayout->AddView(pcView);
+	}
+	int m_nNext = -1;
+	std::function<void(int)> m_fnEntered;
+	virtual int NextPage() { return m_nNext; }
+	virtual void Entered(int nDirection) { if (m_fnEntered) m_fnEntered(nDirection); }
+private:
+	os::GroupLayout* m_pcLayout;
+};
+
+// Five steps: a page that must be filled in, a branch (Company only for
+// a business), a slow step (Next spins for two seconds; the name "fail"
+// makes it fail), and the end
+static void open_wizard(){
+	os::Wizard* pcWizard = new os::Wizard(os::Rect(160, 140, 799, 559), "wizard_demo", "New account");
+	pcWizard->Lock();
+	DemoPage* pcName = new DemoPage("name", "Your name", "Who is this account for? Type \"fail\" to see a step fail.");
+	os::TextField* pcNameField = new os::TextField(os::Rect(), "name_field", "", NULL);
+	pcName->Add(pcNameField);
+	pcName->SetComplete(false);
+	pcNameField->on_changed([pcName](const os::String& cText){ pcName->SetComplete(cText.size() > 0); });
+	pcName->m_fnEntered = [pcNameField](int){ pcNameField->MakeFocus(); };
+
+	DemoPage* pcKind = new DemoPage("kind", "Kind of account", "A business account asks for the company's name.");
+	os::RadioButton* pcPersonal = new os::RadioButton(os::Rect(), "personal", "Personal", NULL);
+	os::RadioButton* pcBusiness = new os::RadioButton(os::Rect(), "business", "Business", NULL);
+	pcPersonal->SetValue(true);
+	pcKind->Add(pcPersonal);
+	pcKind->Add(pcBusiness);
+	pcPersonal->on_toggled([pcKind](bool bOn){ if (bOn) pcKind->m_nNext = 3; });
+	pcBusiness->on_toggled([pcKind](bool bOn){ if (bOn) pcKind->m_nNext = -1; });
+	pcKind->m_nNext = 3;
+
+	DemoPage* pcCompany = new DemoPage("company", "Company", "The name the invoices go to.");
+	pcCompany->Add(new os::TextField(os::Rect(), "company_field", "", NULL));
+
+	DemoPage* pcSetUp = new DemoPage("setup", "Set up", "");
+	pcSetUp->Add(page_label("Next makes the account. That takes a moment: the Next button shows it is working, and Back waits."));
+
+	DemoPage* pcDone = new DemoPage("done", "Done", "");
+	pcDone->Add(page_label("The account is ready."));
+
+	pcWizard->AddPage(pcName);
+	pcWizard->AddPage(pcKind);
+	pcWizard->AddPage(pcCompany);
+	pcWizard->AddPage(pcSetUp);
+	pcWizard->AddPage(pcDone);
+	pcWizard->SetCancelConfirm("Stop making the account? Nothing has been saved.");
+	pcWizard->on_next([pcWizard, pcNameField](int nPage){
+		if (nPage != 3)
+			return os::STEP_CONTINUE;
+		bool bFail = pcNameField->GetText() == "fail";
+		os::animate(0.0f, 1.0f, [](float){}).force().over(2000).owner(pcWizard->GetView()).then([pcWizard, bFail](){
+			if (bFail)
+				pcWizard->Fail("The server didn't answer. Check the connection and try again.");
+			else
+				pcWizard->Proceed();
+		});
+		return os::STEP_WAIT;
+	});
+	pcWizard->Unlock();
+	pcWizard->Show();
+	pcWizard->MakeFocus();
 }
 
 static os::StringView* page_label(const char* pzText){
@@ -81,8 +192,18 @@ void BarsLayoutView::layout(){
 	pcBarsNode->AddChild(new os::VLayoutSpacer("", 8, 8));
 	os::Button* pcBarsWindow = new os::Button(os::Rect(), "bars_window", "Window with bars...", NULL);
 	pcBarsWindow->on_click([](){ open_bars_window(); });
-	os::LayoutNode* pcBarsWindowNode = pcBarsNode->AddChild(pcBarsWindow, 0.0f);
+	os::Button* pcWizard = new os::Button(os::Rect(), "wizard_window", "Wizard...", NULL);
+	pcWizard->on_click([](){ open_wizard(); });
+	os::HLayoutNode* pcWindowsRow = new os::HLayoutNode("windows_row");
+	os::LayoutNode* pcBarsWindowNode = pcWindowsRow->AddChild(pcBarsWindow, 0.0f);
 	pcBarsWindowNode->LimitMaxSize(pcBarsWindow->GetPreferredSize(false));
+	pcWindowsRow->AddChild(new os::HLayoutSpacer("", 8, 8));
+	os::LayoutNode* pcWizardNode = pcWindowsRow->AddChild(pcWizard, 0.0f);
+	pcWizardNode->LimitMaxSize(pcWizard->GetPreferredSize(false));
+	pcWindowsRow->AddChild(new os::HLayoutSpacer(""));
+	pcWindowsRow->LimitMaxSize(os::Point(os::COORD_MAX, pcWizard->GetPreferredSize(false).y));
+	pcWindowsRow->SetWeight(0.0f);
+	pcBarsNode->AddChild(pcWindowsRow);
 	pcBarsFrame->SetRoot(pcBarsNode);
 	root->AddChild(pcBarsFrame, 0.0f);
 	root->AddChild(new os::VLayoutSpacer("", 8, 8));
@@ -143,13 +264,80 @@ void BarsLayoutView::layout(){
 	root->AddChild(pcRow);
 	root->AddChild(new os::VLayoutSpacer("", 8, 8));
 
-	// A tab view beside a note, with a splitter between them
+	// A tab view beside its settings, with a splitter between them
 	os::TabView* pcTabs = new os::TabView(os::Rect(), "tabs", os::CF_FOLLOW_ALL);
-	pcTabs->AppendTab("General", page_label("A tab view's pages. The tabs are rounded; the current one is a raised card."));
-	pcTabs->AppendTab("Appearance", page_label("Each tab's header is a layout view: an icon or a close button can go in it."));
-	pcTabs->AppendTab("Advanced", page_label("Use the arrow keys, Home and End to move between tabs."));
-	os::StringView* pcNote = page_label("Drag the bar between the tab view and this note.");
-	os::Splitter* pcSplitter = new os::Splitter(os::Rect(0, 0, 600, 120), "splitter", pcTabs, pcNote, os::HORIZONTAL);
+	pcTabs->AppendTab("General", page_label("A tab view's pages. The tabs are rounded; the current one is a raised card that slides to the tab you pick."));
+	pcTabs->AppendTab("Appearance", page_label("Tabs can have an icon, buttons, a menu and a close button. Closed tabs fold away; new ones open out."));
+	pcTabs->AppendTab("Advanced", page_label("Use the arrow keys, Home and End to move between tabs. Right-click a tab, or click its arrow, for its menu."));
+	pcTabs->GetTab(0)->SetIcon("preferences-system");
+	pcTabs->GetTab(1)->SetIcon("document-open");
+	pcTabs->GetTab(2)->SetIcon("document-save");
+	pcTabs->GetTab(0)->SetClosable(false);	// The first one stays
+	pcTabs->SetTabsClosable(true);
+	pcTabs->SetNewTabButton(true);
+	pcTabs->SetTabListButton(true);
+	// The last tab has a menu, and a button of its own
+	os::Menu* pcTabMenu = new os::Menu(os::Rect(), "tab_menu", os::ITEMS_IN_COLUMN);
+	pcTabMenu->AddAction("Close other tabs", [pcTabs](os::Action&) {
+		for (int i = pcTabs->GetTabCount() - 1; i >= 0; i--)
+			if (i != int(pcTabs->GetSelection()) && pcTabs->GetTab(i)->IsClosable())
+				pcTabs->CloseTab(i);
+	});
+	pcTabMenu->AddAction("Move to the end", [pcTabs](os::Action&) {
+		const int i = pcTabs->GetSelection();
+		const os::String cTitle = pcTabs->GetTabTitle(i);
+		os::View* pcPage = pcTabs->DeleteTab(i);
+		pcTabs->SetSelection(pcTabs->AppendTab(cTitle, pcPage));
+	});
+	pcTabMenu->SetTargetForItems(pcTabs);
+	pcTabs->GetTab(2)->SetMenu(pcTabMenu);
+	pcTabs->GetTab(2)->SetMenuButton(true);
+	// A copy of the tab, from a button on it
+	pcTabs->GetTab(1)->AddButton("edit-copy", "Copy this tab", [pcTabs]() {
+		pcTabs->SetSelection(pcTabs->AppendTab("Appearance (copy)", page_label("A copy of the Appearance tab.")));
+	});
+	auto pnNew = std::make_shared<int>(1);
+	pcTabs->on_new_tab([pcTabs, pnNew]() {
+		os::String cTitle;
+		cTitle.Format("New tab %d", (*pnNew)++);
+		pcTabs->SetSelection(pcTabs->AppendTab(cTitle, page_label("A new tab. Close it with its close button or a middle click.")));
+	});
+
+	os::LayoutView* pcSettings = new os::LayoutView(os::Rect(), "tab_settings");
+	os::VLayoutNode* pcSettingsNode = new os::VLayoutNode("tab_settings_node");
+	pcSettingsNode->SetBorders(os::Rect(10, 4, 4, 4));
+	os::DropdownMenu* pcSide = new os::DropdownMenu(os::Rect(), "tab_side");
+	pcSide->SetReadOnly(true);
+	pcSide->AppendItem("Tabs on top");
+	pcSide->AppendItem("Tabs on the bottom");
+	pcSide->AppendItem("Tabs on the left");
+	pcSide->AppendItem("Tabs on the right");
+	pcSide->SetSelection(0, false);
+	pcSide->on_selection_changed([pcTabs](int n, bool bFinal) {
+		static const os::alignment aeSides[] = { os::ALIGN_TOP, os::ALIGN_BOTTOM, os::ALIGN_LEFT, os::ALIGN_RIGHT };
+		if (bFinal && n >= 0 && n < 4)
+			pcTabs->SetTabSide(aeSides[n]);
+	});
+	os::CheckBox* pcClose = new os::CheckBox(os::Rect(), "tab_close", "Close buttons", NULL);
+	pcClose->SetValue(true, false);
+	pcClose->on_toggled([pcTabs](bool b) { pcTabs->SetTabsClosable(b); });
+	os::CheckBox* pcNew = new os::CheckBox(os::Rect(), "tab_new", "New tab button", NULL);
+	pcNew->SetValue(true, false);
+	pcNew->on_toggled([pcTabs](bool b) { pcTabs->SetNewTabButton(b); });
+	os::CheckBox* pcList = new os::CheckBox(os::Rect(), "tab_list", "List of tabs", NULL);
+	pcList->SetValue(true, false);
+	pcList->on_toggled([pcTabs](bool b) { pcTabs->SetTabListButton(b); });
+	os::View* apcSettings[] = { pcSide, pcClose, pcNew, pcList };
+	for (int i = 0; i < 4; i++) {
+		os::LayoutNode* pcNode = pcSettingsNode->AddChild(apcSettings[i], 0.0f);
+		pcNode->LimitMaxSize(os::Point(220, apcSettings[i]->GetPreferredSize(false).y));
+		pcNode->SetHAlignment(os::ALIGN_LEFT);
+		pcSettingsNode->AddChild(new os::VLayoutSpacer("", 4, 4));
+	}
+	pcSettingsNode->AddChild(new os::VLayoutSpacer(""));
+	pcSettings->SetRoot(pcSettingsNode);
+
+	os::Splitter* pcSplitter = new os::Splitter(os::Rect(0, 0, 600, 120), "splitter", pcTabs, pcSettings, os::HORIZONTAL);
 	pcSplitter->SetSplitRatio(0.7f);
 	os::LayoutNode* pcSplitNode = root->AddChild(pcSplitter, 1.0f);
 	pcSplitNode->ExtendMinSize(os::Point(300, 90));

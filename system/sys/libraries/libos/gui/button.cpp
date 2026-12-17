@@ -935,3 +935,8 @@ bool Button::remove_handler( HandlerId nId )
 		return true;
 	return View::remove_handler( nId );
 }
+
+Point Button::GetMaxSize() const
+{
+	return GetPreferredSize( false );
+}

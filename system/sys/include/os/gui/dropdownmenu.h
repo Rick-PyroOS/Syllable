@@ -179,7 +179,7 @@ private:
 
 	class DropdownView;
     friend class DropdownView;
-    enum { ID_MENU_CLOSED = 1 };
+    enum { ID_MENU_CLOSED = 1, ID_CHOSEN = 2 };
 
 	void	_Chosen( int nItem, bool bFinal );
 	void	_EditChanged( bool bFinal );

@@ -72,6 +72,14 @@ public:
 	uint32 m_nFlags;
 	int m_nHideCount;
 	int m_nOwnHides;	// Show( false ) calls on this view not yet undone
+
+	// Layout (view_layout.cpp)
+	Layout* m_pcLayout;		// SetLayout(): lays out the children
+	Point m_cExplicitMin, m_cExplicitMax, m_cExplicitPreferred;
+	LayoutAlignment m_cExplicitAlignment;
+	bool m_bExplicitAlignment;
+	bool m_bLayoutValid;	// The children are where m_pcLayout puts them
+	bool m_bInLayout;		// m_pcLayout is placing them
 	int m_nMouseMoveRun;
 	int m_nMouseMode;	/* Record wether the mouse was inside or outside
 				 * the bounding box during the last mouse event */

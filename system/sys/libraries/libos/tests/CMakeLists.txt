@@ -43,7 +43,7 @@ set_target_properties(libos_tests PROPERTIES NO_SYSTEM_FROM_IMPORTED ON)
 syllable_program(libos_gui_tests OUTPUT_NAME LibosGuiTests
   SOURCES gui_test_main.cpp view_callbacks_test.cpp itemlist_test.cpp itemlist_lists_test.cpp itemlist_icons_test.cpp toast_osd_test.cpp switch_test.cpp splitter_test.cpp svg_raster_test.cpp animate_test.cpp view_show_test.cpp chart_test.cpp
           textarea_test.cpp richtextcontrol_test.cpp codeeditor_test.cpp
-          controls_test.cpp tooltip_test.cpp layout_test.cpp dayview_test.cpp menu_test.cpp window_bars_test.cpp statefader_test.cpp viewstyle_test.cpp vectorimage_test.cpp
+          controls_test.cpp tabview_test.cpp tooltip_test.cpp layout_test.cpp dayview_test.cpp menu_test.cpp window_bars_test.cpp toolbar_test.cpp wizard_test.cpp layoutbuilder_test.cpp statefader_test.cpp viewstyle_test.cpp vectorimage_test.cpp
           ../graphics/tests/host/textengine_test.cpp
           ../graphics/tests/host/textengine_rich_test.cpp
           ../graphics/tests/host/textmarkdown_test.cpp

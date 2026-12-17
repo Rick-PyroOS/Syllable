@@ -116,6 +116,8 @@ void View::SetFrame( const Rect & cRect, bool bNotifyServer )
 
 	if( cSize.x || cSize.y )
 	{
+		if( m->m_pcLayout != NULL )
+			_DoLayout();
 		FrameSized( cSize );
 	}
 	if( cMove.x || cMove.y )

@@ -13,6 +13,7 @@
 #include <util/locker.h>
 #include <util/shortcutkey.h>
 #include <gui/actionlist.h>
+#include <gui/toolbarhost.h>
 
 using namespace os;
 
@@ -90,6 +91,11 @@ class Window::Private
 		m_pcIconImage = NULL;
 		m_pcMenuBar = NULL;
 		m_pcToolBar = NULL;
+		for( int i = 0; i < 4; ++i )
+		{
+			m_apcToolBarHosts[i] = NULL;
+			m_abHostHidden[i] = false;
+		}
 		m_pcStatusBar = NULL;
 		m_pcContentView = NULL;
 		m_nBarsHidden = 0;
@@ -106,7 +112,9 @@ class Window::Private
 	BitmapImage* m_pcIconImage;	// SetIcon( Image* )'s pixels, while the appserver uses them
 	bool m_bIconSet;		// SetIcon() was called: no application icon
 	Menu* m_pcMenuBar;		// The bars, when made; children of the top view
-	ToolBar* m_pcToolBar;
+	ToolBar* m_pcToolBar;	// The main one, in the top host
+	ToolBarHost* m_apcToolBarHosts[4];	// By alignment: ALIGN_LEFT, RIGHT, TOP, BOTTOM
+	bool m_abHostHidden[4];	// We hid them (Show( false ))
 	StatusBar* m_pcStatusBar;
 	View* m_pcContentView;	// Under the bars: AddChild() puts views here
 	uint32 m_nBarsHidden;	// WND_MENUBAR etc. hidden with SetBarsVisible()
