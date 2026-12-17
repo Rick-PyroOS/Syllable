@@ -20,9 +20,11 @@ static const bool		 DEFAULT_MOUSE_SWAP_BUTTONS		= false;
 // A filter that is not in the list is not loaded, at start-up or when it is
 // copied into the folder. The list ends with NULL.
 static const char* const SETTINGS_ENABLED_FILTERS		= "enabled_filters";
-// None by default: Voyeur (the event viewer, a debugging aid) is turned on
-// from Preferences > InputAddons when it is wanted.
-static const char* const DEFAULT_ENABLED_FILTERS[]		= { NULL };
+// Shortcuts (global keyboard shortcuts, filters/shortcuts) is on by default.
+// Voyeur (the event viewer, a debugging aid) is turned on from Preferences >
+// InputAddons when it is wanted.  A settings file that already has the list
+// keeps it: there, shortcuts is turned on from InputAddons too.
+static const char* const DEFAULT_ENABLED_FILTERS[]		= { "shortcuts", NULL };
 
 // Devices and input methods are loaded unless they are in these lists (file
 // names in INPUTSERVER_DEVICES_DIR / INPUTSERVER_METHODS_DIR). Both are empty

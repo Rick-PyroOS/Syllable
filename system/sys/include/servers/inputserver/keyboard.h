@@ -49,6 +49,9 @@ void		SetKeyRepeatTiming( bigtime_t nDelay, bigtime_t nRepeat );	/* ms, like Inp
 void		SetInitialLocks( uint32 nLocks );
 void		TranslateKeyEvent( Message* pcEvent );
 Message*	PollKeyRepeat( void );
+/* Stop repeating nKeyCode (a raw key, bit 7 clear) if it is the key being
+   repeated: a filter swallowed its key-down */
+void		CancelKeyRepeat( int nKeyCode );
  
 } // namespace os
  

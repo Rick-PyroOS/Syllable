@@ -44,10 +44,15 @@ status_t InputServerFilter::Activate( bool bActivate )
 	return EOK;
 }
 
-MessageFilterResult InputServerFilter::Filter( Message* pcMessage, MessageList tOutList )
+MessageFilterResult InputServerFilter::Filter( Message* pcMessage, MessageList& tOutList )
 {
 	//CALLED();
 	return MF_DISPATCH_MESSAGE;
+}
+
+status_t InputServerFilter::HandleRequest( Message* pcRequest, Message* pcReply )
+{
+	return -ENOSYS;
 }
 
 status_t InputServerFilter::InitCheck( void )

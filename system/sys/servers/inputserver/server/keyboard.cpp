@@ -448,6 +448,17 @@ Message* os::PollKeyRepeat( void )
 	return pcEvent;
 }
 
+void os::CancelKeyRepeat( int nKeyCode )
+{
+	g_cKeyStateLock.Lock();
+	if( g_nLastKey != 0 && g_nLastKey == ( nKeyCode & 0x7f ) )
+	{
+		g_nKeyDownTime = 0;
+		g_nLastKey = 0;
+	}
+	g_cKeyStateLock.Unlock();
+}
+
 bool os::SetKeymap( String& cKeymapPath )
 {
 	FILE *hFile = fopen( cKeymapPath.c_str(), "r" );

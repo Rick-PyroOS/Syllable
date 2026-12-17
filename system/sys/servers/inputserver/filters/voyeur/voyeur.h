@@ -17,12 +17,12 @@ public:
 	Voyeur( void );
 	~Voyeur();
 	
-	MessageFilterResult Filter( Message* pcMessage, MessageList tOutList );
+	MessageFilterResult Filter( Message* pcMessage, MessageList& tOutList );
 	status_t InitCheck( void );
 	
 private:
 	VoyeurWindow*	m_pcWindow;
-	bool			m_bLCtrl, m_bRCtrl, m_bLAlt, m_bRAlt;	// for Ctrl+Alt+V
+	bool			m_bSwallowedV;	// Ctrl+Alt+V's key-down was ours, so its key-up is too
 };
 
 
