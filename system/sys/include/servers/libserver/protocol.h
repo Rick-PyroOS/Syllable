@@ -26,10 +26,14 @@
 #define INIT_SERVICE_ENV	"INIT_SERVICE"
 /** ... and the pid init started it with (getpid() in the child, decimal).
    The environment is inherited, so every program a service starts (every
-   application the user runs from dlogin's session, say) has INIT_SERVICE
+   application the user runs from the desktop, say) has INIT_SERVICE
    too; this tells the service itself from its children
    (os::ServerLog, libsyslog). */
 #define INIT_SERVICE_PID_ENV	"INIT_SERVICE_PID"
+/** ... and the port of the supervisor that started it, when it isn't init:
+   "l:loginserver" for a session service.  A server's M_SERVER_READY goes
+   there (os::server_ready()); unset, it goes to l:init_server. */
+#define INIT_SUPERVISOR_ENV	"INIT_SUPERVISOR"
 
 /** Where the service files are */
 #define INIT_SERVICE_DIR	"/system/config/services"
@@ -87,14 +91,18 @@ enum
 	   per changed service; "snapshot" (bool) on the first one */
 	INIT_SERVICE_CHANGED,
 
-	/** Who is logged in, from the program that runs the session (dlogin now,
-	   loginserver later): "user" (string; "" or none: nobody), "uid", "gid"
-	   (int32), "home" (string).  init sends them with
-	   M_SERVER_SAVE_USER_CONFIG at a logout or shutdown.  Reply: none but
-	   "error". */
+	/** Who is logged in, from the program that runs the session
+	   (loginserver; dlogin under the old boot): "user" (string; "" or none:
+	   nobody), "uid", "gid" (int32), "home" (string), and "manager"
+	   (string, optional): the session manager's port, LOGIN_SERVER_PORT.
+	   With no manager init sends the user's M_SERVER_SAVE_USER_CONFIG to
+	   the servers at a logout or shutdown.  With one, init sends the
+	   manager INIT_SESSION_ENDING when the logout or shutdown begins and
+	   leaves the user's config to it.  Reply: none but "error". */
 	INIT_SET_SESSION,
-	/** Reply: "user" ("" for nobody), "uid", "gid", "home", and "shutdown"
-	   (int32): the logout or shutdown under way (INIT_SHUTDOWN_*), or -1 */
+	/** Reply: "user" ("" for nobody), "uid", "gid", "home", "manager", and
+	   "shutdown" (int32): the logout or shutdown under way
+	   (INIT_SHUTDOWN_*), or -1 */
 	INIT_GET_SESSION,
 
 	/** The log records init keeps (the last 64 KB of each service's output,
@@ -111,8 +119,47 @@ enum
 	   has neither a service nor records for. */
 	INIT_GET_LOG,
 
+	/** From init to the session manager (INIT_SET_SESSION's "manager"), no
+	   reply: a logout or shutdown has begun, "action" (int32,
+	   INIT_SHUTDOWN_*).  The appserver is closing the applications; the
+	   manager stops restarting the session's services, stops them once the
+	   desktop has gone, and saves the user's config. */
+	INIT_SESSION_ENDING,
+
 	/** init's own internal timer and child messages (not for clients) */
 	INIT_PRIVATE_FIRST = 2000000300
+};
+
+/** loginserver: authentication, the session, and each user's session
+   services (Sections 2.14 and 2.15 of the init-server design).  dlogin is
+   its login window.  Its port also answers INIT_LIST_SERVICES,
+   INIT_GET_SERVICE, INIT_START_SERVICE, INIT_STOP_SERVICE and
+   INIT_RESTART_SERVICE for the session services, with init's fields (the
+   names are the service files' in SESSION_SERVICE_DIR and the user's
+   SESSION_USER_SERVICE_DIR).  INIT_GET_SERVICE takes an optional "uid"
+   (int32): -ENOENT when that user isn't the one logged in. */
+#define LOGIN_SERVER_NAME	"loginserver"
+#define LOGIN_SERVER_PORT	"l:loginserver"
+
+enum
+{
+	/** From the login window: "user", "password" (strings).  Reply
+	   "error": 0 (the session is starting: the window should go), -ENOENT
+	   (no such user), -EACCES (wrong password), -EBUSY (a session is
+	   already running or ending); "reason" (string) on error. */
+	LOGIN_AUTHENTICATE = 2000000600,
+	/** Reply: "user" ("" for nobody), "uid", "gid", "home", "state" (int32,
+	   login_session_state) */
+	LOGIN_GET_SESSION
+};
+
+/** Where the session is (LOGIN_GET_SESSION) */
+enum login_session_state
+{
+	LOGIN_STATE_NONE = 0,		/**< nobody logged in: the login window is up */
+	LOGIN_STATE_STARTING,		/**< logging in: the servers are loading the user's settings */
+	LOGIN_STATE_ACTIVE,			/**< the session services are running */
+	LOGIN_STATE_ENDING			/**< logging out: stopping them, saving the user's settings */
 };
 
 /** M_SYSTEM_SHUTDOWN (<syllable/messages.h>) to l:init_server ends the session

@@ -29,8 +29,8 @@ SERVER_MAIN( MyServer )
 | CMake | `syllable_server( ... SERVICE x.service )` | add `SESSION` |
 
 The `IsUnderInit()` rule matters: everything the desktop session starts
-inherits dlogin's `INIT_SERVICE`, and without the pid check a user server
-would send `M_SERVER_READY` to init claiming to be dlogin.
+inherits the desktop's `INIT_SERVICE`, and without the pid check a user server
+would send `M_SERVER_READY` to loginserver claiming to be the desktop.
 
 ## Clients
 
@@ -44,26 +44,32 @@ os::ServerLink cLink( "my_server", "my_server", os::ServerLink::PER_USER, nUid )
 cLink.SetUid( nOtherUid );   // or retarget later
 ```
 
-`Connect()` on a per-user link fails at once with -ENOENT if the port isn't
-there (nobody supervises user servers yet, so there's nobody to ask whether
-it is starting), and `WatchRestarts()` returns -ENOSYS. Both change when
-loginserver exists.
+When the port isn't there, `Connect()` on a per-user link asks loginserver
+about the session service, as a system link asks init: it waits while the
+server is starting, and fails with -ENOENT when that user isn't logged in or
+has no such service, or -ECONNREFUSED when it has stopped or failed.
+`WatchRestarts()` still returns -ENOSYS (loginserver doesn't take
+`INIT_WATCH` yet).
 
 ## Trying it in QEMU
 
-Nothing starts user servers yet (that's loginserver, M6a), so start it by
-hand, as the user, from a Terminal:
+loginserver starts it at every login, as the user who logged in, and stops
+it at logout. From a Terminal:
 
 ```
-/system/servers/user_example_server &
+service session                  # you, and your session services: user_example ready
 user_example whoami              # port l:user_example:<your uid>, config ~/Settings/user_example
 user_example greet Rick          # hello, Rick
 user_example set-greeting howdy  # saved in ~/Settings/user_example
 user_example greet Rick          # howdy, Rick
 /system/servers/user_example_server   # a second copy: exits 1, "already taken"
+service session restart user_example  # loginserver restarts it (new pid)
 ```
 
-Two users at once: as root (`su`), start another copy. It gets
+To turn it off for one user, put `enabled = false` in
+`~/Settings/Session/user_example` (read at the next login).
+
+Two users at once: as root (`su`), start another copy by hand. It gets
 `l:user_example:0` and doesn't clash with yours. Root can then reach either:
 
 ```
@@ -72,13 +78,11 @@ user_example --uid 1000 greet    # the other user's server, their greeting
 user_example --uid 1000 quit
 ```
 
-## Still missing (M6a and the rest of M8)
+## Still missing
 
-- loginserver, to start `/system/config/session/*` and
-  `~/Settings/Session/*` as the user at login and stop them at logout,
-  using init's supervision code moved into libserver.
 - The session services as init sub-services (`session/<name>`) in
-  `service list` and the Services app.
-- A way for root servers to find the active session's uid (until
-  loginserver: `INIT_GET_SESSION`).
-- `M_SERVER_LOAD_USER_CONFIG` at login (dlogin's `BecomeUser()` stopgap).
+  `service list` and the Services app (`service session` lists them for
+  now).
+- `INIT_WATCH` on loginserver, for `WatchRestarts()` on a per-user link.
+- A way for root servers to find the active session's uid: ask
+  `INIT_GET_SESSION` (or loginserver's `LOGIN_GET_SESSION`).

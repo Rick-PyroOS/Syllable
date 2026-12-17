@@ -1019,15 +1019,17 @@ void AppServer::Run( void )
 
 /* An application the session's end closes.  Servers
    (os::Application::APP_SERVER: the input server, an os::GuiServer) stay:
-   init_server runs them, not the session.  So do dlogin, the media server
-   and the registrar, and the desktop, which is closed last. */
+   init_server runs them, not the session.  So do the login window
+   (loginwindow, and dlogin under the old boot), the media server and the
+   registrar, and the desktop, which is closed last. */
 static bool is_session_app( SrvApplication* pcApp )
 {
 	return !( pcApp->IsServer() ||
 			  pcApp->GetName() == "application/syllable-Desktop" ||
 			  pcApp->GetName() == "media_server" ||
 			  pcApp->GetName() == "registrar" ||
-			  pcApp->GetName() == "application/x-vnd.syllable-login_application" );
+			  pcApp->GetName() == "application/x-vnd.syllable-login_application" ||
+			  pcApp->GetName() == "application/x-vnd.pyro-loginwindow" );
 }
 
 /* Is the desktop still there? */

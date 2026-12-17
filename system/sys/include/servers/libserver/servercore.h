@@ -156,8 +156,8 @@ public:
 	std::string GetPortName() const { return "l:" + MakeLooperName( m_cName, m_eScope, m_nOwnerUid ); }
 	/** True when init started it and it wasn't told --standalone.  A
 	 *  PER_USER server also needs INIT_SERVICE_PID to be its own pid: a user
-	 *  server started from the session inherits dlogin's INIT_SERVICE, and
-	 *  must not report to init as dlogin. */
+	 *  server started from the session inherits the desktop's INIT_SERVICE, and
+	 *  must not report to its supervisor as the desktop. */
 	bool IsUnderInit() const;
 	bool IsStandalone() const { return m_bStandalone; }
 	void SetStandalone( bool bStandalone ) { m_bStandalone = bStandalone; }

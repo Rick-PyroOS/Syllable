@@ -99,7 +99,7 @@ static const char *APP_PROBE_UP = "/tmp/init_test_app_probe.up";
 static const char *APP_PROBE_QUIT = "/tmp/init_test_app_probe.quit";
 
 /* The services that ship in /system/config/services, in their start order */
-static const char *SHIPPED_ORDER = "syslogserver appserver inputserver mediaserver assistant registrar dlogin startup";
+static const char *SHIPPED_ORDER = "syslogserver appserver inputserver mediaserver assistant registrar loginserver startup";
 
 static int g_nPassed = 0, g_nFailed = 0, g_nSkipped = 0;
 
@@ -1039,7 +1039,7 @@ static void test_appserver_restart()
 			"startup changes: %s; %s", join( cStartup ).c_str(), describe( s ).c_str() );
 	bool bSawStops = false;
 	for( size_t i = 0; i < cChanges.size(); i++ )
-		if( cChanges[i] == "dlogin:stopping" || cChanges[i] == "inputserver:stopping" )
+		if( cChanges[i] == "loginserver:stopping" || cChanges[i] == "inputserver:stopping" )
 			bSawStops = true;
 	result( "appserver-restart-stops-dependents", bSawStops, "changes: %s", join( cChanges ).c_str() );
 	result( "appserver-restart-input-flows", input_flows(), "no input after the appserver restart" );
@@ -2364,8 +2364,8 @@ static void test_syslog_demo()
 	std::string cFields = "]? notice: selftest serverlog fields " + cId + " [";
 	result( "syslog-demo-serverlog-fields", count_lines( cServerLog, cFields, "fruit=apple" ) == 1 &&
 			count_lines( cServerLog, cFields, "count=3" ) == 1, "got: %s", lines_with( SYSTEM_LOG, "serverlog fields " + cId ).c_str() );
-	result( "syslog-demo-not-init-test", count_lines( cSystem, " init-test[", cId ) == 0 && count_lines( cSystem, " dlogin[", cId ) == 0,
-			"a demo line went out under init-test's or dlogin's tag: %s", lines_with( SYSTEM_LOG, cId ).c_str() );
+	result( "syslog-demo-not-init-test", count_lines( cSystem, " init-test[", cId ) == 0 && count_lines( cSystem, " loginserver[", cId ) == 0,
+			"a demo line went out under init-test's or loginserver's tag: %s", lines_with( SYSTEM_LOG, cId ).c_str() );
 
 	nMissing = 0;
 	cWhy.clear();
@@ -2434,7 +2434,7 @@ static void test_services_app_log()
    the text is drawn: this can */
 static void test_services_app_screen()
 {
-	static const char *apzNames[] = { LOGGER_SERVICE, "appserver", "mediaserver", "inputserver", "dlogin", "syslogserver", "example", NULL };
+	static const char *apzNames[] = { LOGGER_SERVICE, "appserver", "mediaserver", "inputserver", "loginserver", "syslogserver", "example", NULL };
 	const char *pzDump = "/tmp/init_test_services_screen.txt";
 	const char *pzOut = "/tmp/init_test_services_screen.out";
 	for( int i = 0; apzNames[i] != NULL; i++ )
@@ -2674,7 +2674,7 @@ static void test_dbprintf_servers()
 	std::string cShown = capture( std::string( SERVICE_CMD ) + " log -n 500 appserver", &nStatus );
 	result( "dbprintf-service-log-appserver", nStatus == 0 && count_lines( cShown, "Using AppServer driver " ) >= 1, "status %d: \"%s\"",
 			nStatus, cShown.substr( 0, 300 ).c_str() );
-	static const char *apzServers[] = { "appserver", "registrar", "inputserver", "mediaserver", "dlogin", "syslogserver", NULL };
+	static const char *apzServers[] = { "appserver", "registrar", "inputserver", "mediaserver", "loginserver", "syslogserver", NULL };
 	for( int i = 0; apzServers[i] != NULL; i++ )
 	{
 		std::vector<std::string> cLines = split_lines( read_text( ( std::string( "/var/log/services/" ) + apzServers[i] + ".log" ).c_str() ) );
@@ -3017,7 +3017,7 @@ static int get_volume()
 	return nVolume;
 }
 
-/* os::Settings file dlogin reads at start (appsettings.cpp) */
+/* os::Settings file loginserver reads when it starts (its autologin) */
 static void write_autologin( bool bOn, const char *pzUser )
 {
 	unlink( AUTOLOGIN );
@@ -3050,10 +3050,12 @@ static void test_shutdown_refusals()
 	pcManager->Put();
 }
 
-/* A real session (dlogin's autologin as root), then a logout through init:
-   the applications close (one that won't is left after the timeout), the
-   desktop goes, dlogin shows the login window again, every service keeps
-   running, and a libserver server gets the user's config saved */
+/* A real session (loginserver's autologin as root), then a logout through
+   init: the applications close (one that won't is left after the timeout),
+   the desktop goes, loginserver stops the session services (the user
+   example server) and shows the login window again, every init service
+   keeps running, and a libserver server gets the user's config loaded at
+   login and saved at logout */
 static void test_logout()
 {
 	ServiceManager *pcManager = ServiceManager::Get();
@@ -3069,13 +3071,13 @@ static void test_logout()
 	ask( "screendump logout-before" );
 	snooze( 2 * SEC );
 
-	/* log in: dlogin's autologin, by restarting it */
+	/* log in: loginserver's autologin, by restarting it */
 	Svc sLogin;
-	get_svc( "dlogin", &sLogin );
+	get_svc( "loginserver", &sLogin );
 	write_autologin( true, "root" );
-	int nError = pcManager->Restart( "dlogin", &cWhy );
+	int nError = pcManager->Restart( "loginserver", &cWhy );
 	Svc sLoginNew;
-	bool bLoginBack = wait_for( "dlogin", BackWithNewPid( sLogin.m_nPid ), 20 * SEC, &sLoginNew );
+	bool bLoginBack = wait_for( "loginserver", BackWithNewPid( sLogin.m_nPid ), 20 * SEC, &sLoginNew );
 	bigtime_t nEnd = get_system_time() + 40 * SEC;
 	std::string cUser;
 	int nShutdown = -2;
@@ -3083,7 +3085,7 @@ static void test_logout()
 		snooze( 250000 );
 	write_autologin( false, NULL );
 	bool bDesktop = process_named( "desktop" ) >= 0;
-	result( "session-dlogin-tells-init", nError == 0 && bLoginBack && bDesktop && cUser == "root",
+	result( "session-loginserver-tells-init", nError == 0 && bLoginBack && bDesktop && cUser == "root",
 			"restart %d (%s), %s, desktop %d, init's session user \"%s\"", nError, cWhy.c_str(), describe( sLoginNew ).c_str(),
 			(int)bDesktop, cUser.c_str() );
 	if( !bDesktop )
@@ -3092,6 +3094,25 @@ static void test_logout()
 		return;
 	}
 	snooze( 5 * SEC );		/* the Dock and the rest of the desktop */
+
+	/* the session services: the desktop and the user example server, as
+	   root (l:user_example:0); the example server had the user's config
+	   loaded; no login window */
+	int nRootUid = psRoot != NULL ? (int)psRoot->pw_uid : 0;
+	char zUserPort[64];
+	sprintf( zUserPort, SERVER_USER_PORT_FORMAT, "user_example", nRootUid );
+	bool bUserServer = find_port( zUserPort ) >= 0;
+	result( "session-starts-user-servers", bUserServer && process_named( "user_example_server" ) >= 0,
+			"%s %s; user_example_server %d", zUserPort, bUserServer ? "there" : "missing", (int)process_named( "user_example_server" ) );
+	result( "session-login-window-gone", process_named( "loginwindow" ) < 0, "loginwindow is still running during the session" );
+	{
+		ExampleLink cLoadLink;
+		ExampleStatus sLoaded;
+		int nLoaded = example_status( &cLoadLink, &sLoaded );
+		result( "session-loads-user-config", bExample && nLoaded == 0 && sLoaded.m_cLastHook == "load" && sLoaded.m_cUser == "root",
+				"example %d, status %d: last hook \"%s\", user \"%s\"", (int)bExample, nLoaded, sLoaded.m_cLastHook.c_str(),
+				sLoaded.m_cUser.c_str() );
+	}
 
 	/* two applications: one quits when asked, one won't */
 	unlink( APP_PROBE_UP );
@@ -3143,8 +3164,14 @@ static void test_logout()
 	result( "logout-refuser-left-after-timeout", cOut.find( "x-vnd.pyro-init-test-refuser" ) != std::string::npos && nTook < 16000,
 			"took %d ms (5 s for the applications, 5 for the desktop): %s", nTook, cOut.c_str() );
 	result( "logout-desktop-gone", process_named( "desktop" ) < 0, "the desktop is still running" );
-	get_session( &cUser, &nShutdown );
+	/* loginserver ends the session once the desktop has gone: the session
+	   services stop, the servers save the user's config, then nobody */
+	nEnd = get_system_time() + 15 * SEC;
+	while( get_system_time() < nEnd && !( get_session( &cUser, &nShutdown ) == 0 && cUser.empty() && nShutdown == -1 ) )
+		snooze( 250000 );
 	result( "logout-session-over", cUser.empty() && nShutdown == -1, "init's session user \"%s\", shutdown %d", cUser.c_str(), nShutdown );
+	result( "logout-stops-user-servers", find_port( zUserPort ) < 0 && process_named( "user_example_server" ) < 0,
+			"%s still there, or user_example_server still running (%d)", zUserPort, (int)process_named( "user_example_server" ) );
 
 	/* every service as it was: same pid, still up */
 	std::vector<Svc> cAfter;
@@ -3187,9 +3214,10 @@ static void test_logout()
 	nTook = (int)( ( get_system_time() - nStart ) / 1000 );
 	result( "logout-nobody-quick", nRun == 0 && nTook < 8000, "status %d, %d ms", nRun, nTook );
 	Svc sLoginAfter;
-	get_svc( "dlogin", &sLoginAfter );
-	result( "logout-dlogin-same", sLoginAfter.m_nPid == sLoginNew.m_nPid && sLoginAfter.m_nState == INIT_STATE_READY,
+	get_svc( "loginserver", &sLoginAfter );
+	result( "logout-loginserver-same", sLoginAfter.m_nPid == sLoginNew.m_nPid && sLoginAfter.m_nState == INIT_STATE_READY,
 			"before %s; now %s", describe( sLoginNew ).c_str(), describe( sLoginAfter ).c_str() );
+	result( "logout-login-window-back", process_named( "loginwindow" ) >= 0, "no loginwindow after the logout" );
 	pcManager->Stop( EXAMPLE_SERVICE, false, &cWhy );
 	wait_for( EXAMPLE_SERVICE, StateIs( INIT_STATE_STOPPED ), 10 * SEC, &sExample );
 	pcManager->Put();

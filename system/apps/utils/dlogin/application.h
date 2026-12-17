@@ -14,6 +14,7 @@ public:
 	
 	void HandleMessage(Message*);
 	void Authorize( const String& zUserName, const String& zPassword, const String& zKeymap );
+	void LegacyAuthorize( const String& zUserName, const String& zPassword, const String& zKeymap );
 	void AutoLogin( const String& zUserName );
 	
 	void LoadSettings();

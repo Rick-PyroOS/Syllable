@@ -1,8 +1,8 @@
 /*
- *  init_server: the dependency graph (see graph.h)
+ *  libserver: the dependency graph of supervised services (see <servers/libserver/servicegraph.h>)
  */
 #include <servers/libserver/protocol.h>
-#include "graph.h"
+#include <servers/libserver/servicegraph.h>
 
 bool init_contains( const std::vector<std::string> &cList, const std::string &cItem )
 {

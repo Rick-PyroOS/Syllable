@@ -64,7 +64,7 @@ public:
 	 *    a server run by hand; an application can set its own;
 	 *  - else "app/" and the program's name in lower case
 	 *    ("app/syslogdemo").  A program a service started (an application
-	 *    run from dlogin's session) inherits INIT_SERVICE, but isn't that
+	 *    run from the desktop) inherits INIT_SERVICE, but isn't that
 	 *    service, so this is its default too. */
 	static void SetTag( const std::string &cTag );
 	/** The tag records go out with (see SetTag()) */

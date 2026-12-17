@@ -26,6 +26,8 @@
 #include <util/message.h>
 #include <util/looper.h>
 #include <util/servicemanager.h>
+#include <util/messenger.h>
+#include <servers/libserver/protocol.h>
 #include <atheos/threads.h>
 #include <atheos/msgport.h>
 #include <atheos/time.h>
@@ -52,7 +54,10 @@ static void usage()
 		"       service reboot             (the same, then reboot)\n"
 		"       service logout             (end the session; the login screen comes back)\n"
 		"                  [--close-timeout S]  (seconds the applications get to close)\n"
-		"       service session            (who init thinks is logged in)\n"
+		"       service session            (who is logged in, and their session services)\n"
+		"       service session status|start|stop|restart NAME\n"
+		"                                  (one of the session services loginserver runs\n"
+		"                                  for the user who is logged in)\n"
 		"       service debug NAME [on|off]\n"
 		"                                  (NAME's debug lines, CALLED() and SERVER_TRACE(), at level\n"
 		"                                  debug in its log, until it exits; no on/off: show it)\n"
@@ -330,6 +335,102 @@ static int do_log( ServiceManager *pcManager, int argc, char **argv )
 	return 0;
 }
 
+/* A request to loginserver (the session services): 0, or the error
+   printed and -1 */
+static int ask_loginserver( Message *pcRequest, Message *pcReply )
+{
+	port_id hLogin = find_port( LOGIN_SERVER_PORT );
+	if( hLogin < 0 )
+	{
+		fprintf( stderr, "service: loginserver isn't running (no " LOGIN_SERVER_PORT " port)\n" );
+		return -1;
+	}
+	if( Messenger( hLogin ).SendMessage( pcRequest, pcReply ) < 0 )
+	{
+		fprintf( stderr, "service: loginserver didn't answer\n" );
+		return -1;
+	}
+	int32 nError = 0;
+	std::string cReason;
+	pcReply->FindInt32( "error", &nError );
+	pcReply->FindString( "reason", &cReason );
+	return check( nError, cReason );
+}
+
+static void print_list( const std::vector<ServiceInfo> &cList )
+{
+	printf( "%-18s %-9s %6s %8s  %s\n", "SERVICE", "STATE", "PID", "RESTARTS", "" );
+	for( size_t i = 0; i < cList.size(); i++ )
+	{
+		const ServiceInfo &s = cList[i];
+		char zPid[16] = "-";
+		if( s.m_nPid >= 0 )
+			sprintf( zPid, "%d", s.m_nPid );
+		printf( "%-18s %-9s %6s %8d  %s\n", s.m_cName.c_str(), s.GetStateName(), zPid, s.m_nRestarts, s.m_cReason.c_str() );
+	}
+}
+
+/* service session [status|start|stop|restart NAME] */
+static int do_session( ServiceManager *pcManager, int argc, char **argv )
+{
+	std::string cReason;
+	if( argc < 3 )
+	{
+		std::string cUser, cHome;
+		int nUid = -1, nGid = -1;
+		if( check( pcManager->GetSession( &cUser, &nUid, &nGid, &cHome, &cReason ), cReason ) < 0 )
+			return 1;
+		if( cUser.empty() )
+		{
+			printf( "nobody is logged in\n" );
+			return 0;
+		}
+		printf( "%s (uid %d, gid %d), home %s\n", cUser.c_str(), nUid, nGid, cHome.c_str() );
+		if( find_port( LOGIN_SERVER_PORT ) < 0 )
+			return 0;		/* the old boot: dlogin runs the session */
+		Message cList( INIT_LIST_SERVICES ), cReply;
+		if( ask_loginserver( &cList, &cReply ) < 0 )
+			return 1;
+		printf( "\nsession services (loginserver):\n" );
+		print_list( ServiceInfo::ListFromMessage( cReply ) );
+		return 0;
+	}
+	std::string cCmd = argv[2];
+	if( argc < 4 )
+	{
+		usage();
+		return 1;
+	}
+	int nCode;
+	if( cCmd == "status" )
+		nCode = INIT_GET_SERVICE;
+	else if( cCmd == "start" )
+		nCode = INIT_START_SERVICE;
+	else if( cCmd == "stop" )
+		nCode = INIT_STOP_SERVICE;
+	else if( cCmd == "restart" )
+		nCode = INIT_RESTART_SERVICE;
+	else
+	{
+		usage();
+		return 1;
+	}
+	Message cRequest( nCode ), cReply;
+	cRequest.AddString( "name", argv[3] );
+	if( nCode == INIT_STOP_SERVICE && argc > 4 && strcmp( argv[4], "--with-dependents" ) == 0 )
+		cRequest.AddBool( "with_dependents", true );
+	if( ask_loginserver( &cRequest, &cReply ) < 0 )
+		return 1;
+	if( nCode == INIT_GET_SERVICE )
+	{
+		ServiceInfo cInfo;
+		cInfo.FromMessage( cReply );
+		cInfo.m_cName = argv[3];
+		print_status( cInfo );
+	}
+	return 0;
+}
+
 static int run( ServiceManager *pcManager, int argc, char **argv )
 {
 	std::string cCmd = argv[1];
@@ -340,15 +441,7 @@ static int run( ServiceManager *pcManager, int argc, char **argv )
 		std::vector<ServiceInfo> cList;
 		if( check( pcManager->ListServices( &cList, &cReason ), cReason ) < 0 )
 			return 1;
-		printf( "%-18s %-9s %6s %8s  %s\n", "SERVICE", "STATE", "PID", "RESTARTS", "" );
-		for( size_t i = 0; i < cList.size(); i++ )
-		{
-			const ServiceInfo &s = cList[i];
-			char zPid[16] = "-";
-			if( s.m_nPid >= 0 )
-				sprintf( zPid, "%d", s.m_nPid );
-			printf( "%-18s %-9s %6s %8d  %s\n", s.m_cName.c_str(), s.GetStateName(), zPid, s.m_nRestarts, s.m_cReason.c_str() );
-		}
+		print_list( cList );
 		return 0;
 	}
 	if( cCmd == "watch" )
@@ -368,17 +461,7 @@ static int run( ServiceManager *pcManager, int argc, char **argv )
 	if( cCmd == "log" )
 		return do_log( pcManager, argc, argv );
 	if( cCmd == "session" )
-	{
-		std::string cUser, cHome;
-		int nUid = -1, nGid = -1;
-		if( check( pcManager->GetSession( &cUser, &nUid, &nGid, &cHome, &cReason ), cReason ) < 0 )
-			return 1;
-		if( cUser.empty() )
-			printf( "nobody is logged in\n" );
-		else
-			printf( "%s (uid %d, gid %d), home %s\n", cUser.c_str(), nUid, nGid, cHome.c_str() );
-		return 0;
-	}
+		return do_session( pcManager, argc, argv );
 
 	if( argc < 3 )
 	{

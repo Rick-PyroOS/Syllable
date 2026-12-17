@@ -4,7 +4,7 @@
  */
 #include <servers/libserver/protocol.h>
 #include <servers/libserver/config.h>
-#include "graph.h"
+#include <servers/libserver/servicegraph.h>
 #include "test.h"
 
 using namespace os;

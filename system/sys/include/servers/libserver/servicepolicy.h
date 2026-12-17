@@ -1,20 +1,21 @@
 /*
- *  init_server: the decisions init makes about one service — reading its
- *  files, what to do when it exits (restart policy, backoff, restart limit),
- *  and which requests it refuses.  Plain functions with the time passed in
- *  and no system calls but file reads and writes, so the unit tests
- *  (tests/unit) run them on the host.  init_server.cpp does the forking,
- *  signalling, logging and messages.
+ *  libserver: the decisions a supervisor (init_server, loginserver) makes
+ *  about one service: reading its files, what to do when it exits (restart
+ *  policy, backoff, restart limit), and which requests it refuses.  Plain
+ *  functions with the time passed in and no system calls but file reads and
+ *  writes, so init's unit tests (servers/init/tests/unit) run them on the
+ *  host.  os::Supervisor (<servers/libserver/supervisor.h>) does the
+ *  forking and signalling; the supervisors do the logging and messages.
  */
-#ifndef __F_INIT_POLICY_H__
-#define __F_INIT_POLICY_H__
+#ifndef __F_SERVERS_LIBSERVER_SERVICEPOLICY_H__
+#define __F_SERVERS_LIBSERVER_SERVICEPOLICY_H__
 
 #include <string>
 #include <vector>
-#include "service_state.h"
+#include <servers/libserver/service.h>
 
 /* os::SERVER_EXIT_RESTART (<servers/libserver/server.h>, which needs the
-   GUI headers): exit with it to be restarted at once.  init_server.cpp checks
+   GUI headers): exit with it to be restarted at once.  supervisor.cpp checks
    that the two agree. */
 enum { INIT_EXIT_RESTART = 75 };
 
@@ -84,4 +85,4 @@ int init_check_option( const Service *pcService, bool bHaveEnabled, bool bHaveRe
 int init_write_override( const std::string &cPath, bool bHaveEnabled, bool bEnabled, bool bHaveRestart,
 						 const std::string &cRestart, std::string *pcReason );
 
-#endif /* __F_INIT_POLICY_H__ */
+#endif /* __F_SERVERS_LIBSERVER_SERVICEPOLICY_H__ */

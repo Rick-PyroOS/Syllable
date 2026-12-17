@@ -149,7 +149,7 @@ bool ServerCore::IsUnderInit() const
 	if( m_eScope == PER_USER )
 	{
 		/* Only if init started this very process: everything the session
-		   starts inherits dlogin's INIT_SERVICE */
+		   starts inherits the desktop's INIT_SERVICE (it was dlogin's) */
 		const char *pzPid = getenv( INIT_SERVICE_PID_ENV );
 		return pzPid != NULL && atoi( pzPid ) == (int)getpid();
 	}

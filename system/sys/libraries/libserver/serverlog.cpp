@@ -36,8 +36,8 @@ void ServerLog::SetTag( const std::string &cTag )
 
 /* Is this program the one init started as a service (INIT_SERVICE set, and
    INIT_SERVICE_PID ours), rather than a program a service started, which
-   inherited INIT_SERVICE (an application the user runs from dlogin's
-   session, a command a script runs)? */
+   inherited INIT_SERVICE (an application the user runs from the
+   desktop, a command a script runs)? */
 static bool is_init_service()
 {
 	const char *pzService = getenv( INIT_SERVICE_ENV );

@@ -1,14 +1,14 @@
 /*
- *  init_server: the dependency graph of the services (requires and wants).
- *  Plain functions over a ServiceMap, no system calls, so the unit tests
- *  (tests/unit) run them on the host.
+ *  libserver: the dependency graph of a supervisor's services (requires and
+ *  wants).  Plain functions over a ServiceMap, no system calls, so init's
+ *  unit tests (servers/init/tests/unit) run them on the host.
  */
-#ifndef __F_INIT_GRAPH_H__
-#define __F_INIT_GRAPH_H__
+#ifndef __F_SERVERS_LIBSERVER_SERVICEGRAPH_H__
+#define __F_SERVERS_LIBSERVER_SERVICEGRAPH_H__
 
 #include <string>
 #include <vector>
-#include "service_state.h"
+#include <servers/libserver/service.h>
 
 bool init_contains( const std::vector<std::string> &cList, const std::string &cItem );
 /* The items with a space between them */
@@ -41,4 +41,4 @@ std::vector<Service *> init_running_dependents( const ServiceMap &cServices, con
    (their requires only order their start; stopping one would run it again) */
 std::vector<Service *> init_dependents_to_stop( const ServiceMap &cServices, const std::string &cName );
 
-#endif /* __F_INIT_GRAPH_H__ */
+#endif /* __F_SERVERS_LIBSERVER_SERVICEGRAPH_H__ */

@@ -40,10 +40,12 @@ class Locker;
  *	- A user server (one per user, os::Server( name, Server::PER_USER ))
  *	  is reached with the PER_USER constructor: the port is
  *	  "l:<server>:<uid>", for the caller's own uid unless SetUid() names
- *	  another (a root system server notifying a user, say).  Nobody
- *	  supervises user servers yet (loginserver, M6a), so Connect() can't
- *	  ask why one is missing: it fails at once, and WatchRestarts() says
- *	  -ENOSYS.
+ *	  another (a root system server notifying a user, say).  loginserver
+ *	  runs the logged-in user's servers (their session services), so
+ *	  Connect() asks it why one is missing, as it asks init for a system
+ *	  server, and waits while it is starting; -ENOENT when that user isn't
+ *	  logged in.  WatchRestarts() still says -ENOSYS (loginserver doesn't
+ *	  take INIT_WATCH yet).
  *	- WatchRestarts() follows the service through init (INIT_WATCH): when
  *	  init restarts it, the link moves to the new port and calls
  *	  Reconnected().  A link that doesn't watch moves when a request finds
@@ -134,6 +136,10 @@ protected:
 	/** One request to init itself (l:init_server), with the timeout.  As
 	   SendRequest(). */
 	static status_t InitRequest( Message *pcRequest, Message *pcReply, std::string *pcReason, bigtime_t nTimeout );
+	/** The same to init_server or loginserver (pzPort: INIT_SERVER_PORT or
+	   LOGIN_SERVER_PORT), which answer the same service requests */
+	static status_t SupervisorRequest( const char *pzPort, Message *pcRequest, Message *pcReply, std::string *pcReason,
+									   bigtime_t nTimeout );
 
 private:
 	ServerLink( const ServerLink & );

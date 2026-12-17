@@ -123,25 +123,38 @@ over.
 
 \section lifecycle_user A user's settings
 
-init doesn't run user sessions yet (there is no loginserver); dlogin tells
-init who logged in (os::ServiceManager::SetSession()), and at logout or
-shutdown init sends M_SERVER_SAVE_USER_CONFIG with that user to every
-service whose M_SERVER_READY said `server_core`.
+loginserver runs the session (\ref loginserver_page).  At login it tells
+init who logged in, as the session's manager, and sends
+M_SERVER_LOAD_USER_CONFIG (and M_SYSTEM_LOGIN) to every ready service whose
+M_SERVER_READY said `server_core`; a server that restarts during the session
+gets it again.  At logout or shutdown init tells loginserver, which stops
+the session services once the desktop has gone and sends
+M_SERVER_SAVE_USER_CONFIG.  (Under the old boot, with no loginserver, dlogin
+sets the session with no manager, and init sends the save itself.)
 
 \mermaid
 sequenceDiagram
-    participant D as dlogin
+    participant W as dlogin (login window)
+    participant L as loginserver
     participant K as Dock or service logout
     participant I as init_server
     participant S as libserver servers
-    D->>I: INIT_SET_SESSION user, uid, gid, home
-    Note over D: the desktop runs until logout
+    participant U as session services (as the user)
+    W->>L: LOGIN_AUTHENTICATE user, password
+    L-->>W: 0 (dlogin quits)
+    L->>I: INIT_SET_SESSION user, uid, gid, home, manager l:loginserver
+    L->>S: M_SERVER_LOAD_USER_CONFIG, M_SYSTEM_LOGIN
+    S-->>L: replies (or 3 s)
+    L->>U: fork, become the user, exec (desktop, user servers)
+    U->>L: M_SERVER_READY
+    Note over U: the session runs until logout
     K->>I: M_SYSTEM_SHUTDOWN action 0 (logout)
-    I->>I: the appserver closes the applications
-    I->>S: M_SERVER_SAVE_USER_CONFIG user, home
-    I->>S: M_SYSTEM_SHUTDOWN (the notice)
-    Note over D: the desktop has exited
-    D->>I: INIT_SET_SESSION user empty (nobody)
+    I->>L: INIT_SESSION_ENDING
+    I->>I: the appserver closes the applications, the desktop last
+    L->>U: M_SERVER_QUIT or SIGTERM, last started first
+    L->>S: M_SERVER_SAVE_USER_CONFIG user, home
+    L->>I: INIT_SET_SESSION user empty (nobody)
+    L->>W: starts the login window again
 \endmermaid
 
 \page new_server Writing a new server

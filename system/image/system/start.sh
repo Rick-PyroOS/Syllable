@@ -44,9 +44,9 @@ then
 fi
 
 # Under init_server (INIT_SERVICE is set), init starts and supervises the
-# input server, dlogin, the media server and the registrar from their service
-# files in /system/config/services/, and this script only does the rest of
-# the boot.  The old init (bootmode=legacy, or no init_server) starts them here.
+# input server, loginserver (which runs dlogin, the login window), the media
+# server and the registrar from their service files in
+# /system/config/services/, and this script only does the rest of the boot.  The old init (bootmode=legacy, or no init_server) starts them here.
 if [ -z "$INIT_SERVICE" ]
 then
 	# Start the input server: it waits for the appserver, then feeds it keyboard

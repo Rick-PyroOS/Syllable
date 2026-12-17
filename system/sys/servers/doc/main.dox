@@ -51,7 +51,7 @@ flowchart TB
         input["inputserver"]
         media["mediaserver"]
         reg["registrar"]
-        dlogin["dlogin"]
+        dlogin["loginserver<br/>l:loginserver"]
         startup["startup (start.sh, oneshot)"]
     end
 
@@ -61,6 +61,8 @@ flowchart TB
     init -->|"SYSLOG_WRITE_BATCH (their output)"| syslog
     syslog -->|"SYSLOG_ACK"| init
     syslog --> logs[("/var/log/system.log<br/>/var/log/services/")]
+    sessfiles[("/system/config/session/<br/>~/Settings/Session/")] -.->|"read at login"| dlogin
+    dlogin -->|"fork, become the user, exec"| session["session services<br/>desktop, user servers"]
 
     subgraph clients["Programs"]
         svc["service command"]

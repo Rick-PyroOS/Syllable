@@ -10,7 +10,7 @@
 | inputserver | `/system/servers/inputserver` | os::Application (os::GuiServer planned) | message | on-failure | admin | \subpage inputserver_page |
 | mediaserver | `/system/mediaserver` | os::Looper | port l:media_server | always | admin | \subpage mediaserver_page |
 | registrar | `/system/registrar` | os::Looper | port l:registrar | always | system | \subpage registrar_page |
-| dlogin | `/system/programs/dlogin` | os::Application | started | always | admin | \subpage dlogin_page |
+| loginserver | `/system/servers/loginserver` | os::Server | message | always | system | \subpage loginserver_page (and dlogin, its login window: \subpage dlogin_page) |
 | startup | `/system/start.sh $BOOTMODE` | shell, oneshot | started | never | admin | the rest of the old boot: Unix setup, network, `tasks/start` |
 | example | `/system/servers/example_server` | os::Server | message | on-failure | admin | \subpage example_server (test images only) |
 
@@ -35,18 +35,22 @@ flowchart TB
         looper["looper thread<br/>requests, M_SERVER_READY, timer (100 ms)"]
         reader["pipe reader thread<br/>select() over every service's stdout and stderr"]
         buf["log buffer<br/>64 KB per service"]
-        gr["graph.cpp<br/>start order, cycles, dependents"]
-        pol["policy.cpp<br/>service files, restart and stop decisions"]
-        sd["shutdown.cpp<br/>logout, power off, reboot"]
     end
-    looper -->|"fork, exec"| svcs["services"]
-    looper -->|"reap: kill(pid, 0) checks"| svcs
+    subgraph libsrv["libserver (shared with loginserver)"]
+        sup["os::Supervisor<br/>fork, exec, reap, stop escalation"]
+        gr["servicegraph.cpp<br/>start order, cycles, dependents"]
+        pol["servicepolicy.cpp<br/>service files, restart and stop decisions"]
+        sd["serviceshutdown.cpp<br/>logout, power off, reboot"]
+    end
+    looper --- sup
+    sup -->|"fork, exec"| svcs["services"]
+    sup -->|"reap: kill(pid, 0) checks"| svcs
     svcs -->|"stdout, stderr"| reader
     reader --> buf
     buf -->|"SYSLOG_WRITE_BATCH"| syslog["syslogserver"]
-    looper --- gr
-    looper --- pol
-    looper --- sd
+    sup --- gr
+    sup --- pol
+    sup --- sd
     clients["os::ServiceManager clients"] -->|"INIT_* requests"| looper
     looper -->|"INIT_SERVICE_CHANGED"| watchers["watchers"]
 \endmermaid
@@ -61,9 +65,16 @@ flowchart TB
 - **Exits.**  waitpid() doesn't report services' exits yet, so init checks
   `kill(pid, 0)` and `kill(-pid, 0)` on each tick and treats a vanished
   process as exited.
-- **The logic is host-testable.**  graph.cpp, policy.cpp, shutdown.cpp,
-  the log buffer and libserver's config and log code have no system calls;
-  `sb unit-test init` runs them on the host.  `sb init-test` boots a QEMU
+- **The supervision code is libserver's.**  os::Supervisor
+  (`<servers/libserver/supervisor.h>`) starts, reaps, restarts and stops the
+  services; init adds its log pipes, `$BOOTMODE`, the appserver's event and
+  syslogserver's records through its hooks.  loginserver supervises each
+  user's session services with the same class (\ref loginserver_page).
+- **The logic is host-testable.**  libserver's servicegraph.cpp,
+  servicepolicy.cpp and serviceshutdown.cpp, init's log buffer and
+  libserver's config and log code have no system calls, and os::Supervisor
+  runs on the host with real child processes; `sb unit-test init` runs them
+  all.  `sb init-test` boots a QEMU
   image and exercises every service.
 - **Output.**  init's own lines go to its stdout (the kernel log, so the
   serial port), and are log records with tag `init`.  Lines starting with
@@ -187,23 +198,72 @@ Source: `system/sys/servers/registrar/`.
 Planned: M_SERVER_READY instead of the port check, and `os/System/ProcessHasQuit`
 in place of the appserver's forwarded process messages.
 
+\page loginserver_page loginserver
+
+Login and each user's session (design doc Sections 2.14 and 2.15, milestone
+M6a), on `l:loginserver`.  `requires = appserver`, `wants = inputserver
+registrar mediaserver`, `ready = message`, `restart = always`, `control =
+system` (restarting it ends the session), `stop_timeout = 20`.
+
+- **The login window.**  It runs dlogin as root (\ref dlogin_page) as a
+  service of its own, `login-window`, restarted if it exits while nobody
+  is logged in.  dlogin sends the user name and password
+  (`LOGIN_AUTHENTICATE`, <servers/libserver/protocol.h>); loginserver
+  checks them (MD5 crypt(), as dlogin did) and dlogin quits.  The
+  autologin (`/system/config/autologin`) is loginserver's, each time it
+  starts.
+- **Login.**  It tells init who is logged in, as the session's manager
+  (`INIT_SET_SESSION` with `"manager"`), sends every ready `server_core`
+  system server M_SERVER_LOAD_USER_CONFIG and M_SYSTEM_LOGIN, waits up to
+  3 s for their replies, then starts the **session services** as the user
+  (setgid(), setuid(), HOME, USER, LOGNAME, SHELL, the home directory):
+  the service files in `/system/config/session/` and the user's own in
+  `~/Settings/Session/`, which add services or override the shipped ones
+  key by key (`enabled = false` turns one off).  Same format and keys as
+  init's, plus `ends_session`.  A session service's M_SERVER_READY goes
+  to loginserver (`INIT_SUPERVISOR` in its environment).
+- **During the session** it supervises them with libserver's
+  os::Supervisor, the code init uses: restarts, backoff, restart limits,
+  dependencies.  A system server that starts or restarts (a new pid)
+  gets M_SERVER_LOAD_USER_CONFIG again (loginserver watches init).
+- **Logout and shutdown.**  init tells it when either begins
+  (`INIT_SESSION_ENDING`).  It stops restarting the session services,
+  waits for the desktop (`ends_session = true`) to go while the appserver
+  closes the applications, stops the rest last started first, sends
+  M_SERVER_SAVE_USER_CONFIG, clears the session with init, and shows the
+  login window again (not for a power off or reboot).  The desktop
+  quitting on its own, or failing past its restart limit, ends the session
+  the same way.  M_SERVER_QUIT or M_SERVER_RESTART to loginserver end the
+  session first.
+- **Requests.**  Its port answers init's service requests for the session
+  services (`INIT_LIST_SERVICES`, `INIT_GET_SERVICE`, start, stop,
+  restart), so `service session` and `service session restart NAME` work,
+  and os::ServerLink asks it why a user server's port is missing.
+  `LOGIN_GET_SESSION` says who is logged in and where the session is.
+- Its log lines are tagged `loginserver`; the ones for the image tests
+  start with `PYRO-LOGIN:`.  The session services' and the user's
+  applications' output is in its log too.
+
+Shipped session services: `desktop` (`ends_session = true`, `restart =
+on-failure`; it still starts the Dock and the user's startup programs
+itself) and `user_example` (the user server template).
+
+Source: `system/sys/servers/loginserver/`.
+
 \page dlogin_page dlogin
 
-The login screen, and for now the session too: it is a session component,
-not a system server (design doc Section 2.14), but init runs it so it comes
-back if it dies.  `requires = appserver`, `wants = inputserver registrar
-mediaserver`, `ready = started`, `restart = always`, `stop = signal`.
+The login window, run by loginserver (\ref loginserver_page) as root.  It
+sends the user name and password to loginserver (`LOGIN_AUTHENTICATE`)
+and quits once they are accepted; loginserver starts it again after the
+logout.  Its shutdown window asks init to power off or reboot
+(os::ServiceManager::Shutdown()), and falls back to the appserver when
+init isn't running.
 
-What it does with init (os::ServiceManager):
+Under the old boot (`bootmode=legacy`: start.sh starts it, and there is no
+loginserver) it still checks the password, starts the desktop as the user
+and waits for it itself, as it always did.
 
-- After a login it tells init who is logged in (SetSession()), and that
-  nobody is when the desktop exits; init passes the user to the servers at
-  logout and shutdown (\ref lifecycle_user).
-- Its shutdown window asks init to power off or reboot (Shutdown()), and
-  falls back to the appserver when init isn't running.
-
-Source: `system/apps/utils/dlogin/`.  Later a loginserver takes over
-authentication and the session, and dlogin becomes only its window.
+Source: `system/apps/utils/dlogin/`.
 
 \page example_server example_server
 

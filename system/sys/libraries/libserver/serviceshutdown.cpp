@@ -1,10 +1,10 @@
 /*
- *  init_server: stopping and shutting down (see shutdown.h)
+ *  libserver: stopping services and shutting down (see <servers/libserver/serviceshutdown.h>)
  */
 #include <errno.h>
 #include <servers/libserver/protocol.h>
-#include "graph.h"
-#include "shutdown.h"
+#include <servers/libserver/servicegraph.h>
+#include <servers/libserver/serviceshutdown.h>
 
 void init_stop_begin( Service *pcService, bool bQuitSent, bigtime_t nNow )
 {
