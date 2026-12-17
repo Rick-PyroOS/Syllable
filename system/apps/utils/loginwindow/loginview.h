@@ -34,7 +34,6 @@ public:
 
 	virtual void AttachedToWindow();
 	virtual void FrameSized( const os::Point &cDelta );
-	virtual void Paint( const os::Rect &cUpdateRect );
 	virtual void Paint( const os::Rect &cUpdateRect, graphics::Graphics &cGraphics );
 	virtual void MouseDown( const os::Point &cPosition, uint32 nButtons );
 	virtual void KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers );

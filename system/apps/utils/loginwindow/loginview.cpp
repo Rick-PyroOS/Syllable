@@ -479,11 +479,6 @@ void LoginView::KeyDown( const char *pzString, const char *pzRawString, uint32 n
 	m_pcPassword->KeyDown( pzString, pzRawString, nQualifiers );
 }
 
-void LoginView::Paint( const os::Rect &cUpdateRect )
-{
-	/* All of it is drawn with cairo, below: no erase first */
-}
-
 void LoginView::Paint( const os::Rect &cUpdateRect, Graphics &cGraphics )
 {
 	DrawBackground( cGraphics );
