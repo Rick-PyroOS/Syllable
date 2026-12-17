@@ -207,6 +207,7 @@ void Layer::Show( bool bFlag )
 		dbprintf( "Error: Layer::Show() attempt to hide root layer\n" );
 		return;
 	}
+	const bool bWasVisible = m_nHideCount == 0;
 	if( bFlag )
 	{
 		m_nHideCount--;
@@ -214,6 +215,10 @@ void Layer::Show( bool bFlag )
 	else
 	{
 		m_nHideCount++;
+	}
+	if( ( m_nHideCount == 0 ) != bWasVisible )
+	{
+		InvalidateUnderTransparent();
 	}
 	
 	m_cDeltaSize = IPoint( 0, 0 );
@@ -1402,6 +1407,46 @@ void Layer::InvalidateTransparentChildren( const Region& cDamage )
 		}
 		pcChild->InvalidateTransparentChildren( cChildDamage );
 	}
+}
+
+//----------------------------------------------------------------------------
+// NAME:
+// DESC:
+//		A transparent layer was just shown or hidden: have what is under it
+//		painted again.  Our visibility doesn't change the regions of the
+//		layers under us (a transparent layer cuts nothing out of them), so
+//		InvalidateNewAreas() finds nothing new there: without this, hiding
+//		us leaves our drawing on screen, and showing us draws us over
+//		whatever was there before (a tab view's pages, switched, end up
+//		drawn over each other).  The nearest layer under us that is not
+//		transparent paints the area, then what is transparent over it.
+// NOTE:
+//		Only the layer whose own visibility flipped does this: in Show()'s
+//		recursion into our children their parent is already hidden, and
+//		when they are shown again our own area covers theirs.
+// SEE ALSO:
+//----------------------------------------------------------------------------
+
+void Layer::InvalidateUnderTransparent()
+{
+	if( ( m_nFlags & WID_TRANSPARENT ) == 0 || m_pcParent == NULL || m_pcParent->m_nHideCount > 0 )
+	{
+		return;
+	}
+	IRect cRect = m_cIFrame;
+	Layer* pcUnder = m_pcParent;
+	while( ( pcUnder->m_nFlags & WID_TRANSPARENT ) && pcUnder->m_pcParent != NULL )
+	{
+		cRect = ( cRect & pcUnder->GetIBounds() ) + pcUnder->m_cIFrame.LeftTop();
+		pcUnder = pcUnder->m_pcParent;
+	}
+	cRect = cRect & pcUnder->GetIBounds();
+	if( !cRect.IsValid() )
+	{
+		return;
+	}
+	pcUnder->Invalidate( cRect );
+	pcUnder->InvalidateTransparentChildren( Region( cRect ) );
 }
 
 void Layer::InvalidateNewAreas( void )

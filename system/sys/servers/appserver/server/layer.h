@@ -245,6 +245,7 @@ private:
 	virtual void RebuildRegion( bool bForce );
 	void	ExcludeOpaqueChildren( os::Region* pcReg, const os::IPoint& cOffset, const os::IRect& cClip );
 	void	InvalidateTransparentChildren( const os::Region& cDamage );
+	void	InvalidateUnderTransparent();
     virtual void MoveChilds();
     virtual void InvalidateNewAreas( void );
     void RebuildRedrawRegion( Layer* pcBackbufferedLayer, bool bClearRedrawFlagOnly = false );
