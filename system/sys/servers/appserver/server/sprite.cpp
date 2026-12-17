@@ -490,7 +490,7 @@ void SrvSprite::MoveBy( const IPoint & cDelta )
 	s_cLock.Lock();
 	if( atomic_read( &s_nHideCount ) > 0 )
 	{
-		for( uint i = s_cInstances.size() - 1; i >= 0; --i )
+		for( int i = s_cInstances.size() - 1; i >= 0; --i )	// int: with uint this never ended
 		{
 			SrvSprite *pcSprite = s_cInstances[i];
 

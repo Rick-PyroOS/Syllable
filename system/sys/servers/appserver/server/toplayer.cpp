@@ -22,6 +22,7 @@
 #include <macros.h>
 #include <gui/window.h>
 #include "toplayer.h"
+#include "server.h"
 #include "ddriver.h"
 #include "bitmap.h"
 #include "sprite.h"
@@ -115,6 +116,7 @@ TopLayer::TopLayer( SrvBitmap* pcBitmap ) : Layer( pcBitmap ), m_cFlashLock( "re
 	m_pcShadowBitmap = NULL;
 	m_nPresentHold = 0;
 	m_bNoFlash = false;
+	m_bCursorOverlay = false;
 
 	AppserverConfig* pcConfig = AppserverConfig::GetInstance();
 	_SetupShadow( pcConfig == NULL || pcConfig->GetShadowScreen() );
@@ -176,6 +178,9 @@ void TopLayer::_SetupShadow( bool bOn )
 	_SetTarget( pcShadow != NULL ? pcShadow : pcFront );
 	if( pcOld != NULL && pcOld != pcShadow )
 		pcOld->Release();
+	/* The cursor overlay needs the shadow screen (in the constructor,
+	   g_pcTopView isn't this yet: the driver asks once it is) */
+	_UpdateCursorMode( g_pcTopView == this );
 }
 
 void TopLayer::SetShadowScreen( bool bOn )
@@ -199,33 +204,188 @@ void TopLayer::Present( bool bLate )
 	take_shadow_damage( &cDamage );
 	if( cDamage.IsEmpty() )
 		return;
-	cDamage.Intersect( Region( m_pcFrontBitmap->GetBounds() ) );
-	cDamage.Optimize();
-	if( cDamage.IsEmpty() )
-		return;
 
 	const bigtime_t nStart = compositor::Now();
-	DisplayDriver* pcDriver = m_pcFrontBitmap->m_pcDriver;
 	int nRects = 0;
 	int64 nPixels = 0;
+	_CopyToFront( cDamage, true, false, &nRects, &nPixels );
+	if( g_bCompositorMetrics && nRects > 0 )
+		compositor::AddPresent( nRects, nPixels, get_system_time() - nStart, bLate );
+}
+
+/* Copies cRegion (screen coordinates) from the shadow screen to the front.
+   With the cursor overlay, what of it is under the cursor is put together
+   with the cursor first (_DrawCursor()), so the front never shows the
+   screen without the cursor; bCursorMoved: the cursor is drawn again even
+   if nothing under it changed.  bFlash: the copied rects get the repaint
+   highlight (show_repaints). */
+void TopLayer::_CopyToFront( Region& cRegion, bool bFlash, bool bCursorMoved, int* pnRects, int64* pnPixels )
+{
+	const IRect cScreen = m_pcFrontBitmap->GetBounds();
+	cRegion.Intersect( Region( cScreen ) );
+	cRegion.Optimize();
+
+	m_cCursor.Lock();
+	IRect cCursor;
+	bool bDrawCursor = false;
+	if( m_bCursorOverlay && m_cCursor.HasImage() )
+	{
+		cCursor = m_cCursor.GetBounds() & cScreen;
+		if( cCursor.IsValid() )
+		{
+			Region cUnder( cRegion );
+			cUnder.Intersect( Region( cCursor ) );
+			bDrawCursor = bCursorMoved || !cUnder.IsEmpty();
+			if( !cUnder.IsEmpty() )
+			{
+				cRegion.Exclude( cCursor );
+				cRegion.Optimize();
+			}
+		}
+	}
+
+	if( cRegion.IsEmpty() && !bDrawCursor )
+	{
+		m_cCursor.Unlock();
+		return;
+	}
+
+	IRect cHide = cRegion.IsEmpty() ? cCursor : cRegion.GetBounds();
+	if( bDrawCursor )
+		cHide |= cCursor;
+	DisplayDriver* pcDriver = m_pcFrontBitmap->m_pcDriver;
 	ClipRect* pcClip;
 
-	SrvSprite::Hide( cDamage.GetBounds() );
-	ENUMCLIPLIST( &cDamage.m_cRects, pcClip )
+	SrvSprite::Hide( cHide );	// other sprites (drag and drop, applications')
+	ENUMCLIPLIST( &cRegion.m_cRects, pcClip )
 	{
 		pcDriver->BltBitmap( m_pcFrontBitmap, m_pcShadowBitmap, pcClip->m_cBounds, pcClip->m_cBounds, DM_COPY, 0xff );
-		nRects++;
-		nPixels += compositor::Area( pcClip->m_cBounds );
+		( *pnRects )++;
+		*pnPixels += compositor::Area( pcClip->m_cBounds );
 	}
-	if( g_bShowRepaints )
+	if( bDrawCursor )
 	{
-		ENUMCLIPLIST( &cDamage.m_cRects, pcClip )
+		_DrawCursor( cCursor );
+		( *pnRects )++;
+		*pnPixels += compositor::Area( cCursor );
+	}
+	if( bFlash && g_bShowRepaints )
+	{
+		ENUMCLIPLIST( &cRegion.m_cRects, pcClip )
 			_FlashRect( m_pcFrontBitmap, pcClip->m_cBounds );
 	}
 	SrvSprite::Unhide();
+	m_cCursor.Unlock();
+}
 
+/* The cursor put together with the shadow screen under it in a small
+   bitmap in system memory, then copied to the front in one go: nothing is
+   read from video memory and the cursor never flickers.  m_cCursor locked. */
+void TopLayer::_DrawCursor( const IRect& cRect )
+{
+	SrvBitmap* pcScratch = m_cCursor.GetScratch( m_pcFrontBitmap );
+	if( pcScratch == NULL )
+		return;
+	DisplayDriver* pcDriver = m_pcFrontBitmap->m_pcDriver;
+	const IRect cLocal = cRect - cRect.LeftTop();
+	pcDriver->BltBitmap( pcScratch, m_pcShadowBitmap, cRect, cLocal, DM_COPY, 0xff );
+	m_cCursor.Draw( pcScratch, cRect, cRect.LeftTop() );
+	pcDriver->BltBitmap( m_pcFrontBitmap, pcScratch, cLocal, cRect, DM_COPY, 0xff );
+}
+
+/* Whether the compositor draws the cursor: the setting, and a shadow
+   screen to draw it from.  bTellDriver: the DisplayDriver gives its image
+   to the overlay, or makes its sprite again. */
+void TopLayer::_UpdateCursorMode( bool bTellDriver )
+{
+	AppserverConfig* pcConfig = AppserverConfig::GetInstance();
+	const bool bOn = m_pcShadowBitmap != NULL && ( pcConfig == NULL || pcConfig->GetCursorOverlay() );
+	if( bOn == m_bCursorOverlay )
+		return;
+	if( !bOn )
+	{
+		/* Take the overlay's cursor off the screen */
+		m_cCursor.Lock();
+		IRect cOld = m_cCursor.HasImage() ? m_cCursor.GetBounds() : IRect();
+		m_bCursorOverlay = false;
+		m_cCursor.SetImage( NULL, IPoint() );
+		m_cCursor.Unlock();
+		if( cOld.IsValid() && m_pcShadowBitmap != NULL )
+		{
+			Region cRestore( cOld );
+			int nRects = 0;
+			int64 nPixels = 0;
+			_CopyToFront( cRestore, false, false, &nRects, &nPixels );
+		}
+	}
+	else
+		m_bCursorOverlay = true;
+	dbprintf( "TopLayer: cursor %s\n", m_bCursorOverlay ? "drawn by the compositor" : "sprite" );
+	if( bTellDriver && g_pcDispDrv != NULL )
+		g_pcDispDrv->CursorOverlayChanged();
+}
+
+void TopLayer::SetCursorOverlay( bool bOn )
+{
+	(void)bOn;	// read from the config, with the shadow screen
+	_UpdateCursorMode( true );
+}
+
+void TopLayer::SetCursorImage( SrvBitmap* pcImage, const IPoint& cHotSpot, const IPoint& cPos )
+{
+	m_cCursor.Lock();
+	Region cDamage;
+	if( m_cCursor.HasImage() )
+		cDamage.Include( m_cCursor.GetBounds() );
+	m_cCursor.SetImage( m_bCursorOverlay ? pcImage : NULL, cHotSpot );
+	m_cCursor.SetPosition( cPos );
+	m_cCursor.Unlock();
+	if( m_pcShadowBitmap == NULL )
+		return;
+	int nRects = 0;
+	int64 nPixels = 0;
+	_CopyToFront( cDamage, false, true, &nRects, &nPixels );
+}
+
+void TopLayer::MoveCursorOverlay( const IPoint& cPos )
+{
+	if( !m_bCursorOverlay || m_pcShadowBitmap == NULL )
+		return;
+	const bigtime_t nStart = compositor::Now();
+	m_cCursor.Lock();
+	if( cPos == m_cCursor.GetPosition() )
+	{
+		m_cCursor.Unlock();
+		return;
+	}
+	Region cDamage;
+	if( m_cCursor.HasImage() )
+		cDamage.Include( m_cCursor.GetBounds() );
+	m_cCursor.SetPosition( cPos );
+	m_cCursor.Unlock();
+	int nRects = 0;
+	int64 nPixels = 0;
+	_CopyToFront( cDamage, true, true, &nRects, &nPixels );
 	if( g_bCompositorMetrics )
-		compositor::AddPresent( nRects, nPixels, get_system_time() - nStart, bLate );
+		compositor::AddCursorMove( get_system_time() - nStart );
+}
+
+/* What the DisplayDriver asks (ddriver.h) */
+bool cursor_overlay_active()
+{
+	return ( g_pcTopView != NULL && g_pcTopView->HasCursorOverlay() );
+}
+
+void cursor_overlay_set_image( SrvBitmap* pcImage, const IPoint& cHotSpot, const IPoint& cPos )
+{
+	if( g_pcTopView != NULL )
+		g_pcTopView->SetCursorImage( pcImage, cHotSpot, cPos );
+}
+
+void cursor_overlay_move( const IPoint& cPos )
+{
+	if( g_pcTopView != NULL )
+		g_pcTopView->MoveCursorOverlay( cPos );
 }
 
 /* Blends the repaint highlight over cRect of pcDst (the screen) and
@@ -270,11 +430,9 @@ void TopLayer::_ClearFlashes( bigtime_t nNow, bool bAll )
 
 	if( m_pcShadowBitmap != NULL )
 	{
-		ClipRect* pcClip;
-		SrvSprite::Hide( cClear.GetBounds() );
-		ENUMCLIPLIST( &cClear.m_cRects, pcClip )
-			m_pcFrontBitmap->m_pcDriver->BltBitmap( m_pcFrontBitmap, m_pcShadowBitmap, pcClip->m_cBounds, pcClip->m_cBounds, DM_COPY, 0xff );
-		SrvSprite::Unhide();
+		int nRects = 0;
+		int64 nPixels = 0;
+		_CopyToFront( cClear, false, false, &nRects, &nPixels );
 	}
 	else
 	{

@@ -71,6 +71,10 @@ public:
       // Repaints highlighted in yellow for 250 ms.  Off by default.
     void	SetShowRepaints( bool bShow );
     bool	GetShowRepaints() const { return( m_bShowRepaints ); }
+      // The mouse cursor drawn by the compositor (needs the shadow screen);
+      // off: the sprite that saves what is under it.  On by default.
+    void	SetCursorOverlay( bool bOverlay );
+    bool	GetCursorOverlay() const { return( m_bCursorOverlay ); }
 
       // Motion: how much the GUI animates, 0 everything, 1 short fades
       // only, 2 nothing (os::get_motion()).  The applications read it.
@@ -127,6 +131,7 @@ private:
     bool		m_bShadowScreen;	// SetShadowScreen()
     bool		m_bCompositorMetrics;	// SetCompositorMetrics()
     bool		m_bShowRepaints;	// SetShowRepaints()
+    bool		m_bCursorOverlay;	// SetCursorOverlay()
     int			m_nMotion;		// SetMotion()
     bool		m_bPopupSelectedWindows;	// Move window to front on "single-click"
     std::map<std::string,os::font_properties> m_cFontSettings;

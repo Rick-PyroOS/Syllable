@@ -5,7 +5,7 @@ LIBS     = -los
 
 OBJS =  ddriver.o ddline.o ddmemory.o event.o vesadrv.o server.o input.o			\
 	config.o keyboard.o			\
-	sapplication.o swindow.o layer.o toplayer.o metrics.o render.o bitmap.o crdtrans.o	\
+	sapplication.o swindow.o layer.o toplayer.o metrics.o cursoroverlay.o render.o bitmap.o crdtrans.o	\
 	sfont.o fontnode.o wndborder.o desktop.o winselect.o sprite.o	\
 	clipboard.o windowdecorator.o defaultdecorator.o graphics_cairo.o
 

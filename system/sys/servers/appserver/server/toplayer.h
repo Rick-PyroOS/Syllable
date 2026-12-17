@@ -25,6 +25,7 @@
 #include <atheos/types.h>
 #include <util/locker.h>
 #include "layer.h"
+#include "cursoroverlay.h"
 
 class TopLayer : public Layer
 {
@@ -66,7 +67,13 @@ public:
 	// done by the compositor tick (nobody presented it), for the metrics.
 	void Present( bool bLate = false );
 
-	bool HasCursorOverlay() const { return( false ); }
+	// The mouse cursor drawn by the compositor (CursorOverlay), with the
+	// shadow screen on and AppserverConfig "cursor_overlay" on; otherwise
+	// the DisplayDriver's sprite.  Call with g_cLayerGate closed.
+	bool HasCursorOverlay() const { return( m_bCursorOverlay ); }
+	void SetCursorOverlay( bool bOn );
+	void SetCursorImage( SrvBitmap* pcImage, const os::IPoint& cHotSpot, const os::IPoint& cPos );
+	void MoveCursorOverlay( const os::IPoint& cPos );
 
 	// The compositor tick (metrics.cpp): whether there's damage nobody
 	// presented or a repaint highlight to take away, and doing it (with
@@ -78,6 +85,9 @@ private:
 	void _SetTarget( SrvBitmap* pcTarget );
 	void _FlashRect( SrvBitmap* pcDst, const os::IRect& cRect );
 	void _ClearFlashes( bigtime_t nNow, bool bAll );
+	void _UpdateCursorMode( bool bTellDriver );
+	void _CopyToFront( os::Region& cRegion, bool bFlash, bool bCursorMoved, int* pnRects, int64* pnPixels );
+	void _DrawCursor( const os::IRect& cRect );
 
 	os::Region* _GetOpaqueRegion( Layer* pcChild ) const;
 	os::Region* _GetTranslucentRegion( Layer* pcChild ) const;
@@ -101,6 +111,9 @@ private:
 	};
 	std::vector<Flash_s> m_cFlashes;
 	os::Locker m_cFlashLock;
+
+	CursorOverlay m_cCursor;
+	bool m_bCursorOverlay;			// m_cCursor is the mouse cursor
 };
 
 #endif

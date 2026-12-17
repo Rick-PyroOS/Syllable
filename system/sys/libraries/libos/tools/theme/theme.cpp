@@ -54,7 +54,7 @@ int main( int argc, char** argv )
 {
 	if( argc > 1 && ( strcmp( argv[1], "--help" ) == 0 || strcmp( argv[1], "-h" ) == 0 ) )
 	{
-		printf( "Usage: theme [light|dark]\n       theme NAME [light|dark]\n       theme --list\n       theme --gradients\n       theme --compositing [on|off]\n       theme --shadow-screen [on|off]\n       theme --compositor-metrics [on|off]\n       theme --show-repaints [on|off]\n       theme --motion [full|reduced|off]\n" );
+		printf( "Usage: theme [light|dark]\n       theme NAME [light|dark]\n       theme --list\n       theme --gradients\n       theme --compositing [on|off]\n       theme --shadow-screen [on|off]\n       theme --compositor-metrics [on|off]\n       theme --show-repaints [on|off]\n       theme --cursor-overlay [on|off]\n       theme --motion [full|reduced|off]\n" );
 		return 0;
 	}
 	if( argc > 1 && strcmp( argv[1], "--list" ) == 0 )
@@ -92,7 +92,7 @@ int main( int argc, char** argv )
 			}
 		}
 		else if( argc > 1 && ( strcmp( argv[1], "--shadow-screen" ) == 0 || strcmp( argv[1], "--compositor-metrics" ) == 0
-							|| strcmp( argv[1], "--show-repaints" ) == 0 ) )
+							|| strcmp( argv[1], "--show-repaints" ) == 0 || strcmp( argv[1], "--cursor-overlay" ) == 0 ) )
 		{
 			// The compositor's switches (os::AppserverConfig)
 			const char* pzName = argv[1] + 2;
@@ -101,6 +101,8 @@ int main( int argc, char** argv )
 				bValue = cConfig.GetShadowScreen();
 			else if( strcmp( pzName, "compositor-metrics" ) == 0 )
 				bValue = cConfig.GetCompositorMetrics();
+			else if( strcmp( pzName, "cursor-overlay" ) == 0 )
+				bValue = cConfig.GetCursorOverlay();
 			else
 				bValue = cConfig.GetShowRepaints();
 			if( argc == 2 )
@@ -117,6 +119,8 @@ int main( int argc, char** argv )
 					cConfig.SetShadowScreen( bValue );
 				else if( strcmp( pzName, "compositor-metrics" ) == 0 )
 					cConfig.SetCompositorMetrics( bValue );
+				else if( strcmp( pzName, "cursor-overlay" ) == 0 )
+					cConfig.SetCursorOverlay( bValue );
 				else
 					cConfig.SetShowRepaints( bValue );
 				if( cConfig.Commit() != 0 )
