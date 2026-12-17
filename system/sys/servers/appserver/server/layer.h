@@ -46,6 +46,10 @@ class SrvWindow;
 
 os::Color32_s GetDefaultColor( int nIndex );
 
+// metrics.cpp: the time g_cLayerGate is held closed
+void compositor_gate_closed();
+void compositor_gate_opened();
+
 class LayerGate
 {
 public:
@@ -57,8 +61,10 @@ public:
 	int Lock() const       { return( lock_semaphore( m_hSema ) ); }
 	int Unlock() const     { return( unlock_semaphore( m_hSema ) ); }
 
-	int Close() const     { return( lock_semaphore_x( m_hSema, 100000000, 0, INFINITE_TIMEOUT ) ); }
-	int Open() const      { return( unlock_semaphore_x( m_hSema, 100000000, 0 ) ); }
+	// Close(): exclusive.  The time it is held closed goes in the
+	// compositor metrics (metrics.h) when they are on.
+	int Close() const     { int nError = lock_semaphore_x( m_hSema, 100000000, 0, INFINITE_TIMEOUT ); compositor_gate_closed(); return( nError ); }
+	int Open() const      { compositor_gate_opened(); return( unlock_semaphore_x( m_hSema, 100000000, 0 ) ); }
 	sem_id GetSem() const { return( m_hSema ); }
 private:
 	sem_id m_hSema;

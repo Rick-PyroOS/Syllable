@@ -92,6 +92,54 @@ bool AppserverConfig::GetCompositing() const
 	return ( bCompositing );
 }
 
+status_t AppserverConfig::SetShadowScreen( bool bValue )
+{
+	m_cConfig.RemoveName( "shadow_screen" );
+	m_cConfig.AddBool( "shadow_screen", bValue );
+	m_bModified = true;
+	return ( 0 );
+}
+
+bool AppserverConfig::GetShadowScreen() const
+{
+	bool bValue = true;
+
+	m_cConfig.FindBool( "shadow_screen", &bValue );
+	return ( bValue );
+}
+
+status_t AppserverConfig::SetCompositorMetrics( bool bValue )
+{
+	m_cConfig.RemoveName( "compositor_metrics" );
+	m_cConfig.AddBool( "compositor_metrics", bValue );
+	m_bModified = true;
+	return ( 0 );
+}
+
+bool AppserverConfig::GetCompositorMetrics() const
+{
+	bool bValue = false;
+
+	m_cConfig.FindBool( "compositor_metrics", &bValue );
+	return ( bValue );
+}
+
+status_t AppserverConfig::SetShowRepaints( bool bValue )
+{
+	m_cConfig.RemoveName( "show_repaints" );
+	m_cConfig.AddBool( "show_repaints", bValue );
+	m_bModified = true;
+	return ( 0 );
+}
+
+bool AppserverConfig::GetShowRepaints() const
+{
+	bool bValue = false;
+
+	m_cConfig.FindBool( "show_repaints", &bValue );
+	return ( bValue );
+}
+
 status_t AppserverConfig::SetDoubleClickTime( bigtime_t nDelay )
 {
 	m_cConfig.RemoveName( "doubleclick_delay" );

@@ -253,15 +253,22 @@ inline void mmx_fill32( uint32 *pDst, int nMod, int W, int H, uint32 nColor )
 inline void mmx_fill_alpha32( uint32 *pDst, int nMod, int W, int H, uint32 nColor, uint32 nFlags )
 {
 	bool bNoAlphaChannel = nFlags & os::Bitmap::NO_ALPHA_CHANNEL;
-	/* Load constants */
+	/* Load constants.  dest = ( source * alpha + dest * ( 255 - alpha ) ) >> 8
+	   per channel, in unsigned words (at most 255 * 255, no overflow); the
+	   dest's own alpha byte is kept (* 256 >> 8).  (It was ( source - dest )
+	   * alpha >> 8 with pmullw/psrlw: a negative difference, or one over 128
+	   times a large alpha, came out as garbage colours.) */
 	uint32 nAlpha = nColor >> 24;	
-	uint8 nTemp[8] = { nAlpha, 0, nAlpha, 0,
-						nAlpha, 0, 0, 0 };
-	movq_m2r( *nTemp, mm4 ); /* mm4: 000A 0A0A */
-	*(uint64 *)nTemp = 0x0;
-	movq_m2r( *nTemp, mm0 ); /* mm0: 0000 0000 */
+	mmx_t sTemp;
+	sTemp.uw[0] = nAlpha; sTemp.uw[1] = nAlpha; sTemp.uw[2] = nAlpha; sTemp.uw[3] = 0;
+	movq_m2r( sTemp, mm4 ); /* mm4: 000A 0A0A (source factor) */
+	sTemp.uw[0] = 255 - nAlpha; sTemp.uw[1] = 255 - nAlpha; sTemp.uw[2] = 255 - nAlpha; sTemp.uw[3] = 256;
+	movq_m2r( sTemp, mm6 ); /* mm6: dest factor */
+	sTemp.uq = 0x0;
+	movq_m2r( sTemp, mm0 ); /* mm0: 0000 0000 */
 	movd_m2r( nColor, mm5 ); /* mm5: 0000 ARGB (source) */
 	punpcklbw_r2r( mm0, mm5 ); /* mm5: 0A0R 0G0B (source) */
+	pmullw_r2r( mm4, mm5 ); /* mm5: source * alpha */
 	
 	/* Fill */
 	for( int y = 0; y < H; ++y )
@@ -277,13 +284,11 @@ inline void mmx_fill_alpha32( uint32 *pDst, int nMod, int W, int H, uint32 nColo
 			}
 			else
 			{
-				movq_r2r( mm5, mm1 ); /* mm1: 0A0R 0G0B (source) */
-				movq_m2r( *pDst, mm2 ); /* mm2: 0000 ARGB (dest) */
+				movd_m2r( *pDst, mm2 ); /* mm2: 0000 ARGB (dest) */
 				punpcklbw_r2r( mm0, mm2 ); /* mm2: 0A0R 0G0B (dest) */
-				psubw_r2r( mm2, mm1 ); /* mm1: 0A0R 0G0B (source-dest) */
-				pmullw_r2r( mm4, mm1 ); /* mm1: AARR GGBB (source-dest)*alpha */
-				psrlw_i2r( 8, mm1 ); /* mm1: 0A0R 0G0B ((source-dest)*alpha>>8) */
-				paddb_r2r( mm1, mm2 ); /* mm2: 0A0R 0G0B (final) */
+				pmullw_r2r( mm6, mm2 ); /* mm2: dest * ( 255 - alpha ) */
+				paddw_r2r( mm5, mm2 ); /* mm2: + source * alpha */
+				psrlw_i2r( 8, mm2 ); /* mm2: 0A0R 0G0B (final) */
 				packuswb_r2r( mm2, mm2 );  /* mm2: 000 ARGB (final) */
 				movd_r2m( mm2, *pDst );
 			}

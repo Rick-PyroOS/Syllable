@@ -1585,7 +1585,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 			}
 			g_cLayerGate.Close();
 			SrvSprite *pcSprite = new SrvSprite( static_cast < IRect > ( psReq->m_cFrame ), IPoint( 0, 0 ), IPoint( 0, 0 ),
-				g_pcTopView->GetBitmap(),
+				g_pcTopView->GetFrontBitmap(),	// sprites are on the screen, not the shadow
 				pcBitmap );
 
 			g_cLayerGate.Open();

@@ -35,6 +35,13 @@ class	MousePtr;
 class	SrvSprite;
 
 extern SrvBitmap* g_pcScreenBitmap;
+// The shadow screen (TopLayer::SetShadowScreen()), or NULL.  Every software
+// drawing function of the DisplayDriver base class tells
+// note_shadow_damage() what it drew; drawing into the shadow screen is
+// remembered for TopLayer::Present().  (Drivers take the base software path
+// for any bitmap not in video memory, so the shadow always gets here.)
+extern SrvBitmap* g_pcShadowBitmap;
+void note_shadow_damage( SrvBitmap* pcDst, const os::IRect& cRect );
 
 struct DisplayMemObj
 {

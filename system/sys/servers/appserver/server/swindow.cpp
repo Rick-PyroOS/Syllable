@@ -1116,6 +1116,8 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 			if( g_pcWinSelector != NULL )
 				g_pcWinSelector->UpdateWindow( this );
 		}
+		/* What a window without a backbuffer drew into the shadow screen */
+		g_pcTopView->Present();
 		
 		g_cLayerGate.Open();
 	}
@@ -1838,7 +1840,7 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 			g_cLayerGate.Close();
 			if( s_bIsDragging == false )
 			{
-				s_pcDragSprite = new SrvSprite( static_cast < IRect > ( cBounds ), static_cast < IPoint > ( InputNode::GetMousePos() ), static_cast < IPoint > ( cHotSpot ), g_pcTopView->GetBitmap(  ), pcBitmap );
+				s_pcDragSprite = new SrvSprite( static_cast < IRect > ( cBounds ), static_cast < IPoint > ( InputNode::GetMousePos() ), static_cast < IPoint > ( cHotSpot ), g_pcTopView->GetFrontBitmap(), pcBitmap );
 				pcReq->FindMessage( "data", &s_cDragMessage );
 				s_cDragMessage.AddPoint( "_hot_spot", cHotSpot );
 				s_bIsDragging = true;
@@ -2063,8 +2065,11 @@ bool SrvWindow::DispatchMessage( const void *psMsg, int nCode )
 			
 			sReply.m_bSuccess = false;
 			
-			/* Check that the window is completely visible on the screen */
-			if( !IsMinimized() && m_pcWndBorder != NULL && 
+			/* Check that the window is completely visible on the screen.
+			   Not with a shadow screen: what is written straight to the
+			   framebuffer would be overwritten from it (the caller then
+			   draws through a view). */
+			if( !g_pcTopView->HasShadowScreen() && !IsMinimized() && m_pcWndBorder != NULL &&
 				m_pcWndBorder->m_nHideCount == 0 && g_pcTopView->m_pcTopChild == m_pcWndBorder && m_pcWndBorder->m_pcBitmap != NULL )
 			{
 				sReply.m_cFrame = GetFrame();

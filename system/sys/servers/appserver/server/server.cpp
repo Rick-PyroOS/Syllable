@@ -55,6 +55,7 @@
 #include "swindow.h"
 #include "layer.h"
 #include "toplayer.h"
+#include "metrics.h"
 #include "sfont.h"
 #include "keyboard.h"
 #include "sapplication.h"
@@ -832,6 +833,7 @@ void AppServer::Run( void )
 
 
 	init_desktops();
+	compositor::StartTick();	// metrics, repaint highlights, late presents
 
 	InitInputSystem();
 

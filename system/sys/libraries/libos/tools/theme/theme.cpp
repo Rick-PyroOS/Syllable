@@ -54,7 +54,7 @@ int main( int argc, char** argv )
 {
 	if( argc > 1 && ( strcmp( argv[1], "--help" ) == 0 || strcmp( argv[1], "-h" ) == 0 ) )
 	{
-		printf( "Usage: theme [light|dark]\n       theme NAME [light|dark]\n       theme --list\n       theme --gradients\n       theme --compositing [on|off]\n       theme --motion [full|reduced|off]\n" );
+		printf( "Usage: theme [light|dark]\n       theme NAME [light|dark]\n       theme --list\n       theme --gradients\n       theme --compositing [on|off]\n       theme --shadow-screen [on|off]\n       theme --compositor-metrics [on|off]\n       theme --show-repaints [on|off]\n       theme --motion [full|reduced|off]\n" );
 		return 0;
 	}
 	if( argc > 1 && strcmp( argv[1], "--list" ) == 0 )
@@ -84,6 +84,41 @@ int main( int argc, char** argv )
 			else
 			{
 				cConfig.SetCompositing( strcmp( argv[2], "on" ) == 0 );
+				if( cConfig.Commit() != 0 )
+				{
+					fprintf( stderr, "theme: could not send the setting to the appserver\n" );
+					nResult = 1;
+				}
+			}
+		}
+		else if( argc > 1 && ( strcmp( argv[1], "--shadow-screen" ) == 0 || strcmp( argv[1], "--compositor-metrics" ) == 0
+							|| strcmp( argv[1], "--show-repaints" ) == 0 ) )
+		{
+			// The compositor's switches (os::AppserverConfig)
+			const char* pzName = argv[1] + 2;
+			bool bValue;
+			if( strcmp( pzName, "shadow-screen" ) == 0 )
+				bValue = cConfig.GetShadowScreen();
+			else if( strcmp( pzName, "compositor-metrics" ) == 0 )
+				bValue = cConfig.GetCompositorMetrics();
+			else
+				bValue = cConfig.GetShowRepaints();
+			if( argc == 2 )
+				printf( "%s %s\n", pzName, bValue ? "on" : "off" );
+			else if( strcmp( argv[2], "on" ) != 0 && strcmp( argv[2], "off" ) != 0 )
+			{
+				fprintf( stderr, "theme: %s is on or off, not %s\n", pzName, argv[2] );
+				nResult = 1;
+			}
+			else
+			{
+				bValue = strcmp( argv[2], "on" ) == 0;
+				if( strcmp( pzName, "shadow-screen" ) == 0 )
+					cConfig.SetShadowScreen( bValue );
+				else if( strcmp( pzName, "compositor-metrics" ) == 0 )
+					cConfig.SetCompositorMetrics( bValue );
+				else
+					cConfig.SetShowRepaints( bValue );
 				if( cConfig.Commit() != 0 )
 				{
 					fprintf( stderr, "theme: could not send the setting to the appserver\n" );
