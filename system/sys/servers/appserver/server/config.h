@@ -59,6 +59,19 @@ public:
     void	SetCompositing( bool bCompositing );
     bool	GetCompositing() const { return( m_bCompositing ); }
 
+      // Shadow screen: the screen drawn in system memory and copied to the
+      // framebuffer (TopLayer::Present()).  On by default; switching it
+      // repaints everything at once.
+    void	SetShadowScreen( bool bShadowScreen );
+    bool	GetShadowScreen() const { return( m_bShadowScreen ); }
+      // Compositor metrics: a line in the system log every 5 s (metrics.h).
+      // Off by default.
+    void	SetCompositorMetrics( bool bMetrics );
+    bool	GetCompositorMetrics() const { return( m_bCompositorMetrics ); }
+      // Repaints highlighted in yellow for 250 ms.  Off by default.
+    void	SetShowRepaints( bool bShow );
+    bool	GetShowRepaints() const { return( m_bShowRepaints ); }
+
       // Motion: how much the GUI animates, 0 everything, 1 short fades
       // only, 2 nothing (os::get_motion()).  The applications read it.
     void	SetMotion( int nMotion );
@@ -111,6 +124,9 @@ private:
     std::string	m_cWindowDecoratorPath;
     bigtime_t	m_nDoubleClickDelay;
     bool		m_bCompositing;		// SetCompositing()
+    bool		m_bShadowScreen;	// SetShadowScreen()
+    bool		m_bCompositorMetrics;	// SetCompositorMetrics()
+    bool		m_bShowRepaints;	// SetShowRepaints()
     int			m_nMotion;		// SetMotion()
     bool		m_bPopupSelectedWindows;	// Move window to front on "single-click"
     std::map<std::string,os::font_properties> m_cFontSettings;

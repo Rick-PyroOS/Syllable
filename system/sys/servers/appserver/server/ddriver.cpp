@@ -668,6 +668,7 @@ bool DisplayDriver::FillRect( SrvBitmap * pcBitmap, const IRect & cRect, const C
 	}
 	
 	UnlockBitmap( pcBitmap, NULL, IRect(), cRect );
+	note_shadow_damage( pcBitmap, cRect );
 
 	return ( true );
 }
@@ -1743,6 +1744,7 @@ bool DisplayDriver::BltBitmap( SrvBitmap * dstbm, SrvBitmap * srcbm, IRect cSrcR
 		break;
 	}
 	UnlockBitmap( dstbm, srcbm, cSrcRect, cDstRect );
+	note_shadow_damage( dstbm, cDstRect );
 	return ( true );
 }
 
@@ -1829,6 +1831,7 @@ void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IP
 									bNoAlphaChannel );
 			emms();
 			UnlockBitmap( pcBitmap, NULL, IRect(), cRect );
+			note_shadow_damage( pcBitmap, cRect );
 			return;
 		}
 		
@@ -1872,6 +1875,7 @@ void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IP
 		}
 	}
 	UnlockBitmap( pcBitmap, NULL, IRect(), cRect );
+	note_shadow_damage( pcBitmap, cRect );
 }
 
 void DisplayDriver::RenderGlyphBlend( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IPoint & cPos, const IRect & cClipRect, const Color32_s & sFgColor )
@@ -1909,6 +1913,7 @@ void DisplayDriver::RenderGlyphBlend( SrvBitmap * pcBitmap, Glyph * pcGlyph, con
 		pDst += nDstModulo;
 	}
 	UnlockBitmap( pcBitmap, NULL, IRect(), cRect );
+	note_shadow_damage( pcBitmap, cRect );
 }
 
 void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IPoint & cPos, const IRect & cClipRect, const uint32 *anPallette )
@@ -2000,6 +2005,7 @@ void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IP
 		}
 	}
 	UnlockBitmap( pcBitmap, NULL, IRect(), cRect );
+	note_shadow_damage( pcBitmap, cRect );
 	return;
 }
 

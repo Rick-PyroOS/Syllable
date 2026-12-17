@@ -25,14 +25,281 @@
 #include "ddriver.h"
 #include "bitmap.h"
 #include "sprite.h"
+#include "config.h"
+#include "metrics.h"
 
 using namespace os;
 
-TopLayer::TopLayer( SrvBitmap* pcBitmap ) : Layer( pcBitmap )
+/* The repaint highlight: blended over what was drawn, for 250 ms */
+static const Color32_s REPAINT_COLOUR( 255, 220, 0, 90 );
+static const bigtime_t REPAINT_TIME = 250000LL;
+
+/* Shadow screen damage: what was drawn into the shadow screen since the
+   last Present().  Windows without a backbuffer draw into it from their own
+   threads with g_cLayerGate only locked (shared), so it has its own lock.
+   The rects are gathered cheaply (a run of glyphs merges into one rect) and
+   put into a region when presented. */
+SrvBitmap* g_pcShadowBitmap = NULL;
+static Locker s_cDamageLock( "shadow_damage" );
+static std::vector<IRect> s_cDamageRects;
+static Region s_cDamageReg;
+static const uint MAX_DAMAGE_RECTS = 64;
+
+void note_shadow_damage( SrvBitmap* pcDst, const IRect& cRect )
+{
+	if( pcDst == NULL || pcDst != g_pcShadowBitmap || !cRect.IsValid() )
+		return;
+	s_cDamageLock.Lock();
+	if( !s_cDamageRects.empty() )
+	{
+		IRect& cLast = s_cDamageRects.back();
+		if( cLast.Includes( cRect ) )
+		{
+			s_cDamageLock.Unlock();
+			return;
+		}
+		/* Merge with the last rect if their union isn't much bigger */
+		IRect cUnion = cLast | cRect;
+		if( compositor::Area( cUnion ) <= ( compositor::Area( cLast ) + compositor::Area( cRect ) ) * 5 / 4 + 256 )
+		{
+			cLast = cUnion;
+			s_cDamageLock.Unlock();
+			return;
+		}
+	}
+	if( s_cDamageRects.size() >= MAX_DAMAGE_RECTS )
+	{
+		for( uint i = 0; i < s_cDamageRects.size(); ++i )
+			s_cDamageReg.Include( s_cDamageRects[i] );
+		s_cDamageRects.clear();
+	}
+	s_cDamageRects.push_back( cRect );
+	s_cDamageLock.Unlock();
+}
+
+static bool shadow_damage_pending()
+{
+	s_cDamageLock.Lock();
+	bool bPending = !s_cDamageRects.empty() || !s_cDamageReg.IsEmpty();
+	s_cDamageLock.Unlock();
+	return ( bPending );
+}
+
+static void take_shadow_damage( Region* pcDamage )
+{
+	s_cDamageLock.Lock();
+	for( uint i = 0; i < s_cDamageRects.size(); ++i )
+		s_cDamageReg.Include( s_cDamageRects[i] );
+	s_cDamageRects.clear();
+	ClipRect* pcClip;
+	ENUMCLIPLIST( &s_cDamageReg.m_cRects, pcClip )
+		pcDamage->Include( pcClip->m_cBounds );
+	s_cDamageReg.Clear();
+	s_cDamageLock.Unlock();
+}
+
+static void clear_shadow_damage()
+{
+	s_cDamageLock.Lock();
+	s_cDamageRects.clear();
+	s_cDamageReg.Clear();
+	s_cDamageLock.Unlock();
+}
+
+TopLayer::TopLayer( SrvBitmap* pcBitmap ) : Layer( pcBitmap ), m_cFlashLock( "repaint_flashes" )
 {
 	m_pcTranslucentReg = NULL;
 	m_pcPrevTranslucentReg = NULL;
 	m_bComposeTranslucent = false;
+	m_pcFrontBitmap = pcBitmap;
+	m_pcShadowBitmap = NULL;
+	m_nPresentHold = 0;
+	m_bNoFlash = false;
+
+	AppserverConfig* pcConfig = AppserverConfig::GetInstance();
+	_SetupShadow( pcConfig == NULL || pcConfig->GetShadowScreen() );
+}
+
+/* The bitmap the TopLayer and the windows without a backbuffer draw into:
+   not Layer::SetBitmap(), which would set it for the windows with one too */
+void TopLayer::_SetTarget( SrvBitmap* pcTarget )
+{
+	if( m_pcBitmap == pcTarget )
+		return;
+	m_pcBitmap = pcTarget;
+	m_bFontPalletteValid = false;
+	for( Layer* pcChild = m_pcBottomChild; NULL != pcChild; pcChild = pcChild->m_pcHigherSibling )
+	{
+		if( pcChild->m_pcBackbuffer == NULL && pcChild->m_pcBitmap != NULL )
+			pcChild->SetBitmap( pcTarget );
+	}
+}
+
+/* Allocates (or frees) the shadow screen to match the front: its size and
+   colour space, in system memory */
+void TopLayer::_SetupShadow( bool bOn )
+{
+	SrvBitmap* pcFront = m_pcFrontBitmap;
+	SrvBitmap* pcOld = m_pcShadowBitmap;
+	SrvBitmap* pcShadow = pcOld;
+
+	if( bOn && pcFront != NULL && pcFront->m_nWidth > 0 && pcFront->m_nHeight > 0 )
+	{
+		if( pcShadow == NULL || pcShadow->m_nWidth != pcFront->m_nWidth || pcShadow->m_nHeight != pcFront->m_nHeight
+			|| pcShadow->m_eColorSpc != pcFront->m_eColorSpc )
+		{
+			pcShadow = new SrvBitmap( pcFront->m_nWidth, pcFront->m_nHeight, pcFront->m_eColorSpc, NULL, 0 );
+			if( pcShadow->m_pRaster == NULL )
+			{
+				dbprintf( "Error: TopLayer: no memory for a %dx%d shadow screen, drawing to the screen\n", pcFront->m_nWidth, pcFront->m_nHeight );
+				pcShadow->Release();
+				pcShadow = NULL;
+			}
+			else
+			{
+				pcShadow->m_pcDriver = pcFront->m_pcDriver;
+				pcShadow->m_nFlags = pcFront->m_nFlags;
+				/* What is on the screen now, so what isn't redrawn at once
+				   (a window waiting for its paint) isn't black */
+				if( pcFront->m_pRaster != NULL && pcFront->m_pcDriver != NULL )
+					pcFront->m_pcDriver->BltBitmap( pcShadow, pcFront, pcFront->GetBounds(), pcFront->GetBounds(), DM_COPY, 0xff );
+				dbprintf( "TopLayer: shadow screen %dx%d\n", pcShadow->m_nWidth, pcShadow->m_nHeight );
+			}
+		}
+	}
+	else
+		pcShadow = NULL;
+
+	clear_shadow_damage();
+	m_pcShadowBitmap = pcShadow;
+	g_pcShadowBitmap = pcShadow;
+	_SetTarget( pcShadow != NULL ? pcShadow : pcFront );
+	if( pcOld != NULL && pcOld != pcShadow )
+		pcOld->Release();
+}
+
+void TopLayer::SetShadowScreen( bool bOn )
+{
+	if( bOn == HasShadowScreen() )
+		return;
+	_ClearFlashes( 0, true );
+	_SetupShadow( bOn );
+	/* Everything again, into the new target */
+	Invalidate( true );
+	SetDirtyRegFlags();
+	UpdateRegions();
+}
+
+void TopLayer::Present( bool bLate )
+{
+	if( m_pcShadowBitmap == NULL || m_nPresentHold > 0 )
+		return;
+
+	Region cDamage;
+	take_shadow_damage( &cDamage );
+	if( cDamage.IsEmpty() )
+		return;
+	cDamage.Intersect( Region( m_pcFrontBitmap->GetBounds() ) );
+	cDamage.Optimize();
+	if( cDamage.IsEmpty() )
+		return;
+
+	const bigtime_t nStart = compositor::Now();
+	DisplayDriver* pcDriver = m_pcFrontBitmap->m_pcDriver;
+	int nRects = 0;
+	int64 nPixels = 0;
+	ClipRect* pcClip;
+
+	SrvSprite::Hide( cDamage.GetBounds() );
+	ENUMCLIPLIST( &cDamage.m_cRects, pcClip )
+	{
+		pcDriver->BltBitmap( m_pcFrontBitmap, m_pcShadowBitmap, pcClip->m_cBounds, pcClip->m_cBounds, DM_COPY, 0xff );
+		nRects++;
+		nPixels += compositor::Area( pcClip->m_cBounds );
+	}
+	if( g_bShowRepaints )
+	{
+		ENUMCLIPLIST( &cDamage.m_cRects, pcClip )
+			_FlashRect( m_pcFrontBitmap, pcClip->m_cBounds );
+	}
+	SrvSprite::Unhide();
+
+	if( g_bCompositorMetrics )
+		compositor::AddPresent( nRects, nPixels, get_system_time() - nStart, bLate );
+}
+
+/* Blends the repaint highlight over cRect of pcDst (the screen) and
+   remembers it, to take it away later */
+void TopLayer::_FlashRect( SrvBitmap* pcDst, const IRect& cRect )
+{
+	if( m_bNoFlash || !cRect.IsValid() )
+		return;
+	pcDst->m_pcDriver->FillRect( pcDst, cRect, REPAINT_COLOUR, DM_BLEND );
+	Flash_s sFlash;
+	sFlash.cRect = cRect;
+	sFlash.nTime = get_system_time();
+	m_cFlashLock.Lock();
+	m_cFlashes.push_back( sFlash );
+	m_cFlashLock.Unlock();
+}
+
+/* Takes away the repaint highlights older than REPAINT_TIME (all if bAll):
+   copied again from the shadow screen, which never has them, or without
+   one composed again from the windows' backbuffers */
+void TopLayer::_ClearFlashes( bigtime_t nNow, bool bAll )
+{
+	Region cClear;
+	m_cFlashLock.Lock();
+	for( uint i = 0; i < m_cFlashes.size(); )
+	{
+		if( bAll || nNow - m_cFlashes[i].nTime >= REPAINT_TIME )
+		{
+			cClear.Include( m_cFlashes[i].cRect );
+			m_cFlashes.erase( m_cFlashes.begin() + i );
+		}
+		else
+			++i;
+	}
+	m_cFlashLock.Unlock();
+	if( cClear.IsEmpty() )
+		return;
+	cClear.Intersect( Region( m_pcFrontBitmap->GetBounds() ) );
+	cClear.Optimize();
+	if( cClear.IsEmpty() )
+		return;
+
+	if( m_pcShadowBitmap != NULL )
+	{
+		ClipRect* pcClip;
+		SrvSprite::Hide( cClear.GetBounds() );
+		ENUMCLIPLIST( &cClear.m_cRects, pcClip )
+			m_pcFrontBitmap->m_pcDriver->BltBitmap( m_pcFrontBitmap, m_pcShadowBitmap, pcClip->m_cBounds, pcClip->m_cBounds, DM_COPY, 0xff );
+		SrvSprite::Unhide();
+	}
+	else
+	{
+		m_bNoFlash = true;
+		ComposeRegion( cClear );
+		m_bNoFlash = false;
+	}
+}
+
+bool TopLayer::NeedsTick( bigtime_t nNow )
+{
+	if( m_pcShadowBitmap != NULL && shadow_damage_pending() )
+		return ( true );
+	bool bNeeded = false;
+	m_cFlashLock.Lock();
+	if( !m_cFlashes.empty() && ( !g_bShowRepaints || nNow - m_cFlashes.front().nTime >= REPAINT_TIME ) )
+		bNeeded = true;
+	m_cFlashLock.Unlock();
+	return ( bNeeded );
+}
+
+void TopLayer::Tick( bigtime_t nNow )
+{
+	Present( true );
+	_ClearFlashes( nNow, !g_bShowRepaints );
 }
 
 /* Compositing.  Every window border with a backbuffer keeps its pixels, so
@@ -90,7 +357,13 @@ void TopLayer::ComposeRegion( const Region& cScreen )
 	if( cScreen.IsEmpty() || m_pcBitmap == NULL )
 		return;
 
-	SrvSprite::Hide( cScreen.GetBounds() );
+	const bigtime_t nStart = compositor::Now();
+	int nBlendRects = 0;
+	int64 nBlendPixels = 0;
+	/* The shadow screen isn't on the screen: no cursor to hide in it */
+	const bool bShadow = m_pcShadowBitmap != NULL;
+	if( !bShadow )
+		SrvSprite::Hide( cScreen.GetBounds() );
 	for( Layer* pcChild = m_pcBottomChild; NULL != pcChild; pcChild = pcChild->m_pcHigherSibling )
 	{
 		if( pcChild->m_nHideCount > 0 || pcChild->m_pcBackbuffer == NULL || pcChild->m_pcVisibleFullReg == NULL )
@@ -118,9 +391,24 @@ void TopLayer::ComposeRegion( const Region& cScreen )
 		if( !cBlend.IsEmpty() )
 			pcChild->ApplyEdgeAlpha();	// a kept shape (SetCornerRadius(), SetShapeMask()): its edge alpha
 		ENUMCLIPLIST( &cBlend.m_cRects, pcClip )
+		{
 			m_pcBitmap->m_pcDriver->BltBitmap( m_pcBitmap, pcChild->m_pcBackbuffer, pcClip->m_cBounds - cLeftTop, pcClip->m_cBounds, DM_BLEND, 0xff );
+			nBlendRects++;
+			nBlendPixels += compositor::Area( pcClip->m_cBounds );
+		}
 	}
-	SrvSprite::Unhide();
+	/* Without a shadow screen the highlight goes straight on the screen
+	   (with one, Present() puts it on what it copies) */
+	if( g_bShowRepaints && !bShadow && !m_bNoFlash )
+	{
+		ClipRect* pcClip;
+		ENUMCLIPLIST( &cScreen.m_cRects, pcClip )
+			_FlashRect( m_pcBitmap, pcClip->m_cBounds );
+	}
+	if( !bShadow )
+		SrvSprite::Unhide();
+	if( g_bCompositorMetrics )
+		compositor::AddCompose( nBlendRects, nBlendPixels, get_system_time() - nStart );
 }
 
 /* Shows cDst (screen coordinates, in the child's visible region) from the
@@ -139,10 +427,22 @@ void TopLayer::_BlitToScreen( Layer* pcChild, Region& cDst, Region* pcCompose, b
 	}
 
 	const IPoint cLeftTop = pcChild->GetILeftTop();
+	const bigtime_t nStart = compositor::Now();
+	const bool bShadow = m_pcShadowBitmap != NULL;
+	int nRects = 0;
+	int64 nPixels = 0;
 	ClipRect* pcClip;
 	ENUMCLIPLIST( &cDst.m_cRects, pcClip )
 	{
 		const IRect cDstRect = pcClip->m_cBounds;
+		nRects++;
+		nPixels += compositor::Area( cDstRect );
+		/* The shadow screen isn't on the screen: no cursor to hide in it */
+		if( bShadow )
+		{
+			m_pcBitmap->m_pcDriver->BltBitmap( m_pcBitmap, pcChild->m_pcBackbuffer, cDstRect - cLeftTop, cDstRect, DM_COPY, 0xff );
+			continue;
+		}
 		if( *pbSpritesHidden == false && SrvSprite::CoveredByRect( cDstRect ) )
 		{
 			SrvSprite::HideForCopy( cDstRect );
@@ -154,7 +454,11 @@ void TopLayer::_BlitToScreen( Layer* pcChild, Region& cDst, Region* pcCompose, b
 			*pbSpritesHidden = true;
 		}
 		m_pcBitmap->m_pcDriver->BltBitmap( m_pcBitmap, pcChild->m_pcBackbuffer, cDstRect - cLeftTop, cDstRect, DM_COPY, 0xff );
+		if( g_bShowRepaints && !m_bNoFlash )
+			_FlashRect( m_pcBitmap, cDstRect );
 	}
+	if( g_bCompositorMetrics )
+		compositor::AddBlit( nRects, nPixels, get_system_time() - nStart );
 }
 
 
@@ -190,8 +494,11 @@ void TopLayer::LayerFrameChanged( Layer* pcChild, IRect cFrame )
 
 	if( cFrame.IsValid() )
 	{
-		/* Allocate the new backbuffer */
-		pcBackbuffer = m_pcBitmap->m_pcDriver->AllocateBitmap( cFrame.Width() + 11, cFrame.Height() + 11, 
+		/* Allocate the new backbuffer: in video memory, unless there's a
+		   shadow screen (in system memory: copying and blending from
+		   video memory to it would read video memory, which is slow) */
+		if( m_pcShadowBitmap == NULL )
+			pcBackbuffer = m_pcBitmap->m_pcDriver->AllocateBitmap( cFrame.Width() + 11, cFrame.Height() + 11,
 													m_pcBitmap->m_eColorSpc );
 		if( pcBackbuffer != NULL )
 		{
@@ -310,7 +617,9 @@ void TopLayer::RedrawLayer( Layer* pcBackbufferedLayer, Layer* pcChild, bool bRe
 	
 	__assertw( m_pcBitmap != NULL );
 	
-	SrvSprite::Hide( pcChild->GetIBounds() + cTopLeft );
+	const bool bShadow = m_pcShadowBitmap != NULL;
+	if( !bShadow )
+		SrvSprite::Hide( pcChild->GetIBounds() + cTopLeft );
 	
 	/* Intersect the visible region of the directly connected layer with the visible region of the layer */		
 	Region cDst;
@@ -324,7 +633,9 @@ void TopLayer::RedrawLayer( Layer* pcBackbufferedLayer, Layer* pcChild, bool bRe
 	_BlitToScreen( pcBackbufferedLayer, cDst, &cCompose, &bSpritesHidden );
 	ComposeRegion( cCompose );
 	
-	SrvSprite::Unhide();
+	if( !bShadow )
+		SrvSprite::Unhide();
+	Present();
 }
 
 
@@ -339,6 +650,13 @@ void TopLayer::SetFrame( const os::Rect& cRect )
 {
 	Layer::SetFrame( cRect );
 	Layer* pcChild;
+
+	/* The screen mode changed: a shadow screen of the new size, before the
+	   backbuffers (they take its colour space).  The setting is read again
+	   here too. */
+	_ClearFlashes( 0, true );
+	AppserverConfig* pcConfig = AppserverConfig::GetInstance();
+	_SetupShadow( pcConfig == NULL || pcConfig->GetShadowScreen() );
 	
 	for( pcChild = m_pcBottomChild; NULL != pcChild; pcChild = pcChild->m_pcHigherSibling )
 	{
@@ -649,6 +967,7 @@ void TopLayer::UpdateIfNeeded()
 		SrvSprite::Unhide();
 
 	ComposeRegion( cCompose );
+	Present();
 }
 
 /** Adds a child to the toplayer.
@@ -701,13 +1020,15 @@ void TopLayer::RemoveChild( Layer * pcChild )
  *****************************************************************************/
 void TopLayer::UpdateRegions( bool bForce )
 {
+	const bigtime_t nStart = compositor::Now();
+	m_nPresentHold++;	// presented once, at the end
 	RebuildRegion( bForce );
 	MoveChilds();
 	InvalidateNewAreas();
 	
 	if( m_bHasInvalidRegs && m_pcParent == NULL && m_pcBitmap != NULL && m_pcDamageReg != NULL )
 	{
-		if( m_pcBitmap == g_pcScreenBitmap )
+		if( m_pcBitmap == m_pcFrontBitmap || m_pcBitmap == m_pcShadowBitmap )
 		{
 			/* Update the content of the top layer */
 			ClipRect *pcClip;
@@ -750,6 +1071,10 @@ void TopLayer::UpdateRegions( bool bForce )
 	}
 		
 	ClearDirtyRegFlags();
+	m_nPresentHold--;
+	Present();
+	if( g_bCompositorMetrics )
+		compositor::AddUpdate( get_system_time() - nStart );
 }
 
 

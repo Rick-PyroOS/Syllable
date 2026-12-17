@@ -111,6 +111,14 @@ public:
 							SrvSprite::Hide( pcReg->GetBounds() + IPoint( cTopLeft ) );
 							bCursorHidden = true;
 						}
+						// Drawing straight into the shadow screen (a window
+						// without a backbuffer): cairo bypasses the
+						// DisplayDriver, so the damage is noted at the end
+						if( pcView->m_pcBitmap == g_pcShadowBitmap )
+						{
+							cShadowDamage = pcReg->GetBounds() + IPoint( cTopLeft );
+							bShadowDamage = true;
+						}
 
 						// Create list of clipping rectangles
 						ClipRect *pcClip;
@@ -154,6 +162,12 @@ public:
 		pcReg = NULL;
 
 		cairo_destroy( psCairo );
+		if( bShadowDamage )
+		{
+			cairo_surface_flush( psSurface );
+			note_shadow_damage( pcView->m_pcBitmap, cShadowDamage );
+			bShadowDamage = false;
+		}
 		cairo_surface_destroy( psSurface );
 		
 		psSurface = NULL;
@@ -603,6 +617,8 @@ public:
 	Layer* pcView;
 	Region* pcReg;
 	bool bCursorHidden;		// _BeginUpdate() hid the cursor
+	bool bShadowDamage;		// _BeginUpdate() draws into the shadow screen...
+	IRect cShadowDamage;		// ...here (bitmap coordinates)
 	bool bBeginPending;		// GFX_BEGIN_UPDATE seen, no drawing yet
 	cairo_surface_t* psSurface;
 	cairo_t* psCairo;
@@ -637,6 +653,7 @@ GraphicsCairo :: GraphicsCairo( Layer* pcView )
 	my->pcView = pcView;
 	my->pcReg = NULL;
 	my->bCursorHidden = false;
+	my->bShadowDamage = false;
 	my->bBeginPending = false;
 	my->psCurrentPath = NULL;
 	my->psCurrentPathMatrix = NULL;

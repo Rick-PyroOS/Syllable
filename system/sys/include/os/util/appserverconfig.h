@@ -49,6 +49,21 @@ public:
     status_t	SetCompositing( bool bCompositing );
     bool	GetCompositing() const;
 
+    /* The compositor (all take effect at once):
+       shadow screen: the screen drawn in system memory and copied to the
+       framebuffer, so nothing reads video memory back and the cursor isn't
+       hidden for every window repaint.  On by default.
+       compositor metrics: a line in the system log every 5 seconds with
+       what the compositor did.  Off by default.
+       show repaints: what is drawn on the screen is highlighted in yellow
+       for a moment.  Off by default. */
+    status_t	SetShadowScreen( bool bShadowScreen );
+    bool	GetShadowScreen() const;
+    status_t	SetCompositorMetrics( bool bMetrics );
+    bool	GetCompositorMetrics() const;
+    status_t	SetShowRepaints( bool bShow );
+    bool	GetShowRepaints() const;
+
     /* Deprecated: the input server owns key repeat; these only keep the
        ABI and return defaults.  Use Application::GetKeyboardConfig() and
        Application::SetKeyboardTimings(). */

@@ -39,6 +39,10 @@
 #include "desktop.h"
 #include "keyboard.h"
 #include "sapplication.h"
+#include "swindow.h"
+#include "layer.h"
+#include "toplayer.h"
+#include "metrics.h"
 
 using namespace os;
 
@@ -51,6 +55,9 @@ AppserverConfig::AppserverConfig()
 	m_nDoubleClickDelay = 500000LL;
 	m_bPopupSelectedWindows = false;
 	m_bCompositing = true;
+	m_bShadowScreen = true;
+	m_bCompositorMetrics = false;
+	m_bShowRepaints = false;
 	m_nMotion = 0;
 	m_cThemeMode = "light";
 
@@ -106,6 +113,20 @@ void AppserverConfig::SetConfig( const Message * pcConfig )
 	{
 		SetCompositing( bCompositing );
 	}
+	bool bFlag;
+
+	if( pcConfig->FindBool( "shadow_screen", &bFlag ) == 0 )
+	{
+		SetShadowScreen( bFlag );
+	}
+	if( pcConfig->FindBool( "compositor_metrics", &bFlag ) == 0 )
+	{
+		SetCompositorMetrics( bFlag );
+	}
+	if( pcConfig->FindBool( "show_repaints", &bFlag ) == 0 )
+	{
+		SetShowRepaints( bFlag );
+	}
 	int32 nMotion;
 
 	if( pcConfig->FindInt32( "motion", &nMotion ) == 0 )
@@ -159,6 +180,9 @@ void AppserverConfig::GetConfig( Message * pcConfig )
 	pcConfig->AddString( "window_decorator", m_cWindowDecoratorPath );
 	pcConfig->AddBool( "popoup_sel_win", m_bPopupSelectedWindows );
 	pcConfig->AddBool( "compositing", m_bCompositing );
+	pcConfig->AddBool( "shadow_screen", m_bShadowScreen );
+	pcConfig->AddBool( "compositor_metrics", m_bCompositorMetrics );
+	pcConfig->AddBool( "show_repaints", m_bShowRepaints );
 	pcConfig->AddInt32( "motion", m_nMotion );
 	pcConfig->AddInt64( "doubleclick_delay", m_nDoubleClickDelay );
 
@@ -205,6 +229,41 @@ void AppserverConfig::SetCompositing( bool bCompositing )
 	m_bCompositing = bCompositing;
 	m_bDirty = true;
 	SrvApplication::ReplaceDecorators();
+}
+
+/* Takes effect at once: the screen is drawn again, into the shadow screen
+   or straight to the framebuffer */
+void AppserverConfig::SetShadowScreen( bool bShadowScreen )
+{
+	if( m_bShadowScreen == bShadowScreen )
+		return;
+	m_bShadowScreen = bShadowScreen;
+	m_bDirty = true;
+	if( g_pcTopView != NULL )
+	{
+		g_cLayerGate.Close();
+		g_pcTopView->SetShadowScreen( bShadowScreen );
+		SrvWindow::HandleMouseTransaction();
+		g_cLayerGate.Open();
+	}
+}
+
+void AppserverConfig::SetCompositorMetrics( bool bMetrics )
+{
+	if( m_bCompositorMetrics == bMetrics )
+		return;
+	m_bCompositorMetrics = bMetrics;
+	g_bCompositorMetrics = bMetrics;
+	m_bDirty = true;
+}
+
+void AppserverConfig::SetShowRepaints( bool bShow )
+{
+	if( m_bShowRepaints == bShow )
+		return;
+	m_bShowRepaints = bShow;
+	g_bShowRepaints = bShow;
+	m_bDirty = true;
 }
 
 /* The applications are told as for a colour change: they read it again */
@@ -679,7 +738,8 @@ int AppserverConfig::_LoadLegacyConfig( FILE *hFile, bool bActivateConfig )
      font_name, font_family, font_style (string), font_flags (int32),
      font_size, font_shear, font_rotation (float), one per default font;
      window_decorator (string), popup_selected_windows (bool),
-     compositing (bool), motion (int32: 0 full, 1 reduced, 2 off),
+     compositing (bool), shadow_screen (bool), compositor_metrics (bool),
+     show_repaints (bool), motion (int32: 0 full, 1 reduced, 2 off),
      doubleclick_delay (int64, microseconds);
      color (Color32), one per default_color_t, COL_COUNT of them;
      theme (string: a file in /system/config/themes, "" for the user's own
@@ -820,6 +880,12 @@ void AppserverConfig::_FromSettings( const os::Settings& cSettings, bool bActiva
 	}
 	m_bPopupSelectedWindows = cSettings.GetBool( "popup_selected_windows", m_bPopupSelectedWindows );
 	m_bCompositing = cSettings.GetBool( "compositing", m_bCompositing );
+	/* Read when the TopLayer is made (or the screen mode changes) */
+	m_bShadowScreen = cSettings.GetBool( "shadow_screen", m_bShadowScreen );
+	m_bCompositorMetrics = cSettings.GetBool( "compositor_metrics", m_bCompositorMetrics );
+	g_bCompositorMetrics = m_bCompositorMetrics;
+	m_bShowRepaints = cSettings.GetBool( "show_repaints", m_bShowRepaints );
+	g_bShowRepaints = m_bShowRepaints;
 	m_nMotion = std::max( 0, std::min( 2, int( cSettings.GetInt32( "motion", m_nMotion ) ) ) );
 	m_nDoubleClickDelay = cSettings.GetInt64( "doubleclick_delay", m_nDoubleClickDelay );
 
@@ -940,6 +1006,9 @@ int AppserverConfig::SaveConfig()
 	pcSettings->SetString( "window_decorator", m_cWindowDecoratorPath.c_str() );
 	pcSettings->SetBool( "popup_selected_windows", m_bPopupSelectedWindows );
 	pcSettings->SetBool( "compositing", m_bCompositing );
+	pcSettings->SetBool( "shadow_screen", m_bShadowScreen );
+	pcSettings->SetBool( "compositor_metrics", m_bCompositorMetrics );
+	pcSettings->SetBool( "show_repaints", m_bShowRepaints );
 	pcSettings->SetInt32( "motion", m_nMotion );
 	pcSettings->SetInt64( "doubleclick_delay", m_nDoubleClickDelay );
 

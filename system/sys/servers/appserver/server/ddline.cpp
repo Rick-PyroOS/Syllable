@@ -18,6 +18,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <algorithm>
 #include "ddriver.h"
 #include "bitmap.h"
 
@@ -309,6 +310,8 @@ void DisplayDriver::DrawLine16( SrvBitmap * pcBitmap, const IRect & cClip, int x
 	{
 		return;
 	}
+	// What the line covers, for the shadow screen's damage
+	const IRect cLineRect( std::min( x1, x2 ), std::min( y1, y2 ), std::max( x1, x2 ), std::max( y1, y2 ) );
 
 /*	if( ( ( x1 == x2 ) || ( y1 == y2 ) ) && nMode != DM_INVERT )
 	{
@@ -480,6 +483,7 @@ void DisplayDriver::DrawLine16( SrvBitmap * pcBitmap, const IRect & cClip, int x
 		}
 	}
 	UnlockBitmap( pcBitmap, NULL, IRect(), cClip );
+	note_shadow_damage( pcBitmap, cLineRect );
 }
 
 void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x1, int y1, int x2, int y2, uint32 nColor, int nMode )
@@ -495,6 +499,8 @@ void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x
 	{
 		return;
 	}
+	// What the line covers, for the shadow screen's damage
+	const IRect cLineRect( std::min( x1, x2 ), std::min( y1, y2 ), std::max( x1, x2 ), std::max( y1, y2 ) );
 	#if 0
 	if( ( ( x1 == x2 ) || ( y1 == y2 ) ) && nMode != DM_INVERT )
 	{
@@ -681,6 +687,7 @@ void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x
 		}
 	}
 	UnlockBitmap( pcBitmap, NULL, IRect(), cClip );
+	note_shadow_damage( pcBitmap, cLineRect );
 }
 
 //----------------------------------------------------------------------------

@@ -21,6 +21,7 @@
 #include <stdio.h>
 
 #include "sprite.h"
+#include "metrics.h"
 #include "bitmap.h"
 #include "ddriver.h"
 
@@ -152,6 +153,7 @@ void SrvSprite::Hide( const IRect & cFrame )
 	}
 	if( bDoHide )
 	{
+		compositor::AddCursorHide();
 		for( int i = s_cInstances.size() - 1; i >= 0; --i )
 		{
 			s_cInstances[i]->Erase();
@@ -169,6 +171,7 @@ void SrvSprite::Hide( const IRect & cFrame )
 
 void SrvSprite::Hide()
 {
+	bool bErased = false;
 	s_cLock.Lock();
 	atomic_inc( &s_nHideCount );
 
@@ -178,9 +181,12 @@ void SrvSprite::Hide()
 
 		if( pcSprite->m_bVisible )
 		{
+			bErased = true;
 			pcSprite->Erase();
 		}
 	}
+	if( bErased )
+		compositor::AddCursorHide();
 	s_cLock.Unlock();
 }
 
